@@ -263,6 +263,26 @@ fn another_song_becoming_audible_clears_the_previous_songs_retries() {
 }
 
 #[test]
+fn a_song_that_expires_before_it_is_audible_has_its_own_two_retries() {
+    let (mut p, ids, _) = started(3);
+    p.engine(E::Audible { id: ids[0] });
+    p.engine(E::UrlExpired { id: ids[0] });
+    p.engine(E::Audible { id: ids[0] });
+    p.engine(E::UrlExpired { id: ids[0] });
+    p.engine(E::Audible { id: ids[0] });
+    // Both retries of the first song are spent. It ends and the next one (prefetched) is loading, not yet heard.
+    p.engine(E::Ended { id: ids[0] });
+    assert_eq!(p.snapshot().transport, Transport::Loading { id: ids[1] });
+    for _ in 0..2 {
+        let fx = p.engine(E::UrlExpired { id: ids[1] });
+        assert!(
+            start_id(&fx).is_some(),
+            "the next song has its own two retries, even before it is audible"
+        );
+    }
+}
+
+#[test]
 fn pause_and_resume_a_loaded_track() {
     let (mut p, ids, _) = started(2);
     p.engine(E::Audible { id: ids[0] });

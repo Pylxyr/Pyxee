@@ -799,7 +799,10 @@ impl Player {
                     return;
                 }
                 let played_since = self.position_ms.saturating_sub(self.url_retry_at_ms);
-                if self.url_retry_id == Some(id) && played_since >= URL_RETRY_RESET_MS {
+                // The budget belongs to one song: another one starts with its own, even if it expires before it is
+                // heard (where `Audible` would otherwise have reset it), as when the next song of a queue was
+                // prefetched and its address went stale first.
+                if self.url_retry_id != Some(id) || played_since >= URL_RETRY_RESET_MS {
                     self.url_retries = 0;
                 }
                 if self.url_retries < MAX_URL_RETRIES {

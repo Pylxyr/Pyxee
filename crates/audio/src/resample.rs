@@ -96,7 +96,7 @@ impl StreamResampler {
         }
         if a.out_frames > expected {
             let extra = (a.out_frames - expected) as usize;
-            out.truncate(out.len() - extra * CHANNELS);
+            out.truncate(out.len().saturating_sub(extra * CHANNELS));
             a.out_frames = expected;
         }
         Ok(())

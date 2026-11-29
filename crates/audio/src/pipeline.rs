@@ -318,7 +318,8 @@ impl Pipeline {
             source_wanted: AtomicUsize::new(0),
             pending: Mutex::new(Vec::new()),
             inner: Mutex::new(Inner {
-                buf: VecDeque::new(),
+                // Room for all of it now, so the producer never grows it while it holds the lock the audio thread takes.
+                buf: VecDeque::with_capacity(rate as usize * CHANNELS * BUFFER_SECS),
                 tracker: HeardTracker::new(0),
                 consumed: 0,
                 tx,
