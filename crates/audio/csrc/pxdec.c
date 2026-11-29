@@ -9,12 +9,21 @@
 #include <string.h>
 
 #define IO_BUF 32768
+/* The most frames one decoded frame may turn into (a few thousand are normal): a bound, so a bad stream cannot ask for
+ * a huge buffer or overflow the size arithmetic. */
+#define MAX_OUT_FRAMES (1 << 24)
 
 struct PxDec {
     AVFormatContext *fmt;
     AVIOContext *io;
     AVCodecContext *cod;
     SwrContext *swr;
+    /* What `swr` was built for: the format, sample rate and channel layout of the frames it takes. A frame that differs
+     * (an MP3 joined to another one, say) needs a new resampler: fed to this one it plays at the wrong speed, or is
+     * read as having channels it does not have. */
+    int swr_format;
+    int swr_rate;
+    AVChannelLayout swr_layout;
     AVPacket *pkt;
     AVFrame *frm;
     int stream;
@@ -55,9 +64,16 @@ static int64_t seek_cb(void *o, int64_t off, int whence) {
     return r;
 }
 
+static void drop_swr(PxDec *d) {
+    swr_free(&d->swr);
+    av_channel_layout_uninit(&d->swr_layout);
+    d->swr_format = AV_SAMPLE_FMT_NONE;
+    d->swr_rate = 0;
+}
+
 void px_close(PxDec *d) {
     if (!d) return;
-    swr_free(&d->swr);
+    drop_swr(d);
     av_frame_free(&d->frm);
     av_packet_free(&d->pkt);
     avcodec_free_context(&d->cod);
@@ -113,24 +129,30 @@ int px_sample_rate(const PxDec *d) { return d->rate; }
 int px_source_channels(const PxDec *d) { return d->src_channels; }
 int px_is_aac(const PxDec *d) { return d->is_aac; }
 
-static int ensure_swr(PxDec *d, const AVFrame *f) {
-    if (d->swr) return 0;
+/* The layout the frame's samples are in: as it declares, or the default one for its channel count. */
+static int frame_layout(const AVFrame *f, AVChannelLayout *out) {
+    memset(out, 0, sizeof *out);
+    if (f->ch_layout.order != AV_CHANNEL_ORDER_UNSPEC)
+        return av_channel_layout_copy(out, &f->ch_layout);
+    av_channel_layout_default(out, f->ch_layout.nb_channels);
+    return 0;
+}
+
+/* A resampler from the frame's format to interleaved stereo f32 at the stream's rate. On failure none is left. */
+static int build_swr(PxDec *d, const AVFrame *f, const AVChannelLayout *in) {
     AVChannelLayout out = AV_CHANNEL_LAYOUT_STEREO;
-    AVChannelLayout in;
-    if (f->ch_layout.order != AV_CHANNEL_ORDER_UNSPEC) {
-        int r = av_channel_layout_copy(&in, &f->ch_layout);
-        if (r < 0) return r;
-    } else {
-        av_channel_layout_default(&in, f->ch_layout.nb_channels);
-    }
     int r = swr_alloc_set_opts2(&d->swr, &out, AV_SAMPLE_FMT_FLT, d->rate,
-                                &in, (enum AVSampleFormat)f->format, f->sample_rate, 0, NULL);
-    av_channel_layout_uninit(&in);
-    if (r < 0) return r;
-    return swr_init(d->swr);
+                                in, (enum AVSampleFormat)f->format, f->sample_rate, 0, NULL);
+    if (r >= 0) r = swr_init(d->swr);
+    if (r >= 0) r = av_channel_layout_copy(&d->swr_layout, in);
+    if (r < 0) { drop_swr(d); return r; }
+    d->swr_format = f->format;
+    d->swr_rate = f->sample_rate;
+    return 0;
 }
 
 static int ensure_out(PxDec *d, int frames) {
+    if (frames < 0 || frames > MAX_OUT_FRAMES + 128) return AVERROR(EINVAL);
     if (frames <= d->out_cap) return 0;
     float *p = av_realloc_array(d->out, (size_t)frames, 2 * sizeof(float));
     if (!p) return AVERROR(ENOMEM);
@@ -138,18 +160,48 @@ static int ensure_out(PxDec *d, int frames) {
     return 0;
 }
 
+/* Empties the resampler into the start of `out`. Returns the frames written or < 0. */
+static int drain(PxDec *d) {
+    int cap = swr_get_out_samples(d->swr, 0);
+    if (cap < 0) return cap;
+    if (cap > MAX_OUT_FRAMES) return AVERROR(EINVAL);
+    cap += 64;
+    int r = ensure_out(d, cap);
+    if (r < 0) return r;
+    uint8_t *outp = (uint8_t *)d->out;
+    return swr_convert(d->swr, &outp, cap, NULL, 0);
+}
+
 /* Converts the decoded frame (or flushes swr when f == NULL). Returns frames produced or < 0. */
 static int convert(PxDec *d, const AVFrame *f) {
     int in_n = f ? f->nb_samples : 0;
+    int done = 0; /* frames already in `out`, from a resampler that a change in the stream made obsolete */
     int r;
-    if (f && (r = ensure_swr(d, f)) < 0) return r;
+    if (f) {
+        AVChannelLayout layout;
+        if ((r = frame_layout(f, &layout)) < 0) return r;
+        if (d->swr && (d->swr_format != f->format || d->swr_rate != f->sample_rate ||
+                       av_channel_layout_compare(&d->swr_layout, &layout) != 0)) {
+            /* The stream changed its format, rate or channels part-way (joined files). What the old resampler still
+             * holds is taken out first, so nothing of the earlier part is lost, then a new one is built. */
+            r = drain(d);
+            if (r < 0) { av_channel_layout_uninit(&layout); return r; }
+            done = r;
+            drop_swr(d);
+        }
+        r = d->swr ? 0 : build_swr(d, f, &layout);
+        av_channel_layout_uninit(&layout);
+        if (r < 0) return r;
+    }
     if (!d->swr) return 0;
     int cap = swr_get_out_samples(d->swr, in_n);
     if (cap < 0) return cap;
+    if (cap > MAX_OUT_FRAMES) return AVERROR(EINVAL);
     cap += 64;
-    if ((r = ensure_out(d, cap)) < 0) return r;
-    uint8_t *outp = (uint8_t *)d->out;
-    return swr_convert(d->swr, &outp, cap, f ? (const uint8_t **)f->extended_data : NULL, in_n);
+    if ((r = ensure_out(d, done + cap)) < 0) return r;
+    uint8_t *outp = (uint8_t *)(d->out + (size_t)done * 2);
+    r = swr_convert(d->swr, &outp, cap, f ? (const uint8_t **)f->extended_data : NULL, in_n);
+    return r < 0 ? r : done + r;
 }
 
 /* Applies the post-seek lead-in drop to `n` converted frames; returns how many leading frames to
@@ -226,7 +278,7 @@ int px_seek_ms(PxDec *d, int64_t ms) {
     int r = av_seek_frame(d->fmt, d->stream, ts, AVSEEK_FLAG_BACKWARD);
     if (r < 0) return r;
     avcodec_flush_buffers(d->cod);
-    swr_free(&d->swr);
+    drop_swr(d);
     d->sent_eof = 0;
     d->swr_flushed = 0;
     d->seek_pending = 1;
