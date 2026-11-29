@@ -47,6 +47,9 @@ if [ -n "${PYXEE_FF_MARCH:-}" ]; then
 fi
 if [ "${PYXEE_FF_TOOLCHAIN:-}" = "msvc" ]; then
   flags+=(--toolchain=msvc)
+  # cl with no flag links the static C runtime (LIBCMT), while Rust and the C shim link the dynamic one (MSVCRT).
+  # Mixed, the linker warns (LNK4098) and the process carries two C runtimes. Build FFmpeg against the dynamic one too.
+  flags+=("--extra-cflags=-MD")
   # MSYS2's coreutils `link.exe` would shadow the MSVC linker (FFmpeg's documented MSVC setup moves it aside).
   if [ -f /usr/bin/link.exe ]; then mv /usr/bin/link.exe /usr/bin/link.exe.bak; fi
 fi
