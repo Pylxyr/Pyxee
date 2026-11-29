@@ -75,7 +75,17 @@ if [ "$got" != "$FFMPEG_COMMIT" ]; then
   exit 1
 fi
 
+# FFmpeg's make recompiles an object only when its source or a header changes, never when the compiler flags do. Objects
+# left by a build with other flags would be archived beside the new ones (an MSVC build with -MD that still holds -MT
+# objects, or -march=native code in a generic build). So objects compiled with other flags, or with none recorded, are
+# thrown away; an interrupted build with the same flags keeps its objects and carries on.
+objstamp="$work/obj/pyxee-flags.stamp"
+if [ -d "$work/obj" ] && [ "$(cat "$objstamp" 2>/dev/null || true)" != "$stamp" ]; then
+  echo "note: $work/obj was compiled with other flags; compiling everything again"
+  rm -rf "$work/obj"
+fi
 mkdir -p "$work/obj"
+echo "$stamp" > "$objstamp"
 cd "$work/obj"
 "$src/configure" --prefix="$prefix" "${flags[@]}"
 # Refuse anything that is not LGPL-only.
