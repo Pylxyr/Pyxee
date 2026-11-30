@@ -216,6 +216,26 @@ fn copy_atomic(src: &Path, dst: &Path) -> std::io::Result<()> {
     result
 }
 
+/// Creates `dir` and any missing parents so that only their owner can open them, where the system has such a thing
+/// (Unix: mode 0700, as the XDG base-directory specification asks). The library, history and settings in it say what the
+/// person listens to; with the folder at the usual 0755 on a shared Linux machine, anyone logged in could read them.
+/// A folder that already exists is left exactly as it is, so nobody's own choice of permissions is changed. Windows keeps
+/// a profile folder private by default, so there this is `create_dir_all`.
+pub fn create_private(dir: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(dir)
+    }
+    #[cfg(not(unix))]
+    {
+        fs::create_dir_all(dir)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -541,5 +561,28 @@ mod tests {
         assert_eq!(retry.dir.as_deref(), Some(new.as_path()));
         assert_eq!(read(&new, "shell.json").as_deref(), Some("SHELL"));
         assert_eq!(read(&new, "library.db").as_deref(), Some("LIB"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_new_data_folder_is_private_and_an_existing_one_is_left_as_it_is() {
+        use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+        let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        let t = Tmp::new();
+
+        // Everything it has to create (here two levels) is for the owner alone.
+        let fresh = t.path("share/pyxee");
+        create_private(&fresh).unwrap();
+        assert_eq!(mode(&t.path("share")), 0o700);
+        assert_eq!(mode(&fresh), 0o700);
+
+        // A folder that is already there keeps whatever permissions it has, and creating it again is no error.
+        let existing = t.path("existing");
+        fs::DirBuilder::new().mode(0o755).create(&existing).unwrap();
+        let before = mode(&existing);
+        create_private(&existing).unwrap();
+        assert_eq!(mode(&existing), before);
+        create_private(&fresh).unwrap();
+        assert_eq!(mode(&fresh), 0o700);
     }
 }
