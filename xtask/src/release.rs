@@ -209,7 +209,7 @@ unpack it over this folder. The data folder is not in the zip, so it stays.\r\n\
 Settings > Updates still updates yt-dlp, into data\\tools.\r\n\
 \r\n\
 Licences: THIRD_PARTY_NOTICES.txt, FFmpeg-LGPL-2.1.txt,\r\n\
-GPL-3.0.txt and
+GPL-3.0.txt and\r\n\
 yt-dlp-THIRD_PARTY_LICENSES.txt (yt-dlp.exe is a GPLv3+ combined work).\r\n";
 
 /// A file that goes in the portable folder: where it comes from and its name inside.
@@ -508,6 +508,11 @@ mod tests {
             assert!(names.contains(&n), "{n}");
         }
         assert!(PORTABLE_README.contains("GPL-3.0.txt"));
+        let bare = PORTABLE_README.replace("\r\n", "");
+        assert!(
+            !bare.contains(['\r', '\n']),
+            "Windows line endings throughout"
+        );
     }
 
     #[test]

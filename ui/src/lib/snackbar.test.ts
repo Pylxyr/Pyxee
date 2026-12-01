@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { SnackbarStore } from './snackbar.svelte';
+import { showNotice } from './actions';
+import { snackbar, SnackbarStore } from './snackbar.svelte';
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
@@ -92,5 +93,40 @@ describe('SnackbarStore', () => {
       s.push('Could not load');
       expect(s.rails[id]).toMatchObject({ seq: 2, fresh: true });
     });
+  });
+});
+
+describe('a message from the app', () => {
+  const url = 'https://www.last.fm/api/auth/?api_key=k&token=t';
+  afterEach(() => {
+    for (const s of [...snackbar.items]) snackbar.dismiss(s.id);
+    vi.unstubAllGlobals();
+  });
+
+  it('shows plain text for ten seconds', () => {
+    showNotice('A song was skipped.');
+    expect(snackbar.items[0]!.action).toBeUndefined();
+    vi.advanceTimersByTime(10_001);
+    expect(snackbar.items).toHaveLength(0);
+  });
+
+  it('keeps a web address up long enough to use, and copies it', async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+    showNotice(`Last.fm: open this page to allow Pyxee: ${url}`);
+    vi.advanceTimersByTime(60_000);
+    expect(snackbar.items[0]!.action?.label).toBe('Copy link');
+    snackbar.act(snackbar.items[0]!.id);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(writeText).toHaveBeenCalledWith(url);
+    expect(snackbar.items.map((s) => s.message)).toEqual(['Link copied']);
+  });
+
+  it('puts the address back when it cannot be copied', async () => {
+    vi.stubGlobal('navigator', { clipboard: { writeText: () => Promise.reject(new Error('denied')) } });
+    showNotice(`Open ${url}`);
+    snackbar.act(snackbar.items[0]!.id);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(snackbar.items.map((s) => s.message)).toEqual([`Open ${url}`, 'Could not copy the link. Select it and copy it by hand.']);
   });
 });

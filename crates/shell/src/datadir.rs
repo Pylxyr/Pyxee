@@ -50,6 +50,19 @@ pub fn portable_dir(exe_dir: &Path) -> Option<PathBuf> {
         .then(|| exe_dir.join(PORTABLE_DATA))
 }
 
+/// The web view's folder inside a portable data folder.
+pub const PORTABLE_WEBVIEW: &str = "webview";
+
+/// Where a portable copy's web view keeps its own files (its settings store and the pictures it has loaded). Left to
+/// itself it makes them in the user's profile. `None` (leave it there) for an installed copy, and for a copy run from
+/// a network share (`\\server\...`): Microsoft warns that the web view can crash or lose data on a network drive.
+#[must_use]
+pub fn webview_dir(portable_data: Option<&Path>) -> Option<PathBuf> {
+    portable_data
+        .filter(|d| !d.as_os_str().to_string_lossy().starts_with(r"\\"))
+        .map(|d| d.join(PORTABLE_WEBVIEW))
+}
+
 /// The folder that holds the songs kept for playing offline, inside the folder it is given.
 pub const AUDIO_CACHE: &str = "audio";
 
@@ -340,6 +353,17 @@ mod tests {
             Some(data.join(AUDIO_CACHE))
         );
         assert_eq!(audio_cache_dir(None, None), None);
+    }
+
+    #[test]
+    fn a_portable_web_view_keeps_its_files_with_the_copy_unless_it_runs_from_a_share() {
+        let data = Path::new("stick").join("Pyxee").join(PORTABLE_DATA);
+        assert_eq!(webview_dir(Some(&data)), Some(data.join(PORTABLE_WEBVIEW)));
+        assert_eq!(
+            webview_dir(Some(Path::new(r"\\server\music\Pyxee\data"))),
+            None
+        );
+        assert_eq!(webview_dir(None), None, "installed: the system's folder");
     }
 
     #[test]

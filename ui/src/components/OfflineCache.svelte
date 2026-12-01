@@ -69,6 +69,7 @@
         {cache.songs} {cache.songs === 1 ? 'song' : 'songs'} kept, {size(cache.usedMb)} of {size(cache.limitMb)}.
       {/if}
     </p>
-    <div><Button onclick={clear} disabled={cache.songs === 0}>Remove kept songs</Button></div>
+    <!-- Lyrics can be kept while no song is (a file's lyrics, say), so only "Off", which keeps neither, has nothing to remove. -->
+    <div><Button onclick={clear} disabled={cache.limitMb === 0}>Remove kept songs</Button></div>
   {/if}
 </section>

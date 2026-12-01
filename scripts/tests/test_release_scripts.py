@@ -232,6 +232,36 @@ class AskModelThatThinks(unittest.TestCase):
         self.assertEqual((text, seen, error), ("", [3000], None))
 
 
+class AskClaude(unittest.TestCase):
+    """Claude Sonnet 5 and later reject `temperature` with a 400 error, and count their thinking in `max_tokens`."""
+
+    PROVIDER = rn.Provider("Claude", "anthropic", "https://h/v1/messages", "k", "claude-sonnet-5-5", 120_000)
+
+    def ask(self, reply):
+        sent = []
+
+        def post(_url, _headers, payload):
+            sent.append(payload)
+            return reply
+
+        with mock.patch.object(rn, "_post_json", post):
+            try:
+                return rn.ask_model(self.PROVIDER, "prompt"), sent[0], None
+            except ValueError as exc:
+                return None, sent[0], exc
+
+    def test_no_sampling_setting_is_sent_and_the_allowance_leaves_room_for_thinking(self):
+        text, payload, _ = self.ask({"content": [{"type": "text", "text": "### Added\n- A"}], "stop_reason": "end_turn"})
+        self.assertEqual(text, "### Added\n- A")
+        self.assertFalse({"temperature", "top_p", "top_k"} & payload.keys())
+        self.assertGreaterEqual(payload["max_tokens"], 12_000)
+
+    def test_an_allowance_spent_on_thinking_says_so(self):
+        text, _, error = self.ask({"content": [{"type": "thinking"}], "stop_reason": "max_tokens"})
+        self.assertIsNone(text)
+        self.assertIn("allowance", str(error))
+
+
 class Render(unittest.TestCase):
     def test_first_release(self):
         self.assertIn("First release.", rn.render("v0.1.0", None, "o/r", []))

@@ -11,6 +11,7 @@
     "windows": [
       {
         "label": "main",
+        "create": false,
         "title": "Pyxee",
         "width": 1280,
         "height": 800,
@@ -43,6 +44,7 @@
       },
       "nsis": {
         "template": "installer/installer.nsi",
+        "installerHooks": "installer/hooks.nsh",
         "installerIcon": "icons/icon.ico",
         "headerImage": "icons/installer/header.bmp",
         "sidebarImage": "icons/installer/sidebar.bmp"

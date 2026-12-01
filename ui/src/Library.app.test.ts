@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { DEMO_TRACKS, MockBackend } from '$lib/mock';
 import { library } from '$lib/library.svelte';
+import { openTrackMenu } from '$lib/menu';
 import { nav } from '$lib/nav.svelte';
 import { player, EMPTY_STATE } from '$lib/player.svelte';
 import { search } from '$lib/search.svelte';
@@ -172,6 +173,17 @@ describe('playlists', () => {
     await waitFor(() => expect(player.state.queue.map((e) => e.track.title)).toEqual(['Neon Harbor', 'Paper Planes', 'Slow Orbit']));
     await fireEvent.click(screen.getByRole('button', { name: 'Shuffle' }));
     await waitFor(() => expect(player.state.shuffle).toBe(true));
+  });
+
+  it('a row plays the playlist from that song and leaves shuffle as it is', async () => {
+    await mock.playlistCreate('Mix', [NEON, PAPER, ORBIT]);
+    await openApp();
+    await player.toggleShuffle();
+    await openPlaylist('Mix');
+    await fireEvent.click(await screen.findByRole('button', { name: new RegExp(`^${PAPER.title}`) }));
+    await waitFor(() => expect(player.shown?.track.key).toBe(PAPER.key));
+    expect(player.state.shuffle).toBe(true);
+    expect(player.state.queue).toHaveLength(3);
   });
 
   it('reorders by buttons and by dragging, and removal offers Undo', async () => {
@@ -382,6 +394,26 @@ describe('history and Home', () => {
     await waitFor(() => expect(within(card()).getByText('Now playing')).toBeTruthy());
   });
 
+  it('with nothing loaded the top card offers to play the last song, not to resume it', async () => {
+    mock.recordPlay(ORBIT);
+    await openApp();
+    const card = within(await screen.findByTestId('resume'));
+    expect(card.getByText('Last played')).toBeTruthy();
+    expect(card.queryByRole('button', { name: /^Resume/ })).toBeNull();
+    await fireEvent.click(card.getByRole('button', { name: `Play ${ORBIT.title}` }));
+    await waitFor(() => expect(player.shown?.track.title).toBe(ORBIT.title));
+  });
+
+  it('Surprise me with nothing but songs on this PC plays them all in a mixed order (a file has no radio)', async () => {
+    const files = [NEON, PAPER, ORBIT].map((t) => ({ ...t, key: `file:/music/${t.title}.mp3` }));
+    for (const f of files) mock.recordPlay(f);
+    const related = vi.spyOn(mock, 'relatedGet');
+    await openApp();
+    await fireEvent.click(await screen.findByRole('button', { name: 'Surprise me' }));
+    await waitFor(() => expect(player.state.queue.map((e) => e.track.key).sort()).toEqual(files.map((t) => t.key).sort()));
+    expect(related).not.toHaveBeenCalled();
+  });
+
   it('with no library data and no demo tracks, Home says what to do', async () => {
     mock.devCatalog = async () => [];
     await openApp();
@@ -451,6 +483,45 @@ describe('the song menu in a wide window with a mouse', () => {
     await fireEvent.keyDown(menu, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
     expect(nav.menuTrack).toBeNull();
+  });
+
+  it('the narrow window\'s sheet offers a radio too', async () => {
+    await openApp();
+    await mock.setLiked(NEON, true);
+    await go(/Library/);
+    await fireEvent.contextMenu(await row('Neon Harbor'));
+    const sheet = within(await screen.findByRole('dialog', { name: 'Neon Harbor' }));
+    await fireEvent.click(sheet.getByRole('button', { name: 'Start radio' }));
+    await waitFor(() => expect(player.shown?.track.title).toBe('Neon Harbor'));
+    expect(snackbar.items.at(-1)?.message).toBe('Starting a radio from Neon Harbor');
+  });
+
+  it('a song from this PC has no radio, and one without an artist has no artist to go to', async () => {
+    await openApp();
+    for (const wide of [false, true]) {
+      setWide(wide);
+      openTrackMenu({ ...NEON, key: 'file:/music/a.mp3', artist: '  ' }, { event: new MouseEvent('contextmenu') });
+      const menu = within(await screen.findByRole(wide ? 'menu' : 'dialog', { name: 'Neon Harbor' }));
+      const role = wide ? 'menuitem' : 'button';
+      expect(menu.getByRole(role, { name: 'Add to playlist' })).toBeTruthy();
+      expect(menu.queryByRole(role, { name: 'Start radio' })).toBeNull();
+      expect(menu.queryByRole(role, { name: 'Go to artist' })).toBeNull();
+      nav.closeMenu();
+      await waitFor(() => expect(screen.queryByRole(wide ? 'menu' : 'dialog', { name: 'Neon Harbor' })).toBeNull());
+    }
+  });
+
+  it('Go to artist from Now Playing closes it onto the results', async () => {
+    await openApp();
+    await player.playTracks([NEON, PAPER]);
+    await fireEvent.click(await screen.findByRole('button', { name: 'Open Now Playing' }));
+    const np = await screen.findByTestId('np-root');
+    await fireEvent.contextMenu([...np.querySelectorAll('li.row-edit')].find((l) => l.textContent?.includes('Paper Planes'))!);
+    await fireEvent.click(await screen.findByRole('button', { name: 'Go to artist' }));
+    await waitFor(() => expect(screen.queryByTestId('np-root')).toBeNull());
+    expect(nav.nowPlayingOpen).toBe(false);
+    expect(nav.route).toBe('search');
+    expect(search.query).toBe(PAPER.artist);
   });
 
   it('on a queue entry it offers to move or remove it, not to add it to the queue a second time', async () => {

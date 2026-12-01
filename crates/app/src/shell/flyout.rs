@@ -51,19 +51,20 @@ pub fn hide(app: &AppHandle) {
 }
 
 fn build(app: &AppHandle) -> tauri::Result<WebviewWindow> {
-    let w = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("index.html?view=flyout".into()))
-        .title("Pyxee")
-        .inner_size(SIZE.0, SIZE.1)
-        .decorations(false)
-        .transparent(true)
-        .resizable(false)
-        .maximizable(false)
-        .minimizable(false)
-        .always_on_top(true)
-        .skip_taskbar(true)
-        .visible(false)
-        .shadow(true)
-        .build()?;
+    let builder =
+        WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("index.html?view=flyout".into()))
+            .title("Pyxee")
+            .inner_size(SIZE.0, SIZE.1)
+            .decorations(false)
+            .transparent(true)
+            .resizable(false)
+            .maximizable(false)
+            .minimizable(false)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .visible(false)
+            .shadow(true);
+    let w = crate::window::with_web_data(builder).build()?;
     let _ = crate::window::apply_backdrop(&w);
     Ok(w)
 }

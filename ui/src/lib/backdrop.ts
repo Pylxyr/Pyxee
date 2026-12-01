@@ -26,9 +26,32 @@ function scratch(px: number): HTMLCanvasElement {
   return c;
 }
 
+/** Text lies on the wash, so it is held to a grey level: no lighter than this under a dark theme, no darker under a light one. */
+export const LUMA_BOUND = { dark: 120, light: 170 } as const;
+export type Scheme = keyof typeof LUMA_BOUND;
+
+/**
+ * Holds the wash's brightness inside the bound and leaves its colours: a copy is clipped against the grey, and the wash
+ * takes the copy's brightness. Drawing only (a cover from another site may be drawn but not read), once per cover.
+ */
+function boundBrightness(canvas: HTMLCanvasElement, out: CanvasRenderingContext2D, scheme: Scheme): void {
+  const px = canvas.width;
+  const copy = scratch(px);
+  const g = copy.getContext('2d');
+  if (!g) return;
+  g.drawImage(canvas, 0, 0);
+  g.globalCompositeOperation = scheme === 'dark' ? 'darken' : 'lighten';
+  const v = LUMA_BOUND[scheme];
+  g.fillStyle = `rgb(${v}, ${v}, ${v})`;
+  g.fillRect(0, 0, px, px);
+  out.globalCompositeOperation = 'luminosity';
+  out.drawImage(copy, 0, 0);
+  out.globalCompositeOperation = 'source-over';
+}
+
 /** Paints the blurred wash for `img` (centre square) onto `canvas`; without a picture, the flat colour a cover
  *  placeholder has. A canvas that cannot draw (no 2D context) is left as it is. */
-export function paintBackdrop(canvas: HTMLCanvasElement, img: CanvasImageSource | null, hue: number): void {
+export function paintBackdrop(canvas: HTMLCanvasElement, img: CanvasImageSource | null, hue: number, scheme: Scheme = 'dark'): void {
   const out = canvas.getContext('2d');
   if (!out) return;
   const px = canvas.width;
@@ -36,6 +59,7 @@ export function paintBackdrop(canvas: HTMLCanvasElement, img: CanvasImageSource 
   if (!img) {
     out.fillStyle = `hsl(${hue} 38% 32%)`;
     out.fillRect(0, 0, px, px);
+    boundBrightness(canvas, out, scheme);
     return;
   }
   const [w, h] = sizeOf(img);
@@ -62,4 +86,5 @@ export function paintBackdrop(canvas: HTMLCanvasElement, img: CanvasImageSource 
   out.filter = 'saturate(1.6)';
   out.drawImage(from, 0, 0, px, px);
   out.filter = 'none';
+  boundBrightness(canvas, out, scheme);
 }

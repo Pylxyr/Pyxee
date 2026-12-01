@@ -23,6 +23,16 @@ describe('parseChangelog', () => {
     ]);
   });
 
+  it('keeps the underscores, stars and angle brackets of names, which are not markup', () => {
+    const md = '- Removed `PYXEE_STATE_FILE`, see _this_ and __that__\n- local_library and audio_cache fixed\n- The installer is `Pyxee_<version>_x64-setup.exe`\n- Sizes of 2 * 3 * 4';
+    expect(parseChangelog(md)).toEqual([
+      {
+        kind: 'list',
+        items: ['Removed PYXEE_STATE_FILE, see this and that', 'local_library and audio_cache fixed', 'The installer is Pyxee_<version>_x64-setup.exe', 'Sizes of 2 * 3 * 4'],
+      },
+    ]);
+  });
+
   it('an empty description has no blocks', () => {
     expect(parseChangelog('')).toEqual([]);
     expect(parseChangelog('  \n\n')).toEqual([]);

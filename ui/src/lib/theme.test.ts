@@ -265,6 +265,23 @@ describe('ThemeStore', () => {
       expect(t.active.id).toBe('dark');
     });
 
+    it('a deleted theme can be put back where it was, and is chosen again', () => {
+      const t = new ThemeStore(memory(), fakeMq(true).mq);
+      const a = t.saveCustom(mine({ name: 'a' }));
+      const b = t.saveCustom(mine({ name: 'b' }));
+      t.select(a.id);
+      const undo = t.deleteCustom(a.id)!;
+      expect(undo()).toBe(true);
+      expect(t.settings.custom.map((c) => c.id)).toEqual([a.id, b.id]);
+      expect(t.settings.themeId).toBe(a.id);
+      // A theme chosen after the delete stays chosen.
+      const again = t.deleteCustom(a.id)!;
+      t.select(b.id);
+      expect(again()).toBe(true);
+      expect(t.settings.themeId).toBe(b.id);
+      expect(t.deleteCustom('nope')).toBeNull();
+    });
+
     it(`keeps at most ${MAX_CUSTOM_THEMES}`, () => {
       const t = new ThemeStore(memory(), null);
       for (let i = 0; i < MAX_CUSTOM_THEMES; i++) t.saveCustom(mine({ name: `n${i}` }));

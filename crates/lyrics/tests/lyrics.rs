@@ -86,6 +86,11 @@ fn search_terms_lose_video_noise_and_extra_artists() {
     assert_eq!(clean_title("Song (Interlude)"), "Song (Interlude)");
     assert_eq!(clean_title("Song (Live)"), "Song (Live)");
     assert_eq!(clean_title("  Plain  "), "Plain");
+    // A noise word inside another word is not noise.
+    assert_eq!(clean_title("Song (Birthday Edit)"), "Song (Birthday Edit)");
+    assert_eq!(clean_title("Song (Defeat)"), "Song (Defeat)");
+    assert_eq!(clean_title("Song (HD)"), "Song");
+    assert_eq!(clean_title("Song (ft. Someone)"), "Song");
     assert_eq!(clean_artist("Lowtide - Topic"), "Lowtide");
     assert_eq!(clean_artist("Ana, Ben"), "Ana");
     assert_eq!(clean_artist("Ana & Ben"), "Ana");

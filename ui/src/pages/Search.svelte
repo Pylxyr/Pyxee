@@ -58,10 +58,11 @@
     return first && first.type === 'track' && search.items.length > 1 ? first.track : null;
   });
 
-  function playList(shuffle: boolean, start = 0) {
+  /** The Play all and Shuffle buttons of a pasted playlist. A row plays from its song and leaves shuffle alone. */
+  function playList(shuffle: boolean) {
     if (listTracks.length === 0) return;
     if (shuffle !== player.state.shuffle) player.toggleShuffle();
-    player.playTracks(listTracks, start);
+    player.playTracks(listTracks);
   }
 
   function saveList() {
@@ -144,7 +145,7 @@
             {@const i = r.index}
             {#if item.type === 'track'}
               {@const t = item.track}
-              <TrackRow track={t} index={i} onplay={() => (search.listLink ? playList(false, i) : player.playTracks([t]))} />
+              <TrackRow track={t} index={i} onplay={() => (search.listLink ? player.playTracks(listTracks, i) : player.playTracks([t]))} />
             {:else if item.type === 'artist'}
               <li class="trow" use:reveal>
                 <button class="trow-main" onclick={() => search.run(item.name, 'songs')}>

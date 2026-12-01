@@ -4,6 +4,7 @@
     "windows": [
       {
         "label": "main",
+        "create": false,
         "title": "Pyxee",
         "width": 1280,
         "height": 800,

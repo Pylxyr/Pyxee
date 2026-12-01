@@ -364,6 +364,14 @@ fn fetch_installer(app: &AppHandle) -> Result<(PathBuf, String), String> {
     else {
         return Err("This release has no installer with a checksum list attached. Open the release page to download it yourself.".into());
     };
+    let version = release.version_text();
+    if !update::is_installer_of(&installer.name, &version) {
+        return Err(update::UpdateError::WrongVersion {
+            name: installer.name.clone(),
+            version,
+        }
+        .to_string());
+    }
     let sums = text(sums_url)?;
     check_sums_signature(&release, &sums)?;
     let expected = update::parse_sums(&sums, &installer.name)

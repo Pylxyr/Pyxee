@@ -105,10 +105,10 @@
             {/snippet}
             {#snippet actions()}
               <span class="row-tools">
-                <IconButton icon="up" iconSize={18} label="Move {e.track.title} up" disabled={i === 0} onclick={() => move(e.id, i - 1)} />
-                <IconButton icon="down" iconSize={18} label="Move {e.track.title} down" disabled={i === queue.length - 1} onclick={() => move(e.id, i + 1)} />
+                <IconButton icon="up" iconSize={18} label="Move {titleOf(e.track)} up" disabled={i === 0} onclick={() => move(e.id, i - 1)} />
+                <IconButton icon="down" iconSize={18} label="Move {titleOf(e.track)} down" disabled={i === queue.length - 1} onclick={() => move(e.id, i + 1)} />
               </span>
-              <IconButton icon="close" iconSize={18} label="Remove {e.track.title} from queue" onclick={(ev) => { markListChange(); focusNeighbour(ev.currentTarget); removeFromQueue(e); }} />
+              <IconButton icon="close" iconSize={18} label="Remove {titleOf(e.track)} from queue" onclick={(ev) => { markListChange(); focusNeighbour(ev.currentTarget); removeFromQueue(e); }} />
             {/snippet}
           </EditableRow>
         {/each}

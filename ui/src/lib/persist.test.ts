@@ -114,6 +114,21 @@ describe('Mirror', () => {
     expect(sent).toEqual([{ 'pyxee.volume': '0.2' }]);
   });
 
+  it('never replaces a file it has not read: a late answer is merged first, no answer sends nothing', async () => {
+    const s = new Memory(); // a web view that lost everything
+    const { file: working, sets } = fileOf({ 'pyxee.theme': '{"id":"ink"}', 'pyxee.volume': '30' });
+    let answering = false;
+    const file: PrefsFile = { get: () => (answering ? working.get() : Promise.reject(new Error('busy'))), set: working.set };
+    const m = new Mirror(s, file, null, 10);
+    await m.flush();
+    expect(sets).toHaveLength(0);
+    answering = true;
+    s.setItem('pyxee.volume', '55');
+    await m.flush();
+    expect(sets).toEqual([{ 'pyxee.theme': '{"id":"ink"}', 'pyxee.volume': '55' }]);
+    expect(s.getItem('pyxee.theme')).toBe('{"id":"ink"}');
+  });
+
   it('sends a removed entry too', async () => {
     const s = new Memory();
     s.setItem('pyxee.look', '1');

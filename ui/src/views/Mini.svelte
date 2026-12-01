@@ -21,7 +21,7 @@
 <div class="relative flex h-dvh items-center p-3 text-fg" style="background:linear-gradient(120deg, var(--stage-wash), transparent 65%), var(--bg)" data-tauri-drag-region data-testid="mini">
   <Compact cover={72} onopen={() => withBackend((b) => b.mainShow())} />
   <div class="absolute right-1 top-1 flex">
-    <IconButton icon="expand" iconSize={16} class="!h-6 !w-6" label="Open Pyxee" title="Open Pyxee" onclick={() => withBackend((b) => b.mainShow())} />
-    <IconButton icon="close" iconSize={16} class="!h-6 !w-6" label="Close mini player" title="Close" onclick={() => withBackend((b) => b.miniToggle())} />
+    <IconButton icon="expand" iconSize={16} class="!h-[24px] !w-[24px]" label="Open Pyxee" title="Open Pyxee" onclick={() => withBackend((b) => b.mainShow())} />
+    <IconButton icon="close" iconSize={16} class="!h-[24px] !w-[24px]" label="Close mini player" title="Close" onclick={() => withBackend((b) => b.miniToggle())} />
   </div>
 </div>

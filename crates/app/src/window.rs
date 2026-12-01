@@ -1,4 +1,37 @@
 use crate::dto::BackdropDto;
+use std::path::PathBuf;
+use std::sync::OnceLock;
+use tauri::{Manager, WebviewWindow, WebviewWindowBuilder, Wry};
+
+/// The folder the web view keeps its files in when Pyxee chooses it (a portable copy). Every window of one run must
+/// use the same one, so it is set once, before the first window. Unset: Tauri's default, in the user's profile.
+static WEB_DATA: OnceLock<PathBuf> = OnceLock::new();
+
+/// `builder` using the web view's folder Pyxee chose, if it chose one.
+pub fn with_web_data<M: Manager<Wry>>(
+    builder: WebviewWindowBuilder<'_, Wry, M>,
+) -> WebviewWindowBuilder<'_, Wry, M> {
+    match WEB_DATA.get() {
+        Some(dir) => builder.data_directory(dir.clone()),
+        None => builder,
+    }
+}
+
+/// Opens the main window from `tauri.conf.json` (which says `create: false`, so that its web view's folder can be
+/// chosen first). `web_data` is that folder, `None` for the default.
+pub fn create_main(app: &tauri::App, web_data: Option<PathBuf>) -> tauri::Result<WebviewWindow> {
+    if let Some(dir) = web_data {
+        let _ = WEB_DATA.set(dir);
+    }
+    let config = app
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|w| w.label == crate::shell::MAIN)
+        .ok_or(tauri::Error::WindowNotFound)?;
+    with_web_data(WebviewWindowBuilder::from_config(app, config)?).build()
+}
 
 #[cfg(windows)]
 #[link(name = "dwmapi")]

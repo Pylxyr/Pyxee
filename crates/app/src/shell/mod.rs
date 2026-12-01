@@ -301,6 +301,11 @@ pub fn sync_lastfm(app: &AppHandle, announce: bool) {
 
 fn notify(app: &AppHandle, message: String) {
     log::info!("notice shown to the listener: {message}");
+    show_notice(app, message);
+}
+
+/// Shows `message` in the window without writing it to the log.
+fn show_notice(app: &AppHandle, message: String) {
     if let Err(e) = emit_noted(
         app,
         crate::state::NOTICE_EVENT,
@@ -314,6 +319,13 @@ fn notify(app: &AppHandle, message: String) {
 fn on_lastfm_event(app: &AppHandle, e: lastfm::Event) {
     match e {
         lastfm::Event::Notice(message) => notify(app, message),
+        lastfm::Event::OpenYourself(url) => {
+            log::info!("last.fm: showing the sign-in page's address to the listener");
+            show_notice(
+                app,
+                format!("Last.fm: open this page to allow Pyxee: {url}"),
+            );
+        }
         lastfm::Event::Session(key) => set_lastfm_session(app, Some(key)),
         lastfm::Event::SessionLost => set_lastfm_session(app, None),
     }
@@ -340,18 +352,26 @@ fn set_lastfm_session(app: &AppHandle, key: Option<String>) {
     let Some(shell) = app.try_state::<ShellState>() else {
         return;
     };
-    // The key goes into the vault; only where that is not possible does it stay in the settings file.
-    let in_settings = if let Some(k) = key {
-        match lastfm::vault::store(&k) {
-            Ok(()) => None,
-            Err(_) => Some(k),
-        }
-    } else {
-        lastfm::vault::forget();
-        None
-    };
-    if let Ok(mut s) = shell.settings.lock() {
-        s.lastfm_session = in_settings;
+    {
+        // Held while the vault is written: turning scrobbling off or clearing the Last.fm data takes this lock first, so
+        // a sign-in that was still being answered then cannot put a key back afterwards (the thread is only waited for
+        // briefly, and its request can take longer).
+        let Ok(mut s) = shell.settings.lock() else {
+            return;
+        };
+        // The key goes into the vault; only where that is not possible does it stay in the settings file.
+        s.lastfm_session = if let Some(k) = key {
+            if !s.lastfm_scrobbling {
+                return;
+            }
+            match lastfm::vault::store(&k) {
+                Ok(()) => None,
+                Err(_) => Some(k),
+            }
+        } else {
+            lastfm::vault::forget();
+            None
+        };
     }
     shell.save_settings();
 }

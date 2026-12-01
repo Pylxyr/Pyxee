@@ -151,6 +151,9 @@ struct Inner {
     buf: VecDeque<f32>,
     tracker: HeardTracker,
     consumed: u64,
+    /// Frames of silence handed to the device since the last real sample. They push the samples before them through
+    /// the device's latency; without counting them, the last song of the queue would never be heard to its end.
+    silence: u64,
     tx: Sender<PipeEvent>,
     /// The gain applied to the previous buffer; the next one ramps from here to the current target.
     gain: f32,
@@ -322,6 +325,7 @@ impl Pipeline {
                 buf: VecDeque::with_capacity(rate as usize * CHANNELS * BUFFER_SECS),
                 tracker: HeardTracker::new(0),
                 consumed: 0,
+                silence: 0,
                 tx,
                 gain: volume.gain(),
                 eq: Equalizer::new(rate, eq),
@@ -637,8 +641,16 @@ impl Consumer {
         if n < out.len() && s.queued_tracks.load(Ordering::Relaxed) > 0 {
             s.underruns.fetch_add(1, Ordering::Relaxed);
         }
+        let padded = ((out.len() - n) / CHANNELS) as u64;
+        inner.silence = if n == 0 {
+            inner.silence.saturating_add(padded)
+        } else {
+            padded
+        };
         inner.consumed += (n / CHANNELS) as u64;
-        inner.tracker.set_latency(latency_frames);
+        // What is still on its way to the speakers is the latency, less the silence queued behind the last sample.
+        let unheard = latency_frames.saturating_sub(inner.silence);
+        inner.tracker.set_latency(unheard);
         let consumed = inner.consumed;
         let heard = inner.tracker.advance(consumed);
         for h in heard {

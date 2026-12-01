@@ -29,6 +29,8 @@ pub enum UpdateError {
     Io(String),
     #[error("The release information could not be read: {0}")]
     BadRelease(String),
+    #[error("{name} is not the installer of version {version}; nothing was installed.")]
+    WrongVersion { name: String, version: String },
     #[error(
         "This copy of Pyxee is signed by {expected}, but the installer is not validly signed ({found}); nothing was installed."
     )]
@@ -339,6 +341,14 @@ impl Release {
     pub fn version_text(&self) -> String {
         self.tag.trim_start_matches(['v', 'V']).to_string()
     }
+}
+
+/// Whether the installer was made for this release: its name carries the version, as every release build's does
+/// (release.yml checks it). The signature of the checksum list covers the names in it, so this is what stops an older,
+/// genuinely signed installer, published again under a newer tag, from being installed as that newer version.
+#[must_use]
+pub fn is_installer_of(name: &str, version: &str) -> bool {
+    name.contains(&format!("_{version}_"))
 }
 
 // ----------------------------------------------------- signed checksum list
@@ -682,6 +692,20 @@ pub fn parse_signature_output(out: &str) -> Signature {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn only_an_installer_named_for_the_release_is_that_releases_installer() {
+        assert!(is_installer_of("Pyxee_0.8.0_x64-setup.exe", "0.8.0"));
+        assert!(is_installer_of(
+            "Pyxee_0.8.0-rc1_x64-setup.exe",
+            "0.8.0-rc1"
+        ));
+        // An older installer under a newer tag, and versions that only share a beginning or an end.
+        assert!(!is_installer_of("Pyxee_0.1.0_x64-setup.exe", "0.8.0"));
+        assert!(!is_installer_of("Pyxee_0.8.0-rc1_x64-setup.exe", "0.8.0"));
+        assert!(!is_installer_of("Pyxee_10.8.0_x64-setup.exe", "0.8.0"));
+        assert!(!is_installer_of("setup.exe", "0.8.0"));
+    }
 
     // ---- signed checksum list
 

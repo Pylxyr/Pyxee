@@ -47,6 +47,7 @@ enum Undo {
         entries: Vec<Entry>,
         order: Vec<EntryId>,
         current: Option<EntryId>,
+        shuffled: bool,
     },
 }
 
@@ -255,6 +256,7 @@ impl Queue {
             entries: std::mem::take(&mut self.entries),
             order: std::mem::take(&mut self.order),
             current: self.current.take(),
+            shuffled: self.shuffle,
         };
         self.slot = None;
         self.history.clear();
@@ -276,21 +278,53 @@ impl Queue {
                 display_idx,
                 order_idx,
             } => {
+                let id = entry.id;
                 self.entries
-                    .insert(display_idx.min(self.entries.len()), entry.clone());
-                self.order.insert(order_idx.min(self.order.len()), entry.id);
+                    .insert(display_idx.min(self.entries.len()), entry);
+                if self.shuffle {
+                    let at = order_idx.min(self.order.len());
+                    self.order.insert(at, id);
+                    if let Some(s) = self.slot
+                        && at < s
+                    {
+                        self.slot = Some(s + 1);
+                    }
+                } else {
+                    // Not shuffled, the play order is the visible list, whatever it was when the entry was removed.
+                    self.follow_display_order(id);
+                }
                 Some(UndoKind::Remove)
             }
             Undo::Clear {
                 entries,
                 order,
                 current,
+                shuffled,
             } => {
                 self.entries = entries;
                 self.order = order;
                 self.current = current;
+                self.slot = None;
+                // Shuffle was switched since the clear: bring the play order in line with it.
+                if shuffled != self.shuffle {
+                    let on = self.shuffle;
+                    self.shuffle = !on;
+                    self.set_shuffle(on);
+                }
                 Some(UndoKind::Clear)
             }
+        }
+    }
+
+    /// Makes the play order the visible list again after `restored` came back, keeping `slot` (where the next song
+    /// is when there is no current one) on the same neighbour.
+    fn follow_display_order(&mut self, restored: EntryId) {
+        self.order = self.entries.iter().map(|e| e.id).collect();
+        if let Some(s) = self.slot
+            && let Some(at) = self.order.iter().position(|&i| i == restored)
+            && at < s
+        {
+            self.slot = Some(s + 1);
         }
     }
 
@@ -616,6 +650,44 @@ mod tests {
         assert_eq!(names(&q), ["a", "b", "c"]);
         assert_eq!(order_names(&q), ["a", "b", "c"]);
         assert_eq!(q.undo(), None);
+    }
+
+    #[test]
+    fn undo_after_shuffle_is_switched_off_keeps_the_play_order_the_visible_one() {
+        let (mut q, ids) = q(&["a", "b", "c", "d", "e", "f"]);
+        q.jump_to(ids[0]);
+        q.set_shuffle(true);
+        q.remove(ids[1]);
+        q.set_shuffle(false);
+        q.undo();
+        assert_eq!(order_names(&q), names(&q));
+    }
+
+    #[test]
+    fn undoing_a_clear_follows_the_shuffle_setting_of_now() {
+        let (mut q, ids) = q(&["a", "b", "c", "d", "e", "f"]);
+        q.jump_to(ids[2]);
+        q.set_shuffle(true);
+        q.clear();
+        q.set_shuffle(false);
+        q.undo();
+        assert_eq!(order_names(&q), names(&q));
+
+        q.clear();
+        q.set_shuffle(true);
+        q.undo();
+        assert_ne!(order_names(&q), names(&q));
+        assert_eq!(q.play_order()[0], ids[2], "the current song stays first");
+    }
+
+    #[test]
+    fn undoing_an_earlier_removal_does_not_make_a_played_song_next_again() {
+        let (mut q, ids) = q(&["a", "b", "c"]);
+        q.jump_to(ids[2]);
+        q.remove(ids[2]); // nothing is current: whatever comes at the end is next
+        q.remove(ids[0]);
+        q.undo();
+        assert_eq!(q.next_candidate(false, NO_SKIP), None);
     }
 
     #[test]

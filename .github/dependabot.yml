@@ -10,6 +10,9 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # A release is proposed only once it is a week old, so a compromised one is usually pulled first.
+    cooldown:
+      default-days: 7
     commit-message:
       prefix: deps
     groups:
@@ -24,6 +27,9 @@ updates:
     directory: /ui
     schedule:
       interval: weekly
+    # A release is proposed only once it is a week old, so a compromised one is usually pulled first.
+    cooldown:
+      default-days: 7
     commit-message:
       prefix: deps
     groups:

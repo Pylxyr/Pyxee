@@ -20,7 +20,7 @@ fn temp_name(path: &Path) -> PathBuf {
 }
 
 /// Creates the temporary file. On unix it is made readable by its owner only (0600): these files hold the session, the
-/// settings and `.env`, which have no business being world-readable. (Windows folders under the user's profile are
+/// settings, which have no business being world-readable. (Windows folders under the user's profile are
 /// already private to the user.) The rename keeps the mode.
 fn create(path: &Path) -> std::io::Result<fs::File> {
     let mut options = fs::OpenOptions::new();

@@ -1,15 +1,36 @@
 import type { EntryDto } from './bindings/EntryDto';
 import type { TrackDto } from './bindings/TrackDto';
 import { messageOf } from './backend';
+import { titleOf } from './format';
 import { library } from './library.svelte';
+import { nav, type MenuExtra } from './nav.svelte';
 import { player } from './player.svelte';
+import { search } from './search.svelte';
 import { snackbar } from './snackbar.svelte';
-import type { MenuExtra } from './nav.svelte';
+
+/**
+ * A message from the app. One that carries a web address (the Last.fm sign-in page, when the browser could not be opened)
+ * stays long enough to act on, and offers to copy the address.
+ */
+export function showNotice(message: string) {
+  const url = /https:\/\/\S+/.exec(message)?.[0];
+  if (!url) return void snackbar.push(message, { timeoutMs: 10_000 });
+  const copy = () => {
+    void (async () => navigator.clipboard.writeText(url))().then(
+      () => snackbar.push('Link copied'),
+      () => {
+        showNotice(message);
+        snackbar.push('Could not copy the link. Select it and copy it by hand.');
+      },
+    );
+  };
+  snackbar.push(message, { timeoutMs: 120_000, action: { label: 'Copy link', run: copy } });
+}
 
 /** Removes a queue entry and offers Undo (in-page, never a native confirm). */
 export function removeFromQueue(e: EntryDto) {
   player.remove(e.id);
-  snackbar.push(`Removed "${e.track.title}"`, { action: { label: 'Undo', run: () => player.undo() } });
+  snackbar.push(`Removed "${titleOf(e.track)}"`, { action: { label: 'Undo', run: () => player.undo() } });
 }
 
 export function clearQueue() {
@@ -46,12 +67,22 @@ export async function removeFromRecent(t: TrackDto) {
   try {
     const items = await b.historyRemove(t.key);
     if (items.length === 0) return;
-    snackbar.push(`Removed "${t.title}" from Recently played`, {
+    snackbar.push(`Removed "${titleOf(t)}" from Recently played`, {
       action: { label: 'Undo', run: () => void b.historyRestore(items).catch((e) => snackbar.push(messageOf(e))) },
     });
   } catch (e) {
     snackbar.push(messageOf(e));
   }
+}
+
+/**
+ * Searches for an artist's songs and shows the results. From Now Playing (which covers the page) it closes Now Playing
+ * onto them, so the choice is never made behind it.
+ */
+export function goToArtist(artist: string) {
+  if (nav.nowPlayingOpen) nav.closeNowPlaying('search');
+  else nav.go('search');
+  void search.run(artist, 'songs');
 }
 
 /** The line a Recently played card adds to the song menu. */

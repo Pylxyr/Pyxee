@@ -27,9 +27,18 @@ pub fn is_video_id(id: &str) -> bool {
 }
 
 /// A path that is on this computer: not a network path (`\\host\share`, `//host/x`), which Windows would contact with
-/// the person's credentials just to look for the file, not a device path (`\\?\`, `\\.\`), and without a NUL.
+/// the person's credentials just to look for the file, not a device path (`\\?\`, `\\.\`, `\??\`), and without a NUL.
 fn is_local_path(path: &str) -> bool {
-    !path.is_empty() && !path.starts_with("\\\\") && !path.starts_with("//") && !path.contains('\0')
+    // Windows reads `/` and `\` alike, so any two separators at the start (`\/host`, `/\host`) name a network path.
+    let separator = |b: &u8| matches!(b, b'/' | b'\\');
+    let two_separators = path
+        .as_bytes()
+        .iter()
+        .take(2)
+        .filter(|b| separator(b))
+        .count()
+        == 2;
+    !path.is_empty() && !two_separators && !path.starts_with("\\??\\") && !path.contains('\0')
 }
 
 /// Reads a key. `None` for anything that is neither a valid `yt:` key nor a `file:` key with a local path.
@@ -103,6 +112,10 @@ mod tests {
             "file://attacker/share/a.mp3",
             r"file:\\?\C:\a.mp3",
             r"file:\\.\pipe\x",
+            r"file:\/attacker\share\a.mp3",
+            r"file:/\attacker\share\a.mp3",
+            r"file:\/?\C:\a.mp3",
+            r"file:\??\UNC\attacker\share\a.mp3",
             "file:/tmp/a\0.mp3",
         ] {
             assert_eq!(parse(bad), None, "{bad:?}");

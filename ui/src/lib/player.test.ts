@@ -62,6 +62,66 @@ describe('PlayerStore', () => {
     expect(reads).toBe(2);
   });
 
+  /** View transitions that run their update only when told, and a cover on screen for the dissolve to name. */
+  function heldTransitions() {
+    const held: (() => unknown)[] = [];
+    const doc = document as unknown as { startViewTransition?: (cb: () => Promise<void>) => unknown };
+    doc.startViewTransition = (cb) => {
+      held.push(cb);
+      return { ready: Promise.resolve(), updateCallbackDone: Promise.resolve(), finished: Promise.resolve() };
+    };
+    const cover = document.body.appendChild(document.createElement('div'));
+    cover.setAttribute('data-np-source', '');
+    cover.getClientRects = () => [{}] as unknown as DOMRectList;
+    return {
+      run: async () => {
+        for (const cb of held.splice(0)) await cb();
+      },
+      count: () => held.length,
+      restore: () => {
+        delete doc.startViewTransition;
+        cover.remove();
+      },
+    };
+  }
+  const playing = (seq: number, audible: number): PlayerStateDto => ({ ...EMPTY_STATE, seq, transport: { state: 'playing', id: audible }, audible, current: audible, queue: [entry(1), entry(2)] });
+
+  it('a state waiting for its cover dissolve does not overwrite a newer one that went in first', async () => {
+    const t = heldTransitions();
+    try {
+      const { backend, push } = stub(playing(1, 1));
+      const p = new PlayerStore();
+      await p.init(backend);
+      push(playing(2, 2)); // another cover: held for the dissolve
+      expect(t.count()).toBe(1);
+      expect(p.state.seq).toBe(1);
+      push(playing(3, 1)); // back to the first song before the held one went in: shown at once
+      expect(p.state.seq).toBe(3);
+      await t.run();
+      expect(p.state.seq).toBe(3);
+      expect(p.shown?.id).toBe(1);
+    } finally {
+      t.restore();
+    }
+  });
+
+  it('keeps a position that arrived while a state waited for its cover dissolve', async () => {
+    const t = heldTransitions();
+    try {
+      let position: (p: PositionDto) => void = () => {};
+      const { backend, push } = stub(playing(1, 1));
+      const p = new PlayerStore();
+      await p.init({ ...backend, onPosition: async (cb) => ((position = cb), () => {}) });
+      push(playing(2, 2));
+      position({ seq: 3, positionMs: 700 });
+      await t.run();
+      expect(p.shown?.id).toBe(2);
+      expect(p.positionMs).toBe(700);
+    } finally {
+      t.restore();
+    }
+  });
+
   it('keeps what it shows when the state cannot be read on waking', async () => {
     let fail = false;
     const backend: Backend = {

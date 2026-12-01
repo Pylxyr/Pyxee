@@ -11,7 +11,7 @@
     "preview:single": "SINGLE=1 vite build && node scripts/single-file.mjs"
   },
   "dependencies": {
-    "@tauri-apps/api": "^2.12.5"
+    "@tauri-apps/api": "~2.12.5"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^7.3.2",

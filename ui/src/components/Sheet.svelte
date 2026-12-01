@@ -87,7 +87,7 @@
           <IconButton icon="close" label="Close {title}" onclick={onclose} />
         </div>
       {:else}
-        <h2 class="group-title pb-2 pt-1">{title}</h2>
+        <h2 class="group-title truncate pb-2 pt-1" dir="auto">{title}</h2>
       {/if}
       {@render children()}
     </div>

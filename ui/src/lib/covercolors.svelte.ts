@@ -3,8 +3,8 @@ import { library } from './library.svelte';
 
 /**
  * The colours of a cover, as it is read (a few milliseconds after the picture is there) and remembered. Call it while a
- * component is being set up. What was known stays until the next cover's colours arrive, so a change of song moves from
- * one colour to the next instead of flashing; nothing is read for a cover that has none.
+ * component is being set up. What was known stays until the next cover has been read, so a change of song moves from one
+ * colour to the next instead of flashing; it goes when there is no cover, or the new one gives no colours.
  */
 export function coverColorsOf(url: () => string | null): { readonly value: CoverColors | null } {
   const first = url();
@@ -23,7 +23,7 @@ export function coverColorsOf(url: () => string | null): { readonly value: Cover
     let stale = false;
     const b = library.backend;
     void coverColors(u, b ? (x) => b.coverBytes(x) : undefined).then((c) => {
-      if (!stale && c) value = c;
+      if (!stale) value = c;
     });
     return () => {
       stale = true;

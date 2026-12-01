@@ -6,7 +6,7 @@ use crate::recorder::HistoryRecorder;
 use crate::sim::{Sim, SimOut, TICK_MS, catalog};
 use crate::state::{AppState, now_ms, publish, with_library};
 use pyxee_audio::AudioError;
-use pyxee_audio::output::{DeviceIdent, DeviceInfo, Output};
+use pyxee_audio::output::{DeviceIdent, DeviceInfo, Output, StreamStop};
 use pyxee_core::{Command, Effect, EngineEvent, Failure};
 use pyxee_shell::audiodev::{
     Action as DeviceAction, DeviceRef, DeviceWatch, Observation, UserEffect,
@@ -136,7 +136,7 @@ fn watched(d: &DeviceIdent) -> DeviceRef {
 /// the engine is rebuilt at the new rate first.
 fn open_output(
     engine: &mut Engine,
-    errors: &Sender<String>,
+    errors: &Sender<StreamStop>,
     preferred: Option<&str>,
 ) -> Result<Output, AudioError> {
     let device = DeviceInfo::output(preferred)?;
@@ -185,7 +185,7 @@ fn run_real(app: AppHandle, host: Arc<AppHost>, rx: Receiver<Effect>) {
         engine.set_audio_cache(Arc::clone(
             &app.state::<Arc<crate::audio_cache::AudioCache>>(),
         ));
-        let (err_tx, err_rx) = channel::<String>();
+        let (err_tx, err_rx) = channel::<StreamStop>();
         let clock = Instant::now();
         let since_start = || clock.elapsed().as_millis() as u64;
         // `output` keeps the audio stream alive on this thread. `None` while there is no usable device.
@@ -224,7 +224,7 @@ fn run_real(app: AppHandle, host: Arc<AppHost>, rx: Receiver<Effect>) {
                         Effect::StartTrack { id, .. } if watch.is_lost() => {
                             host.engine_event(EngineEvent::LoadFailed {
                                 id,
-                                failure: Failure::Other(
+                                failure: Failure::Output(
                                     "No audio output device. Connect one and press play again."
                                         .into(),
                                 ),
@@ -238,8 +238,13 @@ fn run_real(app: AppHandle, host: Arc<AppHost>, rx: Receiver<Effect>) {
             }
             engine.poll();
             let mut todo: VecDeque<DeviceAction> = VecDeque::new();
-            while let Ok(e) = err_rx.try_recv() {
-                todo.extend(watch.on_stream_error(&e, engine.is_playing()));
+            while let Ok(stop) = err_rx.try_recv() {
+                todo.extend(match stop {
+                    StreamStop::Reopen(e) => {
+                        watch.on_reopen(&e, since_start(), engine.is_playing())
+                    }
+                    StreamStop::Broken(e) => watch.on_stream_error(&e, engine.is_playing()),
+                });
             }
             if last_check.elapsed() >= DEVICE_CHECK_EVERY {
                 last_check = Instant::now();
@@ -261,9 +266,13 @@ fn run_real(app: AppHandle, host: Arc<AppHost>, rx: Receiver<Effect>) {
                     playing: engine.is_playing(),
                 }));
             }
+            // A stream error and the look at the default device can both ask for a rebuild in the same turn.
+            let mut tried = false;
             while let Some(action) = todo.pop_front() {
                 match action {
+                    DeviceAction::Rebuild { .. } if tried => {}
                     DeviceAction::Rebuild { reason } => {
+                        tried = true;
                         // The old stream (dead, or healthy on a device that is no longer the default) goes first.
                         output = None;
                         match open_output(&mut engine, &err_tx, preferred.as_deref()) {

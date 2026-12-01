@@ -54,7 +54,9 @@ fn tick(app: &AppHandle) {
         return;
     };
     let volume = &app.state::<AppState>().volume;
-    volume.set_fade(t.volume_factor);
+    // When the time is up the volume stays down. Raising it here (the tick says 1.0, for after the pause) would let
+    // a moment of full volume through before the pause reaches the audio thread.
+    volume.set_fade(if t.fire { 0.0 } else { t.volume_factor });
     if t.fire {
         log::info!("sleep timer: time is up, pausing");
         publish(app, |p| p.command(Command::Pause));

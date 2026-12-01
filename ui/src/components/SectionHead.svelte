@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import { prefersReducedMotion } from '$lib/motion';
   import IconButton from './IconButton.svelte';
 
   /**
@@ -18,7 +19,7 @@
     canForward = !!shelf && shelf.scrollLeft + shelf.clientWidth < shelf.scrollWidth - 4;
   }
   function page(direction: 1 | -1) {
-    shelf?.scrollBy({ left: direction * shelf.clientWidth * 0.85, behavior: 'smooth' });
+    shelf?.scrollBy({ left: direction * shelf.clientWidth * 0.85, behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
   }
 
   $effect(() => {

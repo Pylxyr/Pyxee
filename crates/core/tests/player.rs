@@ -907,6 +907,21 @@ fn a_broken_or_missing_tool_is_not_the_songs_fault_so_nothing_is_skipped() {
 }
 
 #[test]
+fn a_missing_audio_output_does_not_skip_through_the_queue() {
+    let gone = || Failure::Output("No audio output device.".into());
+    let (mut p, ids, _) = started(5);
+    let fx = p.engine(E::LoadFailed {
+        id: ids[0],
+        failure: gone(),
+    });
+    assert!(start_id(&fx).is_none(), "{fx:?}");
+    assert_eq!(p.queue().current_id(), Some(ids[0]));
+    // Once a device is back, pressing play loads the very same song.
+    let fx = p.command(Command::Resume);
+    assert_eq!(start_id(&fx), Some(ids[0]));
+}
+
+#[test]
 fn a_failed_radio_request_does_not_mark_radio_as_dry_and_ends_the_wait() {
     let (mut p, ids, _) = started(1);
     p.engine(E::Audible { id: ids[0] }); // asks for radio
@@ -1058,4 +1073,113 @@ fn a_late_audible_after_pause_leaves_the_player_paused_on_the_new_song() {
     let fx = p.command(Command::Resume);
     assert!(has(&fx, |e| *e == Effect::Resume));
     assert_eq!(p.snapshot().transport, Transport::Playing { id: ids[1] });
+}
+
+#[test]
+fn seeking_or_restarting_a_song_that_is_still_loading_loads_it_from_there() {
+    let (mut p, ids, _) = started(2);
+    p.engine(E::Audible { id: ids[0] });
+    p.engine(E::Position {
+        id: ids[0],
+        ms: 60_000,
+    });
+    p.engine(E::UrlExpired { id: ids[0] }); // loading again, at 60 s
+    let start_at = |fx: &[Effect]| {
+        fx.iter().find_map(|e| match e {
+            Effect::StartTrack { id, start_ms, .. } => Some((*id, *start_ms)),
+            _ => None,
+        })
+    };
+    let fx = p.command(Command::Seek(5_000));
+    assert_eq!(start_at(&fx), Some((ids[0], 5_000)));
+    let fx = p.command(Command::Previous);
+    assert_eq!(start_at(&fx), Some((ids[0], 0)));
+    assert_eq!(p.snapshot().transport, Transport::Loading { id: ids[0] });
+}
+
+#[test]
+fn a_song_the_listener_picks_gets_its_own_skip_budget() {
+    let (mut p, ids, _) = started(8);
+    let mut current = ids[0];
+    while let Some(next) = start_id(&p.engine(E::LoadFailed {
+        id: current,
+        failure: Failure::Unavailable,
+    })) {
+        current = next;
+    }
+    p.command(Command::PlayEntry(ids[5]));
+    let fx = p.engine(E::LoadFailed {
+        id: ids[5],
+        failure: Failure::Unavailable,
+    });
+    assert_eq!(start_id(&fx), Some(ids[6]), "the one after it is tried");
+}
+
+#[test]
+fn removing_the_current_song_while_paused_stays_paused() {
+    let (mut p, ids, _) = started(3);
+    p.engine(E::Audible { id: ids[0] });
+    p.command(Command::Pause);
+    let fx = p.command(Command::Remove(ids[0]));
+    assert_eq!(start_id(&fx), None, "{fx:?}");
+    assert!(has(&fx, |e| *e == Effect::Stop));
+    assert_eq!(
+        p.snapshot().transport,
+        Transport::Paused {
+            id: ids[1],
+            loaded: false
+        }
+    );
+    // The last one: it just stops, without asking for similar songs that would start playing.
+    p.command(Command::Remove(ids[2]));
+    let fx = p.command(Command::Remove(ids[1]));
+    assert!(
+        !has(&fx, |e| matches!(e, Effect::NeedRadio { .. })),
+        "{fx:?}"
+    );
+    assert_eq!(p.snapshot().transport, Transport::Idle);
+}
+
+#[test]
+fn removing_the_current_song_while_stopped_does_not_start_playing() {
+    let (mut p, ids, _) = started(2);
+    p.command(Command::SetAutoplay(false));
+    p.command(Command::SetRepeat(Repeat::All));
+    p.engine(E::Audible { id: ids[0] });
+    p.command(Command::Pause);
+    p.command(Command::Remove(ids[0]));
+    assert_eq!(
+        p.snapshot().transport,
+        Transport::Paused {
+            id: ids[1],
+            loaded: false
+        }
+    );
+}
+
+#[test]
+fn switching_autoplay_off_while_waiting_for_similar_songs_stops_the_wait() {
+    let (mut p, ids, _) = started(1);
+    p.engine(E::Audible { id: ids[0] });
+    p.engine(E::Ended { id: ids[0] });
+    assert_eq!(p.snapshot().transport, Transport::Loading { id: ids[0] });
+    p.command(Command::SetAutoplay(false));
+    assert_eq!(p.snapshot().transport, Transport::Idle);
+    let fx = p.command(Command::AppendRadio(vec![tr("late")]));
+    assert_eq!(start_id(&fx), None, "{fx:?}");
+    assert_eq!(p.queue().len(), 1);
+}
+
+#[test]
+fn giving_up_on_an_expired_address_stops_the_song_queued_behind_it() {
+    let (mut p, ids, _) = started(2);
+    p.engine(E::Audible { id: ids[0] });
+    for _ in 0..2 {
+        p.engine(E::UrlExpired { id: ids[0] });
+        p.engine(E::Audible { id: ids[0] });
+        p.engine(E::Prefetched { id: ids[1] });
+    }
+    let fx = p.engine(E::UrlExpired { id: ids[0] });
+    assert!(has(&fx, |e| *e == Effect::Stop), "{fx:?}");
+    assert!(matches!(p.snapshot().transport, Transport::Failed { .. }));
 }

@@ -4,7 +4,9 @@
 //! stream, polls the default device, and carries the actions out.
 //!
 //! The rules:
-//! - Any stream error that ends the stream, a default device that is a different one than the stream runs on (told
+//! - A stream the system ends but can open again (Windows does this when the default output changes) is reopened at
+//!   once and silently.
+//! - Any other stream error that ends the stream, a default device that is a different one than the stream runs on (told
 //!   apart by its id, not its name: two devices can share a name and one device can be renamed), or output that has
 //!   stopped pulling audio for a while counts as a problem. Exactly one "lost" line is logged per outage, not one per retry.
 //! - While playing, the player is paused (so the UI says so instead of pretending to play) and one notice is shown.
@@ -75,6 +77,8 @@ pub struct DeviceWatch {
     /// We paused the player because the device was lost.
     auto_paused: bool,
     last_fail_log: Option<(String, u64)>,
+    /// When the system last asked for the output to be opened again.
+    last_reopen_ms: Option<u64>,
 }
 
 impl DeviceWatch {
@@ -92,6 +96,7 @@ impl DeviceWatch {
             last_progress_ms: now_ms,
             auto_paused: false,
             last_fail_log: None,
+            last_reopen_ms: None,
         }
     }
 
@@ -125,6 +130,24 @@ impl DeviceWatch {
     /// The stream's error callback fired (the device was removed or the stream broke).
     pub fn on_stream_error(&mut self, text: &str, playing: bool) -> Vec<Action> {
         self.lose(text, playing)
+    }
+
+    /// The system ended the stream but has a device for a new one (a changed default output): open it at once, without
+    /// pausing or telling anyone. Asked again within [`RETRY_MS`], something is wrong and the output counts as lost.
+    pub fn on_reopen(&mut self, text: &str, now_ms: u64, playing: bool) -> Vec<Action> {
+        if self.is_lost() {
+            return Vec::new();
+        }
+        let again = self
+            .last_reopen_ms
+            .replace(now_ms)
+            .is_some_and(|t| now_ms.saturating_sub(t) < RETRY_MS);
+        if again {
+            return self.lose(text, playing);
+        }
+        vec![Action::Rebuild {
+            reason: format!("the system ended the stream: {text}"),
+        }]
     }
 
     /// The listener did something to playback.
@@ -285,6 +308,35 @@ mod tests {
             w.on_stream_error("device not available", true),
             [] as [Action; 0]
         );
+        assert!(w.is_lost());
+    }
+
+    #[test]
+    fn a_changed_default_output_moves_playback_without_a_pause_or_a_message() {
+        let mut w = watch();
+        let a = w.on_reopen("stream invalidated", 10_000, true);
+        assert!(matches!(a[..], [Action::Rebuild { .. }]), "{a:?}");
+        let done = w.rebuilt(&dev("Speakers"), 48_000, 10_010);
+        assert_eq!(logs(&done), 1);
+        assert_eq!(done.len(), 1, "no notice, no resume: {done:?}");
+    }
+
+    #[test]
+    fn a_reopen_that_fails_is_a_lost_device() {
+        let mut w = watch();
+        w.on_reopen("stream invalidated", 10_000, true);
+        let a = w.rebuild_failed("cannot open", 10_010, true);
+        assert!(a.contains(&Action::PausePlayer), "{a:?}");
+        assert!(w.is_lost());
+    }
+
+    #[test]
+    fn a_stream_that_is_ended_again_at_once_is_not_reopened_in_a_tight_loop() {
+        let mut w = watch();
+        w.on_reopen("stream invalidated", 10_000, true);
+        w.rebuilt(&dev("Earbuds"), 48_000, 10_010);
+        let a = w.on_reopen("stream invalidated", 10_100, true);
+        assert!(a.contains(&Action::PausePlayer), "{a:?}");
         assert!(w.is_lost());
     }
 

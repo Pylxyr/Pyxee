@@ -4,10 +4,11 @@
   import { nav } from '$lib/nav.svelte';
   import { player } from '$lib/player.svelte';
   import { library } from '$lib/library.svelte';
-  import { search } from '$lib/search.svelte';
   import { snackbar } from '$lib/snackbar.svelte';
   import { playWithRelated } from '$lib/radio';
+  import { goToArtist } from '$lib/actions';
   import { artistOf, titleOf } from '$lib/format';
+  import { isLocalKey } from '$lib/keys';
   import { tossToQueue } from '$lib/toss';
   import Icon from './Icon.svelte';
   import MenuItem from './MenuItem.svelte';
@@ -18,6 +19,7 @@
   // pointer; anything else (a narrow window, touch) gets the in-page sheet. Never a native menu.
   // The notices name the song (\"Saturn will play next\"); a very long title is cut short.
   const short = (t: TrackDto) => (t.title.length > 48 ? `${t.title.slice(0, 47).trimEnd()}…` : t.title);
+  const startRadio = (t: TrackDto) => done(`Starting a radio from ${short(t)}`, () => void playWithRelated(t));
   function done(label: string, run: () => void, toss = false) {
     // The song is thrown at the queue before the menu closes, from the row the menu was opened on.
     if (toss) tossToQueue(nav.menuOpener);
@@ -107,10 +109,14 @@
     <button class="ctx-item" {role} onclick={() => done(`${short(t)} is added to queue`, () => player.addToQueue(t), true)}><Icon name="list-plus" size={16} /><span>Add to queue</span></button>
   {/if}
   <div class="ctx-sep" role="separator"></div>
-  <button class="ctx-item" {role} onclick={() => done(`Starting a radio from ${short(t)}`, () => void playWithRelated(t))}><Icon name="radio" size={16} /><span>Start radio</span></button>
+  {#if !isLocalKey(t.key)}
+    <button class="ctx-item" {role} onclick={() => startRadio(t)}><Icon name="radio" size={16} /><span>Start radio</span></button>
+  {/if}
   <button class="ctx-item" {role} onclick={() => leave((track) => library.toggleLike(track))}><Icon name="heart" size={16} fill={library.isLiked(t.key)} /><span>{library.isLiked(t.key) ? 'Unlike' : 'Like'}</span></button>
   <button class="ctx-item" {role} onclick={() => leave((track) => (nav.pickTrack = track))}><Icon name="plus" size={16} /><span>Add to playlist</span></button>
-  <button class="ctx-item" {role} onclick={() => leave((track) => { nav.go('search'); search.run(track.artist, 'songs'); })}><Icon name="user" size={16} /><span>Go to artist</span></button>
+  {#if t.artist.trim()}
+    <button class="ctx-item" {role} onclick={() => leave((track) => goToArtist(track.artist))}><Icon name="user" size={16} /><span>Go to artist</span></button>
+  {/if}
   {#if nav.menuQueue}
     {#if nav.menuExtras.some((x) => x.danger)}<div class="ctx-sep" role="separator"></div>{/if}
     {@render extraLines(role, true)}
@@ -125,7 +131,7 @@
   {@const t = nav.menuTrack}
   <div class="ctx-scrim" role="presentation" data-testid="ctx-scrim" onpointerdown={() => nav.closeMenu()} oncontextmenu={scrimContext}></div>
   <!-- svelte-ignore a11y_interactive_supports_focus -->
-  <div bind:this={menu} class="ctx popover bg-solid-2" role="menu" aria-label={t.title} data-testid="ctx-menu" {onkeydown} use:place={nav.menuAt}>
+  <div bind:this={menu} class="ctx popover bg-solid-2" role="menu" aria-label={titleOf(t)} data-testid="ctx-menu" {onkeydown} use:place={nav.menuAt}>
     <div class="ctx-head" role="presentation">
       <Thumb src={t.thumbnail} seed={t.key} size={36} rounded="r-sm" />
       <span class="min-w-0 flex-1">
@@ -136,7 +142,7 @@
     {@render lines(t, 'menuitem')}
   </div>
 {:else}
-  <Sheet open={nav.menuTrack !== null} title={nav.menuTrack?.title ?? ''} returnFocus={nav.menuOpener} onclose={() => nav.closeMenu()}>
+  <Sheet open={nav.menuTrack !== null} title={nav.menuTrack ? titleOf(nav.menuTrack) : ''} returnFocus={nav.menuOpener} onclose={() => nav.closeMenu()}>
     {#if nav.menuTrack}
       {@const t = nav.menuTrack}
       {#if nav.menuQueue}
@@ -148,9 +154,14 @@
         <MenuItem onclick={() => done(`${short(t)} will play next`, () => player.playNext(t), true)}>Play next</MenuItem>
         <MenuItem onclick={() => done(`${short(t)} is added to queue`, () => player.addToQueue(t), true)}>Add to queue</MenuItem>
       {/if}
+      {#if !isLocalKey(t.key)}
+        <MenuItem onclick={() => startRadio(t)}>Start radio</MenuItem>
+      {/if}
       <MenuItem onclick={() => leave((track) => library.toggleLike(track))}>{library.isLiked(t.key) ? 'Unlike' : 'Like'}</MenuItem>
       <MenuItem onclick={() => leave((track) => (nav.pickTrack = track))}>Add to playlist</MenuItem>
-      <MenuItem onclick={() => leave((track) => { nav.go('search'); search.run(track.artist, 'songs'); })}>Go to artist</MenuItem>
+      {#if t.artist.trim()}
+        <MenuItem onclick={() => leave((track) => goToArtist(track.artist))}>Go to artist</MenuItem>
+      {/if}
       {#each nav.menuExtras.filter((x) => (nav.menuQueue ? x.danger : true)) as x (x.label)}
         <MenuItem onclick={() => extra(x.run)}>{x.label}</MenuItem>
       {/each}

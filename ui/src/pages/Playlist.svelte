@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { titleOf } from '$lib/format';
   import { library } from '$lib/library.svelte';
   import { nav } from '$lib/nav.svelte';
   import { player } from '$lib/player.svelte';
@@ -44,10 +45,11 @@
 
   const tracks = $derived(pl?.entries.map((e) => e.track) ?? []);
 
-  function play(shuffle: boolean, start = 0) {
+  /** The Play and Shuffle buttons: the whole playlist, in order or shuffled. A row plays from its song and leaves shuffle alone. */
+  function play(shuffle: boolean) {
     if (tracks.length === 0) return;
     if (shuffle !== player.state.shuffle) player.toggleShuffle();
-    player.playTracks(tracks, start);
+    player.playTracks(tracks);
   }
 
   function rename() {
@@ -148,7 +150,7 @@
             index={i}
             over={overOf(e.entryId, i)}
             dragging={drag?.id === e.entryId}
-            onplay={() => play(false, i)}
+            onplay={() => player.playTracks(tracks, i)}
           >
             {#snippet handle()}
               <span
@@ -164,9 +166,9 @@
                 }}><Icon name="drag" size={18} /></span>
             {/snippet}
             {#snippet actions()}
-              <IconButton icon="up" iconSize={18} label="Move {e.track.title} up" disabled={i === 0} onclick={() => move(e.entryId, i - 1)} />
-              <IconButton icon="down" iconSize={18} label="Move {e.track.title} down" disabled={i === list.entries.length - 1} onclick={() => move(e.entryId, i + 1)} />
-              <IconButton icon="close" iconSize={18} label="Remove {e.track.title} from playlist" onclick={(ev) => removeEntry(e.entryId, e.track.title, ev.currentTarget)} />
+              <IconButton icon="up" iconSize={18} label="Move {titleOf(e.track)} up" disabled={i === 0} onclick={() => move(e.entryId, i - 1)} />
+              <IconButton icon="down" iconSize={18} label="Move {titleOf(e.track)} down" disabled={i === list.entries.length - 1} onclick={() => move(e.entryId, i + 1)} />
+              <IconButton icon="close" iconSize={18} label="Remove {titleOf(e.track)} from playlist" onclick={(ev) => removeEntry(e.entryId, titleOf(e.track), ev.currentTarget)} />
             {/snippet}
           </EditableRow>
         {/each}

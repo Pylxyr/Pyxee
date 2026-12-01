@@ -1,6 +1,7 @@
 import type { ExploreShelfDto } from './bindings/ExploreShelfDto';
 import type { HistoryItemDto } from './bindings/HistoryItemDto';
 import type { TrackDto } from './bindings/TrackDto';
+import { titleOf } from './format';
 
 /** A song Explore builds a shelf around, and why it was picked. */
 export interface Seed {
@@ -30,7 +31,7 @@ export function pickSeeds(liked: TrackDto[], history: HistoryItemDto[], max = 3)
 }
 
 export function shelfTitle(seed: Seed): string {
-  return seed.reason === 'liked' ? `Because you liked ${seed.track.title}` : `Because you played ${seed.track.title}`;
+  return seed.reason === 'liked' ? `Because you liked ${titleOf(seed.track)}` : `Because you played ${titleOf(seed.track)}`;
 }
 
 /** Drops songs an earlier shelf (or the seed itself) already shows, and remembers the rest. */

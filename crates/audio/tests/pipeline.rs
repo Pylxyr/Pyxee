@@ -214,6 +214,70 @@ fn output_latency_delays_what_counts_as_heard() {
     assert_eq!(heard(&rx), vec![Heard::Audible(A)]);
 }
 
+/// The last song of the queue has nothing behind it, so only the device's own silence can carry its last samples out
+/// of the latency: without counting it, the song never ends on a real device (whose latency is never zero).
+#[test]
+fn the_last_song_ends_when_the_device_has_latency() {
+    let (p, c, rx) = setup();
+    p.push(track(1, "a_44k.wav"));
+    sleep(Duration::from_millis(150));
+    let mut buf = vec![0f32; CHUNK * 2];
+    let mut log = Vec::new();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    // Keep asking as a device does, well past the end of the song.
+    while Instant::now() < deadline && !log.contains(&Heard::Ended(A)) {
+        if c.pull(&mut buf, 2_400) == 0 {
+            sleep(Duration::from_millis(1));
+        }
+        log.extend(heard(&rx));
+    }
+    assert_eq!(log, vec![Heard::Audible(A), Heard::Ended(A)]);
+    assert_eq!(p.heard_position(), None);
+}
+
+/// The end is still reported only after the latency has played out, not the moment the buffer runs dry.
+#[test]
+fn the_last_song_does_not_end_before_the_latency_has_played_out() {
+    let (p, c, rx) = setup();
+    p.push(PreparedTrack::new(1, Box::new(Short { frames: 4_800 }), RATE).unwrap());
+    sleep(Duration::from_millis(100));
+    let mut buf = vec![0f32; CHUNK * 2];
+    // 100 ms of audio, 50 ms of latency: ten callbacks hand it all over.
+    for _ in 0..10 {
+        assert_eq!(c.pull(&mut buf, 2_400), buf.len());
+    }
+    // Four callbacks of silence (40 ms) leave the last 10 ms still inside the device.
+    for _ in 0..4 {
+        assert_eq!(c.pull(&mut buf, 2_400), 0);
+    }
+    assert_eq!(heard(&rx), vec![Heard::Audible(A)]);
+    c.pull(&mut buf, 2_400);
+    assert_eq!(heard(&rx), vec![Heard::Ended(A)]);
+}
+
+/// A short constant signal of a known length.
+struct Short {
+    frames: usize,
+}
+
+impl SampleSource for Short {
+    fn sample_rate(&self) -> u32 {
+        RATE
+    }
+    fn channels(&self) -> usize {
+        2
+    }
+    fn read(&mut self, out: &mut Vec<f32>) -> Result<bool, AudioError> {
+        if self.frames == 0 {
+            return Ok(false);
+        }
+        let n = self.frames.min(512);
+        self.frames -= n;
+        out.extend(std::iter::repeat_n(0.2f32, n * 2));
+        Ok(true)
+    }
+}
+
 /// Yields a little audio, then fails like a rejected stream URL would.
 struct DiesWithExpiredUrl {
     reads: u32,

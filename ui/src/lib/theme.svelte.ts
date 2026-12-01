@@ -179,8 +179,16 @@ export class ThemeStore {
     return saved;
   }
 
-  deleteCustom(id: string) {
-    if (!this.settings.custom.some((t) => t.id === id)) return;
+  /**
+   * Deletes a custom theme. Returns what puts it back (in its place, and chosen again where it was chosen, unless another
+   * choice was made since), which answers false when there is no room for it any more; null when there was no such theme.
+   */
+  deleteCustom(id: string): (() => boolean) | null {
+    const at = this.settings.custom.findIndex((t) => t.id === id);
+    const gone = this.settings.custom[at];
+    if (!gone) return null;
+    const def: ThemeDef = { ...gone, colors: { ...gone.colors } };
+    const { themeId, darkId, lightId } = this.settings;
     this.settings = {
       ...this.settings,
       custom: this.settings.custom.filter((t) => t.id !== id),
@@ -189,6 +197,19 @@ export class ThemeStore {
       lightId: this.settings.lightId === id ? DEFAULT_LIGHT_ID : this.settings.lightId,
     };
     this.#save();
+    const after = { themeId: this.settings.themeId, darkId: this.settings.darkId, lightId: this.settings.lightId };
+    return () => {
+      if (this.settings.custom.some((t) => t.id === id)) return true;
+      if (this.settings.custom.length >= MAX_CUSTOM_THEMES) return false;
+      const custom = [...this.settings.custom];
+      custom.splice(at, 0, def);
+      const back = { ...this.settings, custom };
+      const was = { themeId, darkId, lightId };
+      for (const k of ['themeId', 'darkId', 'lightId'] as const) if (was[k] === id && back[k] === after[k]) back[k] = id;
+      this.settings = back;
+      this.#save();
+      return true;
+    };
   }
 
   #newId(): string {

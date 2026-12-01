@@ -737,7 +737,9 @@ fn failure_dto(f: &Failure) -> FailureDto {
         Failure::Decode => FailureDto::Decode,
         Failure::FileMissing(m) => FailureDto::FileMissing { message: m.clone() },
         Failure::Expired(status) => FailureDto::Expired { status: *status },
-        Failure::Tool(m) | Failure::Other(m) => FailureDto::Other { message: m.clone() },
+        Failure::Tool(m) | Failure::Output(m) | Failure::Other(m) => {
+            FailureDto::Other { message: m.clone() }
+        }
     }
 }
 

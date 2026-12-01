@@ -550,3 +550,37 @@ fn a_restored_playlist_keeps_the_name_rule_of_a_created_one() {
     l.restore_playlist(&padded).unwrap();
     assert_eq!(l.playlist(id).unwrap().name, "Keep me");
 }
+
+#[test]
+fn opening_the_library_forgets_songs_nothing_refers_to_and_keeps_the_rest() {
+    let dir = std::env::temp_dir().join(format!("pyxee-lib-prune-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let path = dir.join("library.db");
+    let titles = |path: &std::path::Path| -> Vec<String> {
+        let c = rusqlite::Connection::open(path).unwrap();
+        let mut st = c.prepare("SELECT key FROM tracks ORDER BY key").unwrap();
+        st.query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    };
+    let mut lib = Library::open(&path).unwrap();
+    lib.record_play(&t("played"), 1).unwrap();
+    lib.like(&t("liked"), 2).unwrap();
+    lib.create_playlist("Mix", &[t("listed")], 3).unwrap();
+    lib.record_play(&t("kept"), 4).unwrap();
+    let cleared = lib.remove_from_history(&t("played").key).unwrap();
+    // Still there for the Undo of this session.
+    assert_eq!(titles(&path).len(), 4);
+    drop(lib);
+    let mut lib = Library::open(&path).unwrap();
+    assert_eq!(
+        titles(&path),
+        [t("kept").key, t("liked").key, t("listed").key]
+    );
+    // An Undo held across a restart still works: it writes the song's details again.
+    lib.restore_history(&cleared).unwrap();
+    assert_eq!(titles(&path).len(), 4);
+    drop(lib);
+    let _ = std::fs::remove_dir_all(&dir);
+}

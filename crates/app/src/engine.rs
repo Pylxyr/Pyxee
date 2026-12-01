@@ -60,7 +60,9 @@ pub fn skip_reason(f: &Failure) -> String {
         }
         Failure::Offline => "you appear to be offline".into(),
         Failure::RateLimited => "the music service is limiting requests".into(),
-        Failure::Tool(m) | Failure::Other(m) | Failure::FileMissing(m) => m.clone(),
+        Failure::Tool(m) | Failure::Output(m) | Failure::Other(m) | Failure::FileMissing(m) => {
+            m.clone()
+        }
     }
 }
 
@@ -753,7 +755,7 @@ impl Engine {
                 if let Some(id) = self.start_id {
                     self.host.engine_event(EngineEvent::LoadFailed {
                         id,
-                        failure: Failure::Other("The audio decoder stopped unexpectedly.".into()),
+                        failure: Failure::Output("The audio decoder stopped unexpectedly.".into()),
                     });
                 }
             }

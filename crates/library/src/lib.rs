@@ -210,6 +210,8 @@ impl Library {
         // failing at once with "database is locked".
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
         conn.pragma_update(None, "foreign_keys", true)?;
+        // What is deleted (a cleared history, an unliked song) is overwritten, not just marked as free space.
+        let _ = conn.pragma_update(None, "secure_delete", true);
         let version: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
         // A database from a newer Pyxee may have tables and columns this one does not know: writing to it could
         // damage it, so it is not opened at all (the app then runs on an empty library and says why).
@@ -233,7 +235,23 @@ impl Library {
                 return Err(e.into());
             }
         }
-        Ok(Self { conn })
+        let mut library = Self { conn };
+        // Not worth failing the whole library for: it is tried again at the next start.
+        let _ = library.forget_unused_tracks();
+        Ok(library)
+    }
+
+    /// Deletes the details of songs nothing refers to any more: not liked, in no playlist and not in the history. This
+    /// is done when the library is opened, not when the last reference goes, so an Undo never has to bring one back
+    /// from nowhere (every restore writes the song's details again anyway). Without it a cleared history still left the
+    /// title and artist of every song ever played in the file.
+    fn forget_unused_tracks(&mut self) -> Result<usize> {
+        Ok(self.conn.execute(
+            "DELETE FROM tracks WHERE NOT EXISTS (SELECT 1 FROM likes l WHERE l.track_key = tracks.key)
+                AND NOT EXISTS (SELECT 1 FROM history h WHERE h.track_key = tracks.key)
+                AND key NOT IN (SELECT track_key FROM playlist_entries)",
+            [],
+        )?)
     }
 
     /// A song already in the library learned its real artist, length or cover (from its stream's

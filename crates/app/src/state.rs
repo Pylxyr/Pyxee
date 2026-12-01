@@ -65,10 +65,12 @@ impl AppState {
         let Some(path) = &self.session_path else {
             return;
         };
-        let persisted = self.player().persisted();
+        // Held from before the player is read: two savers at once (the writer thread and quitting) must write in the
+        // order they looked, or the older state could be the one that stays on disk.
         let Ok(mut last) = self.last_saved.lock() else {
             return;
         };
+        let persisted = self.player().persisted();
         if let Err(e) = session::save_if_changed(path, &persisted, &mut last) {
             log::warn!("could not save session: {e}");
         }

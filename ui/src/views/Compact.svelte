@@ -1,5 +1,6 @@
 <script lang="ts">
   // Shared by the tray flyout and the mini player: cover, title, artist, a thin progress line and the transport.
+  import { artistOf, titleOf } from '$lib/format';
   import { player } from '$lib/player.svelte';
   import IconButton from '../components/IconButton.svelte';
   import PlayButton from '../components/PlayButton.svelte';
@@ -26,8 +27,8 @@
   </button>
   <div class="flex min-w-0 flex-1 flex-col gap-1">
     <button class="min-w-0 text-left" onclick={onopen} tabindex="-1">
-      <p class="t-strong truncate" data-testid="compact-title">{entry?.track.title ?? 'Nothing playing'}</p>
-      <p class="t-caption muted truncate">{entry?.track.artist ?? ''}</p>
+      <p class="t-strong truncate" data-testid="compact-title" dir="auto">{entry ? titleOf(entry.track) : 'Nothing playing'}</p>
+      <p class="t-caption muted truncate" dir="auto">{entry ? artistOf(entry.track) : ''}</p>
     </button>
     <div class="compact-bar" role="progressbar" aria-label="Progress" aria-valuenow={Math.round(percent)} aria-valuemin="0" aria-valuemax="100">
       <div style="width:{percent}%"></div>

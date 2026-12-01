@@ -11,6 +11,7 @@
   import { followArt, theme } from '$lib/theme.svelte';
   import { snackbar } from '$lib/snackbar.svelte';
   import { actionForKey } from '$lib/shortcuts';
+  import { showNotice } from '$lib/actions';
   import { lyricsStore } from '$lib/lyrics.svelte';
   import { relatedStore } from '$lib/related.svelte';
   import { sleep } from '$lib/sleep.svelte';
@@ -69,7 +70,7 @@
     (async () => {
       const backend = await createBackend();
       backendRef = backend;
-      await backend.onNotice((message) => snackbar.push(message, { timeoutMs: 10_000 }));
+      await backend.onNotice(showNotice);
       search.init(backend);
       library.init(backend);
       void local.init(backend).catch(() => {});

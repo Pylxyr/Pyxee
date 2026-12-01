@@ -328,6 +328,7 @@ _MAX_HEAD_CHARS = 3_500  # commit list + file summary
 _LOW_PRIORITY_AREAS = ("Tests", "Build and release", "Documentation", "Icons and artwork", "Other")
 _DEFAULT_MAX_OUTPUT_TOKENS = 3000  # also under the 4,000 that GitHub Models' free tier allows
 _MAX_OUTPUT_TOKENS_CAP = 16_000
+_CLAUDE_MIN_OUTPUT_TOKENS = 12_000
 # A reasoning model spends part of its output allowance thinking before it writes, and a big diff makes it think longer,
 # so the whole allowance can be gone before the first word (an empty reply that stopped for "length"). Only then is the
 # question asked once more, with this many times the allowance (up to the cap): a model that answered the first time
@@ -430,18 +431,23 @@ def _max_output_tokens(env: dict[str, str] | None = None) -> int:
 
 def ask_model(provider: Provider, prompt: str) -> str:
     if provider.kind == "anthropic":
+        # No `temperature`: Claude Sonnet 5 and later answer a sampling setting with a 400 error, which sent every
+        # release to the commit-message fallback. These models also think before they write by default, and the
+        # thinking counts toward `max_tokens`, so the allowance is never below `_CLAUDE_MIN_OUTPUT_TOKENS`.
         data = _post_json(
             provider.url,
             {"x-api-key": provider.key, "anthropic-version": "2023-06-01"},
             {
                 "model": provider.model,
-                "max_tokens": _max_output_tokens(),
-                "temperature": 0.2,
+                "max_tokens": max(_max_output_tokens(), _CLAUDE_MIN_OUTPUT_TOKENS),
                 "system": _AI_SYSTEM,
                 "messages": [{"role": "user", "content": prompt}],
             },
         )
-        return "".join(b.get("text", "") for b in data.get("content", []) if b.get("type") == "text").strip()
+        text = "".join(b.get("text", "") for b in data.get("content", []) if b.get("type") == "text").strip()
+        if not text and data.get("stop_reason") == "max_tokens":
+            raise ValueError("the model used its whole output allowance before it wrote anything (thinking counts)")
+        return text
     allowance = _max_output_tokens()
     text, finish = _ask_openai(provider, prompt, allowance)
     if not text and finish == "length" and allowance < _MAX_OUTPUT_TOKENS_CAP:

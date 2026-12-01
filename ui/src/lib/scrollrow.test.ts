@@ -80,6 +80,21 @@ describe('a row wider than its window', () => {
     action.destroy();
   });
 
+  it('a drag let go outside the row does not swallow the next press', async () => {
+    const row = wideRow();
+    const chip = row.appendChild(document.createElement('button'));
+    let pressed = 0;
+    chip.addEventListener('click', () => pressed++);
+    const action = hscroll(row);
+    row.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'mouse', button: 0, clientX: 100, bubbles: true }));
+    window.dispatchEvent(new PointerEvent('pointermove', { clientX: 20 }));
+    window.dispatchEvent(new PointerEvent('pointerup'));
+    await new Promise((r) => setTimeout(r, 1));
+    chip.click(); // Enter on the chip, say
+    expect(pressed).toBe(1);
+    action.destroy();
+  });
+
   it('leaves the wheel alone when the row fits', () => {
     const row = wideRow(300);
     const action = hscroll(row);

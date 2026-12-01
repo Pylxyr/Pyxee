@@ -12,7 +12,10 @@
 //! `PYXEE_LASTFM_API_SECRET` when it was built; there is no setting or variable for users), like the Discord
 //! application ID. The user signs in with Last.fm's desktop flow: the browser opens, they allow Pyxee, and Last.fm
 //! answers with a session key that does not expire. Only that key is kept (in the Windows Credential Manager, see
-//! `vault`; an older version kept it in `shell.json`); the password never reaches Pyxee. Neither the log nor any message ever contains a key, the secret, a token or a signature.
+//! `vault`; an older version kept it in `shell.json`); the password never reaches Pyxee. The log never contains a key,
+//! the secret, a token or a signature. No message to the listener does either, except one: when the browser cannot be
+//! opened, they are shown the sign-in page's address (which holds the application key and the request token) so they can
+//! open it themselves; that message is not logged.
 
 use crate::dto::TrackDto;
 use md5::{Digest, Md5};
@@ -26,6 +29,10 @@ use std::sync::Mutex;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+/// The name of the session key's entry in the Windows Credential Manager. The uninstaller removes the same entry when
+/// "Delete app data" is ticked (`installer/hooks.nsh`; a test keeps the two names alike).
+#[cfg(any(windows, test))]
+const VAULT_TARGET: &str = "Pyxee Last.fm session";
 const API_URL: &str = "https://ws.audioscrobbler.com/2.0/";
 const AUTH_URL: &str = "https://www.last.fm/api/auth/";
 
@@ -121,7 +128,7 @@ pub mod vault {
     use std::ffi::c_void;
     use std::ptr;
 
-    const TARGET: &str = "Pyxee Last.fm session";
+    use super::VAULT_TARGET as TARGET;
     const CRED_TYPE_GENERIC: u32 = 1;
     const CRED_PERSIST_LOCAL_MACHINE: u32 = 2;
 
@@ -931,6 +938,9 @@ fn open_url(url: &str) -> Result<(), String> {
 pub enum Event {
     /// Something the listener should read.
     Notice(String),
+    /// The browser would not open: the sign-in page's address, for the listener to open. Not for the log (it holds the
+    /// application key and the request token).
+    OpenYourself(String),
     /// The user allowed Pyxee: keep this session key for the next start.
     Session(String),
     /// Last.fm no longer accepts the saved session key: forget it.
@@ -1053,7 +1063,7 @@ impl<F: Fn(Event)> Worker<F> {
             ),
             Err(e) => {
                 log::warn!("last.fm: could not open the browser: {e}");
-                self.notice(format!("Last.fm: open this page to allow Pyxee: {url}"));
+                (self.emit)(Event::OpenYourself(url));
             }
         }
         let now = Instant::now();
@@ -1338,7 +1348,6 @@ impl Lastfm {
         }
     }
 
-    /// Sends what is still waiting before the app exits, waiting only briefly.
     /// Stops the thread and has it delete the waiting scrobbles (scrobbling was turned off).
     pub fn forget(&self) {
         let (done_tx, done_rx) = mpsc::channel();
@@ -1347,6 +1356,7 @@ impl Lastfm {
         }
     }
 
+    /// Sends what is still waiting before the app exits, waiting only briefly.
     pub fn shutdown(&self) {
         let (done_tx, done_rx) = mpsc::channel();
         if self.tx.send(Msg::Shutdown(done_tx)).is_ok() {
@@ -1591,5 +1601,21 @@ mod tests {
         assert!(w.pending.is_empty());
         assert!(!path.exists(), "nothing is kept after the listener said no");
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn the_uninstaller_removes_the_same_credential_that_signing_in_saves() {
+        let hooks = include_str!("../../installer/hooks.nsh");
+        let call = format!("advapi32::CredDeleteW(w \"{VAULT_TARGET}\", i 1, i 0)");
+        assert!(
+            hooks.contains(&call),
+            "hooks.nsh must delete {VAULT_TARGET:?}"
+        );
+        let config: Value =
+            serde_json::from_str(include_str!("../../tauri.conf.json")).expect("valid JSON");
+        assert_eq!(
+            config["bundle"]["windows"]["nsis"]["installerHooks"],
+            "installer/hooks.nsh"
+        );
     }
 }

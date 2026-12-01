@@ -21,6 +21,8 @@ use tauri::State;
 const EXTENSIONS: [&str; 2] = ["webm", "m4a"];
 const PART: &str = "part";
 const MIB: u64 = 1024 * 1024;
+/// Numbers the temporary files, see `AudioCache::store`.
+static NEXT_PART: AtomicU64 = AtomicU64::new(0);
 /// The limit until the listener chooses one: 0, so nothing is kept.
 pub const DEFAULT_LIMIT_MB: u32 = 0;
 /// The most the cache may ever take (4 GB), whatever was asked or saved.
@@ -234,9 +236,12 @@ impl AudioCache {
         if size == 0 || size > self.limit_bytes.load(Ordering::Relaxed) {
             return;
         }
+        // One temporary name per write: the same song can be downloaded twice at once (it is queued twice), and a
+        // shared name let one writer truncate the file the other was about to rename into place.
+        let n = NEXT_PART.fetch_add(1, Ordering::Relaxed);
+        let part = dir.join(format!("{id}.{ext}.{n}.{PART}"));
         let write = || -> std::io::Result<()> {
             std::fs::create_dir_all(dir)?;
-            let part = dir.join(format!("{id}.{ext}.{PART}"));
             let mut file = std::fs::File::create(&part)?;
             for c in chunks {
                 file.write_all(c)?;
@@ -249,7 +254,10 @@ impl AudioCache {
                 log::info!("{key}: kept for offline replay ({} KiB)", size / 1024);
                 self.evict();
             }
-            Err(e) => log::warn!("could not keep {key} for offline replay: {e}"),
+            Err(e) => {
+                let _ = std::fs::remove_file(&part);
+                log::warn!("could not keep {key} for offline replay: {e}");
+            }
         }
     }
 

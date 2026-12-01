@@ -80,7 +80,7 @@ export class Mirror {
   readonly #file: PrefsFile;
   readonly #delay: number;
 
-  /** `known`: what the file held at start (null: unknown, so the first change is always sent). */
+  /** `known`: what the file held at start (null: unknown, so it is read before the first send). */
   constructor(storage: Reader, file: PrefsFile, known: Items | null, delayMs = SEND_AFTER_MS) {
     this.#storage = storage;
     this.#file = file;
@@ -94,9 +94,20 @@ export class Mirror {
     this.#timer = setTimeout(() => void this.flush(), this.#delay);
   }
 
-  /** Sends now (also when the window is hidden or closing). A failed send is tried again with the next change. */
+  /**
+   * Sends now (also when the window is hidden or closing). A failed send is tried again with the next change.
+   *
+   * The whole set replaces the file, so while it is unknown what the file holds (the app did not answer at start), it is
+   * read first and what the page is missing is put back: a web view that lost its settings never writes that loss over
+   * the copy. If it still cannot be read, nothing is sent.
+   */
   async flush(): Promise<void> {
     clearTimeout(this.#timer);
+    if (this.#last === null) {
+      const { saved } = await restore(this.#storage, this.#file);
+      if (saved === null) return;
+      this.#last = JSON.stringify(saved);
+    }
     const items = snapshot(this.#storage);
     const text = JSON.stringify(items);
     if (text === this.#last) return;

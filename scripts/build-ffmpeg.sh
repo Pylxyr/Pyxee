@@ -8,8 +8,8 @@
 set -euo pipefail
 
 # Pinned by commit, not tag: a tag can move, a commit cannot.
-FFMPEG_TAG="n8.1.3"
-FFMPEG_COMMIT="1041abdc962f4cc4f394aa8de9dc5236c0c3b9e7"
+FFMPEG_TAG="n8.1.4"
+FFMPEG_COMMIT="b591b1fc0f69af869a2462963b96ef8aeeb456b6"
 FFMPEG_URL="https://github.com/FFmpeg/FFmpeg.git"
 
 prefix="${1:?usage: build-ffmpeg.sh <install-prefix> [work-dir]}"

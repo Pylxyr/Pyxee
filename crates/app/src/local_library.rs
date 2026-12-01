@@ -49,6 +49,9 @@ pub struct LocalLibrary {
     inner: Mutex<Inner>,
     /// Changes whenever the folders do: a scan that began under an older number is stopped and its result dropped.
     generation: AtomicU64,
+    /// Held while the file is written, so that two saves (a finished scan and a removed folder) land in the order they
+    /// read the list.
+    saving: Mutex<()>,
 }
 
 impl LocalLibrary {
@@ -81,6 +84,7 @@ impl LocalLibrary {
                 revision: 1,
             }),
             generation: AtomicU64::new(0),
+            saving: Mutex::new(()),
         }
     }
 
@@ -126,11 +130,13 @@ impl LocalLibrary {
             .collect()
     }
 
-    /// Writes the folders and the songs. Called without the lock held: the disk can be slow.
+    /// Writes the folders and the songs. Called without the list's lock held: the disk can be slow.
     fn save(&self) {
         let Some(path) = &self.path else {
             return;
         };
+        // Taken before the list is read: an older reading must not be written over a newer one.
+        let _saving = self.saving.lock().unwrap_or_else(PoisonError::into_inner);
         let saved = {
             let g = self.lock();
             Saved {
@@ -159,13 +165,15 @@ impl LocalLibrary {
         true
     }
 
-    /// Takes `folder` out of the list, with the songs that only it held, and stops a scan that is running.
-    fn remove_folder(&self, folder: &str) -> bool {
+    /// Takes `folder` out of the list, with the songs that only it held, and stops a scan that is running. `None` when
+    /// it is not in the list; `Some(true)` when a scan was stopped, which the caller must start again: what it had not
+    /// reported yet (the songs of a folder added a moment ago) would otherwise stay missing.
+    fn remove_folder(&self, folder: &str) -> Option<bool> {
         let mut g = self.lock();
         let before = g.folders.len();
         g.folders.retain(|f| f.display().to_string() != folder);
         if g.folders.len() == before {
-            return false;
+            return None;
         }
         let Inner {
             folders,
@@ -175,11 +183,11 @@ impl LocalLibrary {
         } = &mut *g;
         tracks.retain(|t| folders.iter().any(|f| Path::new(&t.path).starts_with(f)));
         unreachable.retain(|u| folders.contains(u));
-        // The scan that was running covered the folder just removed; the songs it had found of the others are kept.
+        // The scan that was running covered the folder just removed; its result is dropped.
         self.generation.fetch_add(1, Ordering::SeqCst);
-        g.scanning = false;
+        let interrupted = std::mem::take(&mut g.scanning);
         g.revision += 1;
-        true
+        Some(interrupted)
     }
 }
 
@@ -361,9 +369,13 @@ pub async fn local_add_folder(app: AppHandle) -> Result<LocalLibraryDto, String>
 #[tauri::command]
 pub fn local_remove_folder(app: AppHandle, folder: String) -> LocalLibraryDto {
     let lib = app.state::<LocalLibrary>();
-    if lib.remove_folder(&folder) {
+    if let Some(interrupted) = lib.remove_folder(&folder) {
         lib.save();
-        emit(&app);
+        if interrupted {
+            rescan(&app);
+        } else {
+            emit(&app);
+        }
     }
     lib.snapshot()
 }
@@ -473,8 +485,12 @@ mod tests {
         );
         lib.lock().scanning = true;
         let before = lib.generation.load(Ordering::SeqCst);
-        assert!(!lib.remove_folder("/nowhere"));
-        assert!(lib.remove_folder("/a"));
+        assert_eq!(lib.remove_folder("/nowhere"), None);
+        assert_eq!(
+            lib.remove_folder("/a"),
+            Some(true),
+            "the scan it stopped has to be started again"
+        );
         let titles: Vec<String> = lib.tracks("").into_iter().map(|t| t.title).collect();
         assert_eq!(titles, ["Two"]);
         let s = lib.snapshot();
@@ -486,6 +502,11 @@ mod tests {
             lib.generation.load(Ordering::SeqCst),
             before,
             "the running scan is told to stop"
+        );
+        assert_eq!(
+            lib.remove_folder("/b"),
+            Some(false),
+            "no scan was running, so none has to be started"
         );
     }
 

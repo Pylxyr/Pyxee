@@ -43,7 +43,7 @@ export class PlayerStore {
   positionMs = $state(0);
   /** The newest `seq` seen, from a full state or a position-only push. */
   #seq = 0;
-  /** The `seq` of the newest full state applied: what a later full state is compared with. */
+  /** The `seq` of the newest full state taken (shown, or waiting for its cover dissolve): older ones are dropped. */
   #stateSeq = 0;
   /** When `positionMs` was last set: what lets a lyric line change at its own time between the (1 Hz) reports. */
   #positionAt = Date.now();
@@ -128,11 +128,17 @@ export class PlayerStore {
    * push is not a state: it is only sent when nothing but the position moved since the last full state, so a full state
    * that arrives after a newer position push is still the newest *state* (it may be the pause that push builds on).
    * It is applied, and the position stays where the newer push put it.
+   *
+   * A state that changes the cover is committed inside a view transition, which runs a frame later. A newer state may
+   * arrive (and be committed at once) in between; the older one then gives way instead of overwriting it.
    */
   #apply(s: PlayerStateDto) {
     if (s.seq < this.#stateSeq) return;
-    const newer = s.seq < this.#seq ? { ms: this.positionMs, at: this.#positionAt, seq: this.#seq } : null;
+    this.#stateSeq = s.seq;
     const commit = () => {
+      if (s.seq < this.#stateSeq) return;
+      // Read when the state goes in: a position push may have landed while it waited.
+      const newer = s.seq < this.#seq ? { ms: this.positionMs, at: this.#positionAt, seq: this.#seq } : null;
       this.state = s;
       if (newer) {
         this.positionMs = newer.ms;

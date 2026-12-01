@@ -200,9 +200,10 @@ fn main() {
                 .and_then(session::load)
                 .map_or_else(|| Player::new(seed()), Player::restore);
 
-            let backdrop = app
-                .get_webview_window("main")
-                .map_or(dto::BackdropDto::None, |w| window::apply_backdrop(&w));
+            // A portable copy keeps the web view's files beside the program too.
+            let web_data =
+                pyxee_shell::datadir::webview_dir(data_dir.as_deref().filter(|_| is_portable));
+            let backdrop = window::apply_backdrop(&window::create_main(app, web_data)?);
 
             let (tx, rx) = mpsc::channel();
             log::info!("yt-dlp audio format preference: {FORMAT_SELECTOR}");
@@ -410,6 +411,20 @@ fn main() {
 #[cfg(test)]
 mod main_tests {
     use super::*;
+
+    #[test]
+    fn no_config_lets_tauri_open_the_main_window_by_itself() {
+        // `window::create_main` opens it; a platform's own list of windows replaces the common one entirely.
+        for config in [
+            include_str!("../tauri.conf.json"),
+            include_str!("../tauri.linux.conf.json"),
+        ] {
+            let config: serde_json::Value = serde_json::from_str(config).unwrap();
+            let windows = config["app"]["windows"].as_array().unwrap();
+            let main = windows.iter().find(|w| w["label"] == "main").unwrap();
+            assert_eq!(main["create"], false);
+        }
+    }
 
     #[test]
     fn a_release_ignores_every_behaviour_variable_and_a_developer_build_none() {

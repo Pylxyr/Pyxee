@@ -22,7 +22,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use ureq::http::header::{CONTENT_TYPE, COOKIE, ORIGIN, USER_AGENT as USER_AGENT_HEADER};
 
 pub const ENDPOINT: &str = "https://music.youtube.com/youtubei/v1/search?prettyPrint=false";
-/// The setting (environment variable or `.env` line) that turns the direct requests of this module off.
+/// The environment variable (developer builds only) that turns the direct requests of this module off.
 pub const ENV_VAR: &str = "PYXEE_YTMUSIC_DIRECT";
 
 /// Reads the on/off switch: `1`, `on`, `true` or `yes` is on, `0`, `off`, `false` or `no` is off (any case).
@@ -82,7 +82,6 @@ const EXPLORE_PAGE: &str = "FEmusic_explore";
 /// `params` token from the first).
 const GENRES_PAGE: &str = "FEmusic_moods_and_genres";
 const GENRE_PAGE: &str = "FEmusic_moods_and_genres_category";
-/// Shelves longer than this are cut: a row on a page, not a catalogue.
 /// The website's `next` endpoint, which answers with the songs that follow a song (its radio).
 pub const NEXT_ENDPOINT: &str = "https://music.youtube.com/youtubei/v1/next?prettyPrint=false";
 /// What the website asks for to get a radio rather than the plain queue of one song (what `ytmusicapi` calls radio).
@@ -94,6 +93,7 @@ const SONG_VIDEO_TYPE: &str = "MUSIC_VIDEO_TYPE_ATV";
 /// The prefix of the id of the radio `YouTube` Music makes for a song (`RDAMVM<video id>`).
 const AUTOMIX: &str = "AMVM";
 
+/// Shelves longer than this are cut: a row on a page, not a catalogue.
 const SHELF_MAX: usize = 20;
 /// A playlist's first page holds about this many songs; that is what is played.
 const PLAYLIST_MAX: usize = 100;

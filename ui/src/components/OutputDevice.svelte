@@ -11,7 +11,7 @@
 </script>
 
 {#if list && list.devices.length > 0}
-  <label class="setting-hint block px-3">
+  <label class="setting-hint mt-3 block px-3">
     Output device
     <select
       class="field mt-1"

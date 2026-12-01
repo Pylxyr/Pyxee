@@ -1,3 +1,6 @@
+/** A song played from a file on this PC (its key names the path). It has no radio: nothing is "similar" to a file. */
+export const isLocalKey = (key: string): boolean => key.startsWith('file:');
+
 /**
  * Keys for a keyed `{#each}` over songs. A song can be in a list twice (history, a playlist), so the song's own key
  * alone is not unique: the occurrence count is added (`key`, `key#1`, `key#2`, ...). A row then keeps its identity when

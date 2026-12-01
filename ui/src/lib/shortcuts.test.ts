@@ -25,6 +25,10 @@ describe('actionForKey', () => {
     input.type = 'search';
     for (const k of [' ', 'n', 'p', 'ArrowLeft']) expect(cmd(k, input)).toBeNull();
   });
+  it('leaves letters to a drop-down list, where they pick an option', () => {
+    const select = document.createElement('select');
+    for (const k of ['n', 'N', 'p', '/']) expect(cmd(k, select), k).toBeNull();
+  });
   it('leaves space and arrows to buttons and sliders', () => {
     const button = document.createElement('button');
     const range = document.createElement('input');

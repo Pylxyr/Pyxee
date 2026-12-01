@@ -114,20 +114,17 @@ pub fn current_index(lines: &[Line], pos_ms: u64) -> Option<usize> {
 /// A title as lyric services want it: no "(Official Video)", "[Lyrics]", "(feat. X)" or trailing " - Topic".
 #[must_use]
 pub fn clean_title(title: &str) -> String {
-    const NOISE: [&str; 12] = [
-        "official",
-        "lyric",
-        "lyrics",
-        "video",
-        "audio",
-        "visualizer",
-        "hd",
-        "4k",
-        "remaster",
-        "feat",
-        "ft.",
-        "with ",
-    ];
+    // Whole words, so "(Happy Birthday)" is not taken for "HD" nor "(Defeat)" for "feat".
+    let is_noise = |inner: &str| {
+        inner.split(|c: char| !c.is_alphanumeric()).any(|word| {
+            matches!(
+                word,
+                "video" | "audio" | "hd" | "4k" | "feat" | "ft" | "featuring" | "with"
+            ) || ["official", "lyric", "visuali", "remaster"]
+                .iter()
+                .any(|stem| word.starts_with(stem))
+        })
+    };
     let mut s = title.trim().to_string();
     // Drop bracketed noise, but keep brackets that carry the name ("(Interlude)" stays).
     while let Some(open) = s.rfind(['(', '[']) {
@@ -136,7 +133,7 @@ pub fn clean_title(title: &str) -> String {
             break;
         };
         let inner = s[open + 1..open + end_rel].to_lowercase();
-        if end_rel + open + 1 == s.len() && NOISE.iter().any(|n| inner.contains(n)) {
+        if end_rel + open + 1 == s.len() && is_noise(&inner) {
             s.truncate(open);
             s = s.trim_end().to_string();
         } else {

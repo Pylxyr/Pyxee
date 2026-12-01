@@ -4,15 +4,23 @@ export type ChangelogBlock =
   | { kind: 'list'; items: string[] }
   | { kind: 'paragraph'; text: string };
 
-/** Drops inline Markup (`**bold**`, `` `code` ``, links, images) and keeps the words. */
+/**
+ * Drops inline Markup (`**bold**`, `` `code` ``, links, images) and keeps the words. What is in a code span is kept as
+ * written: file and setting names have underscores and angle brackets that are not markup. Nor is an underscore inside a
+ * word, or a star with space on both sides.
+ */
 function plain(text: string): string {
+  const code: string[] = [];
   return text
+    .replace(/`([^`]+)`/g, (_, span: string) => `\u0000${code.push(span) - 1}\u0000`)
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
-    .replace(/<[^>]+>/g, '')
-    .replace(/(\*\*|__)(.+?)\1/g, '$2')
-    .replace(/(\*|_)(.+?)\1/g, '$2')
-    .replace(/`([^`]+)`/g, '$1')
+    .replace(/<\/?[a-z][^<>]*>/gi, '')
+    .replace(/\*\*(?=\S)(.+?)(?<=\S)\*\*/g, '$1')
+    .replace(/(?<![\p{L}\p{N}_])__(?=\S)(.+?)(?<=\S)__(?![\p{L}\p{N}_])/gu, '$1')
+    .replace(/\*(?=\S)(.+?)(?<=\S)\*/g, '$1')
+    .replace(/(?<![\p{L}\p{N}_])_(?=\S)(.+?)(?<=\S)_(?![\p{L}\p{N}_])/gu, '$1')
+    .replace(/\u0000(\d+)\u0000/g, (_, i: string) => code[Number(i)] ?? '')
     .trim();
 }
 

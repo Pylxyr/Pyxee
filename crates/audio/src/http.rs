@@ -166,23 +166,21 @@ impl Fetcher {
         let from = idx * CHUNK;
         let to = (from + CHUNK).min(self.len) - 1;
         let want = to - from + 1;
-        let resp = with_headers(self.agent.get(&self.url), &self.headers)
-            .header(RANGE, format!("bytes={from}-{to}"))
-            .call();
+        // Asked once more on a fresh connection when the pooled one turns out to be closed.
+        let resp = pyxee_net::retry_stale(|| {
+            with_headers(self.agent.get(&self.url), &self.headers)
+                .header(RANGE, format!("bytes={from}-{to}"))
+                .call()
+        });
         match resp {
             Ok(resp) if !answers_range(&resp, from) => Err(FetchError::Transient(
                 "server ignored the range request".into(),
             )),
             Ok(resp) => {
                 let mut data = Vec::with_capacity(want as usize);
-                match resp
-                    .into_body()
-                    .into_reader()
-                    .take(want)
-                    .read_to_end(&mut data)
-                {
-                    Ok(_) if data.len() as u64 == want => Ok(data),
-                    Ok(_) => Err(FetchError::Transient(format!(
+                match read_body(resp, want, &mut data) {
+                    Ok(()) if data.len() as u64 == want => Ok(data),
+                    Ok(()) => Err(FetchError::Transient(format!(
                         "short answer: {} of {want} bytes",
                         data.len()
                     ))),
@@ -198,6 +196,22 @@ impl Fetcher {
             Err(e) => Err(FetchError::Transient(e.to_string())),
         }
     }
+}
+
+/// Reads up to `want` bytes of the answer into `into`. The body is read until it says it has ended (one read past the
+/// last byte): only then does ureq put the connection back in its pool, and a body dropped before that closes it, so
+/// the next chunk would need a new TCP and TLS handshake.
+fn read_body(
+    resp: ureq::http::Response<ureq::Body>,
+    want: u64,
+    into: &mut Vec<u8>,
+) -> io::Result<()> {
+    resp.into_body()
+        .into_reader()
+        .take(want + 1)
+        .read_to_end(into)?;
+    into.truncate(usize::try_from(want).unwrap_or(usize::MAX));
+    Ok(())
 }
 
 /// A response header as text (`None` when absent or not text).
@@ -347,6 +361,8 @@ impl HttpRangeSource {
             .ok_or_else(|| {
                 AudioError::Unsupported("the server does not support range requests".into())
             })?;
+        // The one byte asked for is read as well, so the first chunk goes over the same connection.
+        let _ = read_body(resp, 1, &mut Vec::with_capacity(1));
         let shared = Arc::new(Shared {
             state: Mutex::new(State::default()),
             wake: Condvar::new(),

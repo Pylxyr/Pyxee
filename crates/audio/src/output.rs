@@ -3,7 +3,7 @@
 use crate::AudioError;
 use crate::pipeline::Consumer;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use cpal::{SampleFormat, Stream};
+use cpal::{FromSample, SampleFormat, SizedSample, Stream};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -50,6 +50,16 @@ fn find_output(id: &str) -> Option<cpal::Device> {
         .output_devices()
         .ok()?
         .find(|d| ident_of(d).id == id)
+}
+
+/// Why a stream stopped playing. Either way it is dead: open a new one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StreamStop {
+    /// The system wants the output opened again and has a device for it. On Windows this is how a change of the default
+    /// output arrives (the stream does not move by itself).
+    Reopen(String),
+    /// The stream broke: the device is gone, taken, or something else failed.
+    Broken(String),
 }
 
 pub struct DeviceInfo {
@@ -128,23 +138,20 @@ impl DeviceInfo {
     /// stream. (cpal 0.18 streams are `Send + Sync`, so it may be moved to another thread; the app keeps it on the
     /// thread that opens and replaces it.)
     pub fn start(self, consumer: Consumer) -> Result<Output, AudioError> {
-        self.start_with(consumer, |e| log::error!("audio stream error: {e}"))
+        self.start_with(consumer, |e| log::error!("audio stream stopped: {e:?}"))
     }
 
-    /// Like `start`, and `on_error` is called (from an audio thread) with the reason when the stream *breaks*, for
-    /// example when the device is unplugged. After that the stream is dead: open a new one. A glitch that the stream
-    /// survives (see [`fault`]) is only logged.
+    /// Like `start`, and `on_stop` is called (from an audio thread) with the reason when the stream *stops*, for
+    /// example when the device is unplugged. A glitch that the stream survives (see [`fault`]) is only logged.
     pub fn start_with(
         self,
         consumer: Consumer,
-        on_error: impl Fn(String) + Send + 'static,
+        on_stop: impl Fn(StreamStop) + Send + 'static,
     ) -> Result<Output, AudioError> {
         let ident = self.ident.clone();
         let callbacks = Arc::new(AtomicU64::new(0));
-        let rate = u64::from(self.rate());
-        let ch = self.config.channels() as usize;
+        let rate = self.rate();
         let cfg = self.config.config();
-        let err = |e: cpal::Error| open_failure("cannot open the output device", &e);
         let fail = move |e: cpal::Error| match fault(e.kind()) {
             Fault::Harmless => match e.kind() {
                 cpal::ErrorKind::RealtimeDenied => log::warn!("audio stream: {e}"),
@@ -153,53 +160,37 @@ impl DeviceInfo {
                 }
                 _ => log::debug!("audio stream glitch: {e}"),
             },
-            Fault::Fatal => on_error(e.to_string()),
+            Fault::Reopen => on_stop(StreamStop::Reopen(e.to_string())),
+            Fault::Fatal => on_stop(StreamStop::Broken(e.to_string())),
         };
+        let feed = Feed {
+            consumer,
+            calls: Arc::clone(&callbacks),
+            rate: u64::from(rate),
+        };
+        // cpal 0.18 may pick any of these as a device's default format (it ranks 24 and 32-bit integers above 16-bit),
+        // and a device chosen in Settings may offer nothing else.
+        let d = &self.device;
         let stream = match self.config.sample_format() {
-            SampleFormat::F32 => {
-                let mut scratch: Vec<f32> = Vec::with_capacity(16 * 1024);
-                let calls = Arc::clone(&callbacks);
-                self.device
-                    .build_output_stream(
-                        cfg,
-                        move |data: &mut [f32], info| {
-                            calls.fetch_add(1, Ordering::Relaxed);
-                            let latency = latency_frames(info, rate);
-                            scratch.resize(data.len() / ch * 2, 0.0);
-                            consumer.pull(&mut scratch, latency);
-                            spread(&scratch, ch, data.chunks_exact_mut(ch), |s| s);
-                        },
-                        fail,
-                        None,
-                    )
-                    .map_err(err)?
-            }
-            SampleFormat::I16 => {
-                let mut scratch: Vec<f32> = Vec::with_capacity(16 * 1024);
-                let calls = Arc::clone(&callbacks);
-                self.device
-                    .build_output_stream(
-                        cfg,
-                        move |data: &mut [i16], info| {
-                            calls.fetch_add(1, Ordering::Relaxed);
-                            let latency = latency_frames(info, rate);
-                            scratch.resize(data.len() / ch * 2, 0.0);
-                            consumer.pull(&mut scratch, latency);
-                            spread(&scratch, ch, data.chunks_exact_mut(ch), |s| {
-                                (s.clamp(-1.0, 1.0) * f32::from(i16::MAX)) as i16
-                            });
-                        },
-                        fail,
-                        None,
-                    )
-                    .map_err(err)?
-            }
+            SampleFormat::F32 => build(d, cfg, feed, fail, |s: f32| s),
+            SampleFormat::F64 => build(d, cfg, feed, fail, f64::from),
+            SampleFormat::I8 => build(d, cfg, feed, fail, integer::<i8>),
+            SampleFormat::I16 => build(d, cfg, feed, fail, integer::<i16>),
+            SampleFormat::I24 => build(d, cfg, feed, fail, integer::<cpal::I24>),
+            SampleFormat::I32 => build(d, cfg, feed, fail, integer::<i32>),
+            SampleFormat::I64 => build(d, cfg, feed, fail, integer::<i64>),
+            SampleFormat::U8 => build(d, cfg, feed, fail, integer::<u8>),
+            SampleFormat::U16 => build(d, cfg, feed, fail, integer::<u16>),
+            SampleFormat::U24 => build(d, cfg, feed, fail, integer::<cpal::U24>),
+            SampleFormat::U32 => build(d, cfg, feed, fail, integer::<u32>),
+            SampleFormat::U64 => build(d, cfg, feed, fail, integer::<u64>),
             other => {
                 return Err(AudioError::Unsupported(format!(
                     "unsupported device sample format {other:?}"
                 )));
             }
-        };
+        }
+        .map_err(|e| open_failure("cannot open the output device", &e))?;
         // cpal 0.18 no longer starts a stream by itself.
         stream
             .play()
@@ -207,10 +198,47 @@ impl DeviceInfo {
         Ok(Output {
             _stream: stream,
             ident,
-            rate: rate as u32,
+            rate,
             callbacks,
         })
     }
+}
+
+/// What every device callback needs, whatever the device's sample format.
+struct Feed {
+    consumer: Consumer,
+    calls: Arc<AtomicU64>,
+    rate: u64,
+}
+
+/// Builds the stream for a device whose samples are `T`, made from the engine's by `conv`.
+fn build<T: SizedSample + Default>(
+    device: &cpal::Device,
+    cfg: cpal::StreamConfig,
+    feed: Feed,
+    fail: impl FnMut(cpal::Error) + Send + 'static,
+    conv: impl Fn(f32) -> T + Send + 'static,
+) -> Result<Stream, cpal::Error> {
+    let ch = usize::from(cfg.channels);
+    let mut scratch: Vec<f32> = Vec::with_capacity(16 * 1024);
+    device.build_output_stream(
+        cfg,
+        move |data: &mut [T], info| {
+            feed.calls.fetch_add(1, Ordering::Relaxed);
+            let latency = latency_frames(info, feed.rate);
+            scratch.resize(data.len() / ch * 2, 0.0);
+            feed.consumer.pull(&mut scratch, latency);
+            spread(&scratch, ch, data.chunks_exact_mut(ch), &conv);
+        },
+        fail,
+        None,
+    )
+}
+
+/// An engine sample as an integer device sample. Clipped just below full scale first: the conversion does not check the
+/// range, and a 24-bit sample of exactly 1.0 would wrap around to the loudest negative value.
+fn integer<T: FromSample<f32>>(s: f32) -> T {
+    T::from_sample_(s.clamp(-1.0, 1.0 - f32::EPSILON))
 }
 
 fn latency_frames(info: &cpal::OutputCallbackInfo, rate: u64) -> u64 {
@@ -224,6 +252,8 @@ fn latency_frames(info: &cpal::OutputCallbackInfo, rate: u64) -> u64 {
 enum Fault {
     /// The stream goes on playing: nothing to rebuild.
     Harmless,
+    /// The system ended the stream and can open another at once.
+    Reopen,
     /// The stream is dead, or must be opened again.
     Fatal,
 }
@@ -234,6 +264,8 @@ fn fault(kind: cpal::ErrorKind) -> Fault {
         // Reported *while the stream goes on*: a buffer under- or overrun (a glitch), a refused real-time priority
         // (it plays, with more risk of glitches), and a change of the route that the stream follows by itself.
         K::Xrun | K::RealtimeDenied | K::DeviceChanged => Fault::Harmless,
+        // cpal 0.18.2 reports a changed default output on Windows this way (0.18.0 called it `DeviceChanged`).
+        K::StreamInvalidated => Fault::Reopen,
         // Gone, invalidated, or not told apart from that. `ErrorKind` can grow: a kind not known yet counts as fatal,
         // because a rebuild that was not needed costs a moment and a dead stream that nobody noticed costs the music.
         _ => Fault::Fatal,
@@ -260,18 +292,22 @@ fn open_failure(what: &str, e: &cpal::Error) -> AudioError {
     })
 }
 
-/// Copies stereo frames into device frames of `ch` channels (extra channels stay silent).
-fn spread<'a, T: Copy + Default + 'a>(
+/// Copies stereo frames into device frames of `ch` channels: a mono device gets both sides mixed, and channels past the
+/// first two stay silent.
+fn spread<'a, T: SizedSample + 'a>(
     stereo: &[f32],
     ch: usize,
     frames: impl Iterator<Item = &'a mut [T]>,
     conv: impl Fn(f32) -> T,
 ) {
-    for (i, frame) in frames.enumerate() {
-        frame.fill(T::default());
-        frame[0] = conv(stereo[i * 2]);
-        if ch > 1 {
-            frame[1] = conv(stereo[i * 2 + 1]);
+    for (frame, pair) in frames.zip(stereo.as_chunks::<2>().0) {
+        let [left, right] = *pair;
+        if ch == 1 {
+            frame[0] = conv(f32::midpoint(left, right));
+        } else {
+            frame.fill(T::EQUILIBRIUM);
+            frame[0] = conv(left);
+            frame[1] = conv(right);
         }
     }
 }
@@ -319,7 +355,6 @@ mod tests {
     fn a_stream_that_is_gone_or_unknown_is_rebuilt() {
         for kind in [
             K::DeviceNotAvailable,
-            K::StreamInvalidated,
             K::HostUnavailable,
             K::BackendError,
             K::DeviceBusy,
@@ -328,6 +363,40 @@ mod tests {
         ] {
             assert_eq!(fault(kind), Fault::Fatal, "{kind:?}");
         }
+    }
+
+    #[test]
+    fn a_stream_the_system_wants_reopened_is_not_a_lost_device() {
+        assert_eq!(fault(K::StreamInvalidated), Fault::Reopen);
+    }
+
+    fn spread_into<T: SizedSample>(stereo: &[f32], ch: usize, conv: impl Fn(f32) -> T) -> Vec<T> {
+        let mut out = vec![T::EQUILIBRIUM; stereo.len() / 2 * ch];
+        spread(stereo, ch, out.chunks_exact_mut(ch), conv);
+        out
+    }
+
+    #[test]
+    fn a_mono_device_hears_both_sides() {
+        let out = spread_into(&[0.5, -0.1, 0.0, 0.8], 1, |s| s);
+        assert_eq!(out, [0.2, 0.4]);
+    }
+
+    #[test]
+    fn extra_channels_stay_silent_even_where_silence_is_not_zero() {
+        let out = spread_into(&[1.0, -1.0], 4, integer::<u8>);
+        assert_eq!(out, [255, 0, 128, 128]);
+    }
+
+    #[test]
+    fn full_scale_and_beyond_clip_without_wrapping_around() {
+        for s in [1.0f32, 1.5] {
+            assert_eq!(integer::<i16>(s), i16::MAX);
+            assert_eq!(integer::<cpal::I24>(s).inner(), 8_388_607);
+            assert!(integer::<i32>(s) > 2_147_000_000);
+        }
+        assert_eq!(integer::<cpal::I24>(-1.5).inner(), -8_388_608);
+        assert_eq!(integer::<i16>(0.0), 0);
     }
 
     #[test]

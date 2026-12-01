@@ -3851,7 +3851,7 @@ input[type='range'].eq-band:focus-visible::-webkit-slider-thumb {
 }
 
 /* Settings in a narrow window: the categories wrap onto more lines instead of running off the edge. */
-@media (max-width: 480px) {
+@media (max-width: 719px) {
   .settings-nav {
     overflow-x: visible;
   }
@@ -4772,4 +4772,70 @@ input[type='range'].eq-band:focus-visible::-webkit-slider-thumb {
 /* On a phone Recently played is a short list of rows (six), not fourteen. */
 .shell[data-layout='narrow'] .shelves .cover-grid > li:nth-child(n + 7) {
   display: none;
+}
+
+/* =====================================================================================================================
+   Fits and edges.
+   ===================================================================================================================== */
+
+/* Titles cut off with an ellipsis (or after two lines) hide what leaves their box, and these are set so tight that the
+   tails of g, j, p, q and y left it. The box is made a little taller than its lines, and the margin takes that room back,
+   so nothing moves. */
+.page-head .t-title,
+.np-root .t-title {
+  margin-block: -0.1em -0.16em;
+  padding-block: 0.1em 0.16em;
+}
+/* Two lines at most: little room below, or the top of a third line would show in it. */
+.home-body .hero .hero-title {
+  margin-block: -0.1em;
+  padding-block: 0.1em;
+  line-height: 1.04;
+}
+.hero-artist,
+.top-title {
+  line-height: 1.3;
+}
+
+/* A notice breaks a long word (a link) onto the next line instead of pushing its own buttons out of the box. */
+.toast > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* A switch and the sentence that explains it are one setting: the dividing line goes under both, not between them. */
+.setting:has(+ p.setting-hint) {
+  padding-bottom: 4px;
+  border-bottom-color: transparent;
+}
+.setting + p.setting-hint {
+  border-bottom: 1px solid var(--rule);
+}
+
+/* Settings > Layout: five choices do not fit one column; they wrap rather than hide the last ones off to the side. */
+.look-section .segmented {
+  flex-wrap: wrap;
+}
+
+/* Text over a cover's colours: Now Playing's quiet text, the artist and the times, and Home's label and artist, are pulled
+   toward the text colour, so they hold on whatever the cover paints behind them. */
+.np-root {
+  --muted: color-mix(in srgb, var(--fg) 76%, var(--solid));
+}
+.np-root .np-artist {
+  color: color-mix(in srgb, var(--fg) 86%, transparent);
+}
+.np-root .np-times {
+  color: color-mix(in srgb, var(--fg) 82%, transparent);
+}
+.home-body .hero .hero-label {
+  color: color-mix(in srgb, var(--accent) 40%, var(--fg));
+}
+.home-body .hero .hero-artist {
+  color: color-mix(in srgb, var(--fg) 84%, transparent);
+}
+
+/* A song title with a word longer than the line (no spaces) breaks across the two lines and ends in an ellipsis. */
+.home-body .hero .hero-title {
+  overflow-wrap: anywhere;
 }

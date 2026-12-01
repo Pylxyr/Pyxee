@@ -36,6 +36,9 @@ pub enum Failure {
     /// The tool that finds songs is missing or broken (not this song's fault): it will fail the same
     /// way for the next song, so the queue must not be skipped through. Carries the explanation.
     Tool(String),
+    /// Nothing can be played at all (there is no audio output, or the decoder stopped): not this song's fault either,
+    /// so the queue is not skipped through. Carries the explanation.
+    Output(String),
     Other(String),
 }
 
@@ -45,7 +48,7 @@ impl Failure {
     pub fn is_transient(&self) -> bool {
         matches!(
             self,
-            Failure::Offline | Failure::RateLimited | Failure::Tool(_)
+            Failure::Offline | Failure::RateLimited | Failure::Tool(_) | Failure::Output(_)
         )
     }
 }
@@ -359,9 +362,10 @@ impl Player {
         });
     }
 
-    /// A load the listener asked for (not an automatic one): the retries spent on earlier expired URLs
-    /// do not count against it.
+    /// A load the listener asked for (not an automatic one): the retries spent on earlier expired URLs,
+    /// and the songs skipped automatically before it, do not count against it.
     fn begin_load_fresh(&mut self, id: EntryId, start_ms: u64) {
+        self.auto_skips = 0;
         self.url_retries = 0;
         self.url_retry_id = None;
         self.begin_load(id, start_ms);
@@ -382,13 +386,13 @@ impl Player {
                 .next_candidate(false, &|i| self.skip.contains(&i))
         });
         if let Some(id) = target {
-            self.queue.jump_to(id);
             let start = if self.queue.current_id() == Some(id) {
                 self.position_ms
             } else {
                 0
             };
-            self.begin_load(id, start);
+            self.queue.jump_to(id);
+            self.begin_load_fresh(id, start);
         }
     }
 
@@ -422,10 +426,28 @@ impl Player {
         }
     }
 
-    fn restart_current(&mut self) {
-        if self.is_active() {
-            self.effects.push(Effect::Seek { ms: 0 });
+    /// Moves the current song to `ms`, in whatever state it is: a loaded song seeks, one that is still loading is
+    /// loaded again from there, and one that is not loaded remembers it for when it is.
+    fn seek_to(&mut self, ms: u64) {
+        match self.transport {
+            Transport::Playing { .. }
+            | Transport::Stalled { .. }
+            | Transport::Paused { loaded: true, .. } => {
+                self.effects.push(Effect::Seek { ms });
+                self.position_ms = ms;
+            }
+            Transport::Paused { loaded: false, .. } => {
+                self.position_ms = ms;
+                self.dirty = true;
+            }
+            Transport::Loading { id } => self.begin_load_fresh(id, ms),
+            Transport::Idle | Transport::Failed { .. } => {}
         }
+    }
+
+    fn restart_current(&mut self) {
+        self.seek_to(0);
+        // Also for a song that failed: Retry then starts it from the beginning.
         self.position_ms = 0;
     }
 
@@ -559,19 +581,7 @@ impl Player {
                     Some(d) => ms.min(d),
                     None => ms,
                 };
-                match self.transport {
-                    Transport::Playing { .. }
-                    | Transport::Stalled { .. }
-                    | Transport::Paused { loaded: true, .. } => {
-                        self.effects.push(Effect::Seek { ms });
-                        self.position_ms = ms;
-                    }
-                    Transport::Paused { loaded: false, .. } => {
-                        self.position_ms = ms;
-                        self.dirty = true;
-                    }
-                    _ => {}
-                }
+                self.seek_to(ms);
             }
             Command::SetRepeat(r) => {
                 self.queue.set_repeat(r);
@@ -585,6 +595,16 @@ impl Player {
                 self.autoplay = on;
                 self.radio_dry = false;
                 self.dirty = true;
+                // Switched off while the end of the queue waits for more songs: there is nothing to wait for.
+                if !on
+                    && std::mem::take(&mut self.pending_advance)
+                    && !matches!(
+                        self.transport,
+                        Transport::Playing { .. } | Transport::Stalled { .. }
+                    )
+                {
+                    self.stop();
+                }
             }
             Command::AddToQueue(t) => {
                 self.queue.add(t, Origin::User);
@@ -642,11 +662,31 @@ impl Player {
             self.prefetch = None;
             self.effects.push(Effect::CancelPrefetch);
         }
-        if was_current {
-            match self.queue.advance(false, &|i| self.skip.contains(&i)) {
+        if !was_current {
+            return;
+        }
+        match self.transport {
+            // Stopped stays stopped.
+            Transport::Idle if !self.pending_advance => self.position_ms = 0,
+            // Paused stays paused, on the song that slides into place.
+            Transport::Paused { .. } => {
+                match self.queue.advance(false, &|i| self.skip.contains(&i)) {
+                    Some(n) => {
+                        self.effects.push(Effect::Stop);
+                        self.prefetch = None;
+                        self.position_ms = 0;
+                        self.transport = Transport::Paused {
+                            id: n,
+                            loaded: false,
+                        };
+                    }
+                    None => self.stop(),
+                }
+            }
+            _ => match self.queue.advance(false, &|i| self.skip.contains(&i)) {
                 Some(n) => self.begin_load(n, 0),
                 None => self.end_of_queue(),
-            }
+            },
         }
     }
 
@@ -657,6 +697,9 @@ impl Player {
             return;
         }
         self.radio_requested = false;
+        if !self.autoplay {
+            return; // asked for before autoplay was switched off
+        }
         let mut added = 0;
         for t in tracks {
             if !self.queue.entries().iter().any(|e| e.track.key == t.key) {
@@ -811,6 +854,9 @@ impl Player {
                     self.url_retry_at_ms = self.position_ms;
                     self.begin_load(id, self.position_ms);
                 } else {
+                    // The song queued behind it would otherwise start playing under the error.
+                    self.effects.push(Effect::Stop);
+                    self.prefetch = None;
                     self.transport = Transport::Failed {
                         id,
                         failure: Failure::Expired(None),

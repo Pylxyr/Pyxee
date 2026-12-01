@@ -59,6 +59,8 @@ export function hscroll(row: HTMLElement) {
   }
   function pointerup() {
     down = false;
+    // The click of a drag comes right after the release, or not at all (let go outside the row): a later press counts.
+    if (dragging) setTimeout(() => (dragging = false), 0);
   }
   function click(e: MouseEvent) {
     if (!dragging) return;

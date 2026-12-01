@@ -5,6 +5,8 @@
   import { recentMenu } from '$lib/actions';
   import { player } from '$lib/player.svelte';
   import { playWithRelated } from '$lib/radio';
+  import { isLocalKey } from '$lib/keys';
+  import { shuffled } from '$lib/shuffle';
   import { Loaded } from '$lib/loaded.svelte';
   import { heroTones } from '$lib/color';
   import { coverColorsOf } from '$lib/covercolors.svelte';
@@ -42,7 +44,7 @@
   const hasLibrary = $derived(home !== null && (home.quickPicks.length > 0 || home.recent.length > 0));
   // The card at the top follows what is playing right now, the moment it changes. "Resume" is only offered when the
   // song is paused (including the one restored when the app starts); while it plays the button pauses it. With nothing
-  // loaded it falls back to the last song in the history.
+  // loaded it falls back to the last song in the history, which "Play" starts from the beginning.
   type Hero = { track: TrackDto; label: string; action: 'pause' | 'resume' | 'retry' | 'replay' };
   const hero = $derived.by((): Hero | null => {
     const state = player.state.transport.state;
@@ -53,7 +55,7 @@
       return { track: now.track, label: 'Pick up where you left off', action: 'resume' };
     }
     const last = home?.recent[0];
-    return last ? { track: last, label: 'Pick up where you left off', action: 'replay' } : null;
+    return last ? { track: last, label: 'Last played', action: 'replay' } : null;
   });
   // The feature card's looks other than the blur are painted in the cover's colours. They are read only for those looks.
   const heroColors = coverColorsOf(() => (look.value.hero === 'blur' || look.value.hero === 'plain' ? null : (hero?.track.thumbnail ?? null)));
@@ -64,7 +66,7 @@
   const HERO_BUTTON = {
     pause: { text: 'Pause', icon: 'pause' },
     resume: { text: 'Resume', icon: 'play' },
-    replay: { text: 'Resume', icon: 'play' },
+    replay: { text: 'Play', icon: 'play' },
     retry: { text: 'Try again', icon: null },
   } as const;
   function heroClick(h: Hero) {
@@ -73,10 +75,13 @@
     else void player.toggle();
   }
   // "Surprise me" is a radio from a random song of yours. The radios of the artists you come back to are Explore's (Tune in).
+  // A file on this PC has no radio, so with nothing but files it plays all of them in a random order instead.
   function surprise() {
     const pool = [...(home?.quickPicks ?? []), ...(home?.recent ?? [])];
-    const pick = pool[Math.floor(Math.random() * pool.length)];
+    const seeds = pool.filter((t) => !isLocalKey(t.key));
+    const pick = seeds[Math.floor(Math.random() * seeds.length)];
     if (pick) void playWithRelated(pick);
+    else if (pool.length > 0) void player.playTracks(shuffled([...new Map(pool.map((t) => [t.key, t])).values()]), 0);
   }
   // "Recently played": the songs you played last, as a shelf of covers, without the song the top card is already showing (a
   // second copy right below it says nothing). The whole history is one click away in Library > History.
@@ -144,7 +149,7 @@
           <p class="t-title hero-title" dir="auto">{titleOf(hero.track)}</p>
           <p class="hero-artist truncate" dir="auto">{artistOf(hero.track)}</p>
           <div class="hero-actions">
-            <Button variant="primary" aria-label="{button.text} {hero.track.title}" onclick={() => heroClick(hero)}>
+            <Button variant="primary" aria-label="{button.text} {titleOf(hero.track)}" onclick={() => heroClick(hero)}>
               {#if button.icon}<Icon name={button.icon} size={16} fill={button.icon === 'play'} />{/if}{button.text}
             </Button>
             {#if home.likedCount > 0}
@@ -153,7 +158,7 @@
               </Button>
             {/if}
             <Button aria-label="Surprise me" data-tile="surprise" onclick={surprise}><Icon name="shuffle" size={16} />Surprise me</Button>
-            <Button aria-label="More about {hero.track.title}" onclick={(e) => openTrackMenu(hero.track, { button: e.currentTarget })}>More</Button>
+            <Button aria-label="More about {titleOf(hero.track)}" onclick={(e) => openTrackMenu(hero.track, { button: e.currentTarget })}>More</Button>
           </div>
         </div>
       </div>

@@ -27,9 +27,10 @@ interface KeyLike {
 
 const SEEK_STEP_MS = 5000;
 
+/** Fields that take letters: text fields, and drop-down lists (typing picks the option that starts with it). */
 function isTyping(t: EventTarget | null | undefined): boolean {
   if (!(t instanceof HTMLElement)) return false;
-  if (t.isContentEditable || t instanceof HTMLTextAreaElement) return true;
+  if (t.isContentEditable || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement) return true;
   return t instanceof HTMLInputElement && !['range', 'checkbox', 'radio', 'button'].includes(t.type);
 }
 
@@ -39,7 +40,7 @@ const ARROW_ROLES = new Set(['slider', 'tab', 'tablist', 'option', 'listbox', 'm
 /** Widgets that use the arrow keys: sliders, selects, text fields, radio buttons and anything with an arrow-key role. */
 function usesArrows(t: EventTarget | null | undefined): boolean {
   if (!(t instanceof HTMLElement)) return false;
-  if (isTyping(t) || t instanceof HTMLSelectElement) return true;
+  if (isTyping(t)) return true;
   if (t instanceof HTMLInputElement && (t.type === 'range' || t.type === 'radio')) return true;
   const role = t.getAttribute('role');
   if (role && ARROW_ROLES.has(role)) return true;

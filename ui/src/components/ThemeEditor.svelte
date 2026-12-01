@@ -3,7 +3,7 @@
   import { nav } from '$lib/nav.svelte';
   import { snackbar } from '$lib/snackbar.svelte';
   import { normalizeHex } from '$lib/color';
-  import { COLOR_FIELDS, contrastChecks, exportTheme, parseThemeText, type ColorKey, type ThemeDef } from '$lib/themes';
+  import { COLOR_FIELDS, MAX_CUSTOM_THEMES, contrastChecks, exportTheme, parseThemeText, type ColorKey, type ThemeDef } from '$lib/themes';
   import Button from './Button.svelte';
   import Segmented from './Segmented.svelte';
   import Sheet from './Sheet.svelte';
@@ -75,9 +75,13 @@
 
   function remove() {
     const name = draft.name;
-    theme.deleteCustom(draft.id);
+    const undo = theme.deleteCustom(draft.id);
     nav.closeThemeEditor();
-    snackbar.push(`Deleted theme “${name}”`);
+    if (!undo) return;
+    const putBack = () => {
+      if (!undo()) snackbar.push(`You can keep up to ${MAX_CUSTOM_THEMES} custom themes. Delete one first.`);
+    };
+    snackbar.push(`Deleted theme “${name}”`, { action: { label: 'Undo', run: putBack } });
   }
 
   async function copyExport() {
