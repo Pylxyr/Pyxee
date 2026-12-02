@@ -109,7 +109,7 @@
             <ThemePicker />
             <Toggle
               label="Color from album art"
-              hint="The cover of the song that is playing becomes the whole theme: background, panels, text and accent. The themes above are off while this is on."
+              hint="The cover of the song that is playing colours the whole theme: background, panels, text and accent. The theme you pick above still decides whether that is light or dark."
               checked={theme.settings.dynamicColor}
               onchange={(on) => theme.update({ dynamicColor: on })}
             />

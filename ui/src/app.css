@@ -1923,9 +1923,6 @@ input[type='range'].slider:disabled {
     transform-origin: left center;
     pointer-events: none;
   }
-  .theme-picker[inert] {
-    opacity: 0.4;
-  }
   .theme-chip {
     display: flex;
     align-items: center;

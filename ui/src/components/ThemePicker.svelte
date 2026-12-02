@@ -18,8 +18,14 @@
   }
 </script>
 
-<!-- With "Color from album art" on, the cover is the theme, so these are switched off (inert: not clickable or focusable). -->
-<div class="theme-picker" inert={theme.settings.dynamicColor}>
+<!-- With "Color from album art" on, the cover supplies the colours, but the theme picked here still decides light or dark
+     (and which one the system picks), so the picker stays usable. -->
+<div class="theme-picker">
+{#if theme.settings.dynamicColor}
+  <p class="setting-hint px-3 pb-1" data-testid="theme-picker-note">
+    "Color from album art" is on: the cover sets the colours. The theme you pick here sets whether they sit on a light or a dark base.
+  </p>
+{/if}
 <Toggle
   label="Match system"
   hint="Use one theme when your system is light and another when it is dark."

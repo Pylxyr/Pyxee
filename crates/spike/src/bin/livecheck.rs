@@ -15,6 +15,7 @@ use pyxee_audio::gap::find_gaps;
 use pyxee_audio::gapless::{Event, GaplessSource, PreparedTrack};
 use pyxee_audio::http::HttpRangeSource;
 use pyxee_sources::gate::GateConfig;
+use pyxee_sources::jsruntime::JsRuntime;
 use pyxee_sources::ytdlp::{Cookies, FORMAT_SELECTOR, YtDlpSource};
 use pyxee_sources::{
     ExploreShelf, MusicSource, SearchFilter, SearchItem, SourceError, StreamInfo, TrackInfo,
@@ -91,8 +92,12 @@ struct Opts {
     q2: String,
 }
 
+/// The source the app builds: with the JavaScript runtime it would pass to yt-dlp (`PYXEE_JS_RUNTIME`, else Deno or
+/// Node on `PATH`). Without it the checks would test a yt-dlp the app never runs.
 fn source(o: &Opts) -> YtDlpSource {
-    YtDlpSource::new(&o.ytdlp).with_cookies(Cookies::from_env())
+    YtDlpSource::new(&o.ytdlp)
+        .with_cookies(Cookies::from_env())
+        .with_js_runtime(JsRuntime::from_env())
 }
 
 fn cookie_args() -> Vec<String> {
@@ -132,6 +137,7 @@ fn formats(o: &Opts) -> Result<()> {
     let t = first_track(&src, &o.q1)?;
     let id = t.key.trim_start_matches("yt:").to_string();
     let mut args = cookie_args();
+    args.extend(JsRuntime::from_env().args());
     args.extend(["-F".into(), "--no-playlist".into()]);
     args.push(format!("https://www.youtube.com/watch?v={id}"));
     let out = Command::new(&o.ytdlp).args(&args).output()?;

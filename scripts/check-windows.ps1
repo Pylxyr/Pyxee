@@ -55,6 +55,8 @@ param(
 )
 
 $ErrorActionPreference = 'Continue'
+# The tools write UTF-8 (yt-dlp titles, a curly apostrophe); Windows PowerShell 5 would read their logs as ANSI and show mojibake.
+$PSDefaultParameterValues['Get-Content:Encoding'] = 'UTF8'
 $Root = Split-Path -Parent $PSScriptRoot
 if (-not (Test-Path (Join-Path $Root 'Cargo.toml'))) { Write-Host "Run this from the Pyxee repo (scripts\ folder not under the repo root)."; exit 2 }
 Set-Location $Root
@@ -369,7 +371,9 @@ function Test-EditedTests {
       'only_the_build_time_id_counts_and_nothing_means_off') }
   )
   foreach ($g in $groups) {
-    $r = Invoke-Logged ('edited-tests-' + $g.Crate) ('cargo test --locked -p {0} -- {1}' -f $g.Crate, ($g.Names -join ' '))
+    # pyxee-audio refuses plain http outside the app's own tests; its test servers need the feature (`cargo test -p pyxee-audio` alone fails without it).
+    $features = if ($g.Crate -eq 'pyxee-audio') { ' --features allow-insecure-http' } else { '' }
+    $r = Invoke-Logged ('edited-tests-' + $g.Crate) ('cargo test --locked -p {0}{1} -- {2}' -f $g.Crate, $features, ($g.Names -join ' '))
     $txt = if (Test-Path $r.Log) { Get-Content $r.Log -Raw } else { '' }
     foreach ($n in $g.Names) {
       $esc = [regex]::Escape($n)
@@ -389,7 +393,7 @@ function Test-ReviewFixes {
   $http = & $read 'crates\audio\src\http.rs'
   & $expect 'fix-f1-no-args-in-logs' ($ytdlp -notmatch '\{args:\?\}') 'the yt-dlp timeout log does not print the argument list (cookie path, browser profile)'
   & $expect 'fix-f1-scrub-wired' ((((& $read 'crates\sources\src\lib.rs') -match 'pub use scrub::scrub') -and ((& $read 'crates\app\src\logging.rs') -match 'pyxee_sources::scrub'))) 'pyxee_sources::scrub exists and the file logger runs every message through it'
-  & $expect 'fix-f2-cancel-token' (((& $read 'crates\audio\src\pipeline.rs') -match 'pub fn cancel_token') -and ($http -match 'pub fn open_with_cancel') -and ((& $read 'crates\app\src\engine.rs') -match 'open_with_cancel')) 'the pipeline has a cancel token and the engine opens streams with it'
+  & $expect 'fix-f2-cancel-token' (((& $read 'crates\audio\src\pipeline.rs') -match 'pub fn cancel_token') -and ($http -match 'pub fn open_with_cancel') -and ($http -match 'pub fn open_with_hook') -and ((& $read 'crates\app\src\engine.rs') -match 'pipeline\.cancel_token\(\)') -and ((& $read 'crates\app\src\engine.rs') -match 'open_with_hook')) 'the pipeline has a cancel token and the engine opens streams with it'
   $fullLimit = $http -match 'FULL_LIMIT: u64 = 64 \* 1024 \* 1024'
   & $expect 'fix-f10-http-hardening' ($fullLimit -and ($http -match 'server ignored the range request')) 'FULL_LIMIT is 64 MiB and a reply without 206 + a matching Content-Range is refused'
   & $expect 'fix-f10-ignore-config' ($ytdlp -match '--ignore-config') 'every yt-dlp run starts with --ignore-config'
@@ -413,7 +417,7 @@ function Test-WebviewPower {
   $read = { param([string]$rel) $p = Join-Path $Root $rel; if (Test-Path -LiteralPath $p) { Get-Content -LiteralPath $p -Raw } else { '' } }
   $expect = { param([string]$name, [bool]$ok, [string]$detail) if ($ok) { Add-Result 'PASS' $name $detail } else { Add-Result 'FAIL' $name $detail } }
   $power = & $read 'crates\app\src\shell\webview_power.rs'
-  & $expect 'power-issuspended-logged' (($power -match 'IsSuspended\(&mut flag\)') -and ($power -match 'IsSuspended = \{\} after TrySuspend')) 'IsSuspended is read and logged right after every TrySuspend'
+  & $expect 'power-issuspended-logged' (($power -match 'IsSuspended\(&(raw )?mut flag\)') -and ($power -match 'IsSuspended = \{\} after TrySuspend')) 'IsSuspended is read and logged right after every TrySuspend'
   & $expect 'power-recheck-delay' (($power -match 'RECHECK_DELAY: Duration = Duration::from_secs\(5\)') -and ($power -match 'still asleep after') -and ($power -match 'awake again')) 'a one-off check runs 5 s after a page is put to sleep and logs whether it stayed asleep'
   & $expect 'power-recheck-cancelled-by-newer-request' (($power -match 'fn is_current') -and ($power -match 'next_generation\(window\.label\(\)\)')) 'a sleep or wake request cancels the pending check of an older one'
   $noted = ((& $read 'crates\app\src\runner.rs') -match 'emit_noted') -and ((& $read 'crates\app\src\shell\power.rs') -match 'emit_noted') -and ((& $read 'crates\app\src\updater.rs') -match 'emit_noted')
@@ -447,7 +451,9 @@ function Test-ExploreGenres {
   & $expect 'genres-no-albums-on-genre-pages' (($yt -match 'Album shelves \("New albums", "New releases"\) are left out on purpose') -and ($yt -notmatch '(?s)pub fn parse_genre\(.{0,3000}ExploreShelf::Albums')) 'a genre page keeps playlists and songs and leaves album shelves out'
   $page = & $read 'ui\src\pages\Explore.svelte'
   & $expect 'genres-page-wired' (($page -match 'GenreChips') -and ($page -match 'PlaylistGrid') -and ($page -match 'playlistTracksGet')) 'Explore shows the genre chips, a genre''s playlists as covers, and plays a playlist through the backend'
-  & $expect 'genres-albums-last' (((& $read 'ui\src\lib\explore.svelte.ts') -match 'albumsLast\(page\)')) 'the new albums and singles shelf comes after the other shelves on the main page'
+  # The main Explore page is built from what you like and play (no albums-last ordering any more: YouTube's own new-albums shelf is not used).
+  $explore = & $read 'ui\src\lib\explore.svelte.ts'
+  & $expect 'explore-main-page-from-listening' (($explore -match 'seeds\.map') -and ($explore -notmatch 'albumsLast')) 'the main Explore page is built from shelves seeded by what you like and play'
   $live = & $read 'crates\spike\src\bin\livecheck.rs'
   & $expect 'genres-live-phase' (($live -match '"genres" => genres\(&o\)') -and ((& $read 'scripts\check-windows.ps1') -match "@\('search', 'genres', 'stream'\)")) 'the live checks ask the real website for the genres, a genre page and a playlist'
 }
@@ -463,16 +469,16 @@ $script:UiBefore = @{ Components = 35; SvelteLines = 2528; CssLines = 252; TsLin
 $script:UiNamedTests = @(
   @{ File = 'App.test.ts'; Names = @(
     'uses the bottom bar when narrow, with the four destinations',
-    'wide layout puts the wordmark, the four destinations and Settings in a side rail, and the player on the right',
-    'the wide layout shows what plays on the stage: transport, a preview of Up next, and a way to play from it',
+    'wide layout puts the wordmark, the four destinations and Settings in a sidebar, the search on top and the player along the bottom',
+    'the wide layout shows what plays on the deck (transport, seek) and Up next in the lane, with a way to play from it',
     'marks the song that is playing in every list it appears in') },
   @{ File = 'motion.test.ts'; Names = @(
     'keeps the given lengths when the system does not ask for less motion',
     'drops lengths and distances to nothing when it does',
     'leaving is quicker than arriving') }
 )
-# 330 before; two App.test.ts tests were rewritten (same count) and 2 + 3 were added.
-$script:UiExpectedTests = 374
+# The fewest tests `npm test` should run (raise it when tests are added; 767 after the 1.0 review fixes).
+$script:UiExpectedTests = 767
 
 function Get-UiSources([string[]]$Ext = @('.svelte', '.ts', '.css', '.html')) {
   $ui = Join-Path $Root 'ui'
@@ -544,16 +550,20 @@ function Test-UiRebuild {
   $a11y = ($snack -match 'aria-live="polite"') -and ($snack -match 'role="status"') -and ($sheet -match 'role="dialog"') -and ($sheet -match 'aria-modal="true"') -and ($sheet -match "key === 'Escape'") -and ($np -match 'role="alert"') -and ($np -match 'role="tabpanel"') -and ($scroll -match 'data-scroll[^>]*tabindex="0"') -and ($seek -match 'type="range"') -and ($seek -match 'aria-valuetext')
   & $expect 'ui-accessibility-structure' $a11y 'snackbar is a polite live region, sheets are modal dialogs that close on Escape, failures use role=alert, tab panels and scroll areas are reachable, seek is a real range input'
   $icon = & $read 'ui\src\components\IconButton.svelte'
-  $clickDiv = & $hits '<(div|span|li|p|section)\b[^>]*\sonclick='
+  # The player bars (Dock, Stage) open the queue when their empty space is clicked: a mouse shortcut marked with svelte-ignore, and
+  # the same thing is a real button in them (Show the queue), so they are the one allowed exception.
+  $clickDiv = & $hits '<(div|span|li|p|section)\b(?![^>]*data-testid="player-bar")[^>]*\sonclick='
   & $expect 'ui-real-buttons' (($icon -match 'aria-label=\{label\}') -and ($clickDiv.Count -eq 0)) $(if ($clickDiv.Count -eq 0) { 'IconButton always carries an accessible name, and no div, span or li has a click handler' } else { 'click handler on a non-button in: ' + ($clickDiv -join ', ') })
   & $expect 'ui-focus-and-motion-rules' (($css -match ':focus-visible') -and ($css -match 'prefers-reduced-motion') -and ((& $read 'ui\src\lib\motion.ts') -match 'prefers-reduced-motion')) 'a visible focus rule exists, and reduced motion is honoured in CSS (app.css) and in script (lib\motion.ts)'
 
   # (b5) The design rules of this rebuild: tokens, no tracked capitals, no colour literals in components.
-  $tok = @('--layer', '--hover', '--press', '--selected', '--stage-wash', '--r-sm', '--r-md', '--r-lg', '--dur-fast', '--dur-base', '--ease', '--rail-w', '--stage-w', '--page-pad')
+  $tok = @('--layer', '--hover', '--press', '--selected', '--stage-wash', '--r-sm', '--r-md', '--r-lg', '--dur-fast', '--dur-base', '--ease', '--deck-h', '--lane-w', '--page-pad')
   $noTok = @($tok | Where-Object { $css -notmatch ([regex]::Escape($_) + ':') })
   & $expect 'ui-design-tokens' (($noTok.Count -eq 0) -and ($css -match '@layer components') -and ($css -match 'container-type:\s*inline-size')) $(if ($noTok.Count -eq 0) { "$($tok.Count) semantic tokens, a component layer and the list container query are in app.css" } else { 'app.css lacks: ' + ($noTok -join ', ') })
-  $caps = & $hits '\buppercase\b|\btracking-(wide|wider|widest)\b|text-transform:\s*uppercase'
-  & $expect 'ui-no-tracked-capitals' ($caps.Count -eq 0) $(if ($caps.Count -eq 0) { 'no uppercase or tracked-out labels (the type is sentence case)' } else { 'uppercase or tracking in: ' + ($caps -join ', ') })
+  # Capitals are for the few small kicker labels only (.page-kicker, .queue-now-kicker, .mix-kicker, .hero-label); body text, titles and buttons stay sentence case.
+  $caps = @(& $hits '\buppercase\b|\btracking-(wide|wider|widest)\b')
+  $caps += @([regex]::Matches($css, '(?s)([^{}]+)\{[^{}]*text-transform:\s*uppercase[^{}]*\}') | ForEach-Object { $_.Groups[1].Value.Trim() } | Where-Object { $_ -notmatch '^\.(page-kicker|queue-now-kicker|mix-kicker|hero-label)$' } | ForEach-Object { "app.css $_" })
+  & $expect 'ui-no-tracked-capitals' ($caps.Count -eq 0) $(if ($caps.Count -eq 0) { 'capitals only on the four kicker labels (the type is otherwise sentence case)' } else { 'uppercase or tracking in: ' + ($caps -join ', ') })
   $hex = @($files | Where-Object { ($_.Extension -eq '.svelte') -and ($_.Name -ne 'Logo.svelte') -and ($text[$_.FullName] -match '#[0-9a-fA-F]{6}\b') } | ForEach-Object { & $rel $_ })
   & $expect 'ui-no-colour-literals' ($hex.Count -eq 0) $(if ($hex.Count -eq 0) { 'components take colours from tokens; only the logo has its own' } else { 'hex colour in: ' + ($hex -join ', ') })
 
@@ -645,11 +655,13 @@ function Add-UiBundleReport {
 # The number of tests vitest ran, against what the rebuild should have left (330 before, +5).
 function Add-UiTestCount([string]$logFile) {
   $txt = if (Test-Path -LiteralPath $logFile) { Get-Content -LiteralPath $logFile -Raw } else { '' }
-  $m = [regex]::Match($txt, '(?m)^\s*Tests\s+(?:(\d+) failed \| )?(\d+) passed(?: \| (\d+) skipped)? \((\d+)\)')
+  $txt = $txt -replace '\x1b\[[0-9;]*[A-Za-z]', ''   # colour codes, if vitest wrote any
+  $m = [regex]::Match($txt, '(?m)^\s*Tests\s+.*\((\d+)\)\s*$')   # "Tests  767 passed (767)", also with failed / skipped / todo parts
   if (-not $m.Success) { Add-Result 'WARN' 'ui-test-count' 'could not read the test count from the vitest log'; return }
-  $total = [int]$m.Groups[4].Value
-  if ($total -eq $script:UiExpectedTests) { Add-Result 'PASS' 'ui-test-count' "$total tests ($($script:UiBefore.Tests) before + $($script:UiExpectedTests - $script:UiBefore.Tests) added by the rebuild)" }
-  else { Add-Result 'WARN' 'ui-test-count' "$total tests ran, the rebuild should leave $($script:UiExpectedTests) ($($script:UiBefore.Tests) before + $($script:UiExpectedTests - $script:UiBefore.Tests)); a test was removed or added since" }
+  $total = [int]$m.Groups[1].Value
+  # A floor, not an exact count: adding tests is normal, losing them is what to notice.
+  if ($total -ge $script:UiExpectedTests) { Add-Result 'PASS' 'ui-test-count' "$total tests (at least $($script:UiExpectedTests) expected)" }
+  else { Add-Result 'WARN' 'ui-test-count' "$total tests ran, at least $($script:UiExpectedTests) were expected: tests were removed" }
 }
 
 # ---------------------------------------------------------------- 1. static: ffmpeg is gone from the repo

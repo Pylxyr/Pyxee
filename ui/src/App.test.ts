@@ -421,6 +421,22 @@ describe('appearance', () => {
     await waitFor(() => expect(mock.windowTheme).toBeNull());
   });
 
+  it('with Color from album art on, the theme list still works and sets whether the cover colours sit on light or dark', async () => {
+    const group = await openAppearance();
+    await fireEvent.click(screen.getByRole('checkbox', { name: /Color from album art/ }));
+    await waitFor(() => expect(theme.settings.dynamicColor).toBe(true));
+    const picker = group.closest('.theme-picker') as (HTMLElement & { inert?: boolean }) | null;
+    expect(picker).not.toBeNull();
+    expect(picker!.inert === true || picker!.hasAttribute('inert')).toBe(false); // not switched off
+    expect(screen.getByTestId('theme-picker-note')).toBeTruthy();
+    await fireEvent.click(within(group).getByRole('button', { name: 'Frost' }));
+    await waitFor(() => expect(document.documentElement.dataset.theme).toBe('light'));
+    expect(theme.settings.dynamicColor).toBe(true);
+    await fireEvent.click(within(group).getByRole('button', { name: 'Ink' }));
+    await waitFor(() => expect(document.documentElement.dataset.theme).toBe('dark'));
+    expect(theme.settings.dynamicColor).toBe(true);
+  });
+
   it('while matching the system, one theme is used for light and another for dark', async () => {
     await openAppearance();
     await fireEvent.change(screen.getByRole('combobox', { name: 'Dark theme' }), { target: { value: 'ember' } });

@@ -55,7 +55,7 @@ above it and is the place to change the look):
 CSS variables on `<html>`: `data-theme` (dark/light, follows the system unless overridden) and `data-backdrop`.
 On Windows 11 the app asks for Mica (`window-vibrancy`); if that succeeds the backend reports `mica` and the page
 background becomes transparent with translucent panels. On Windows 10 (or if Mica fails) it stays solid.
-"Color from album art" makes the whole theme from the cover of the song that is playing (`paletteFromArt` in `lib/color.ts`: background, panels, lines, text and accent all take its hue, and text and accent are nudged until they read). The theme's light or dark stays, the theme list is switched off (inert) while it is on, and with no cover the chosen theme shows.
+"Color from album art" makes the whole theme from the cover of the song that is playing (`paletteFromArt` in `lib/color.ts`: background, panels, lines, text and accent all take its hue, and text and accent are nudged until they read). The chosen theme still decides light or dark (the theme list, Match system and the light and dark pickers stay usable while it is on, so you can switch between a light and a dark base without turning it off), and with no cover the chosen theme shows.
 
 ## Mica-safe colours (fixed after the first Windows run)
 Under Mica the page background (`--bg`) is deliberately transparent, so nothing that must stay readable or opaque may use it.
@@ -93,7 +93,7 @@ it was put until the player's position reaches it, and the time labels show wher
   touch screen always shows them. Queue, Up next and playlists share `EditableRow`.
 - **The song that is playing is marked in every list** (accent title, bars), not only in the queue.
 - **Type**: Segoe UI Variable for text and Bahnschrift (installed with Windows 10 and 11; Segoe UI Variable Display is the fallback) for titles, in the
-  Windows 11 ramp (12/16, 14/20, 18/24, 20/28, 30/36, 40/52), sentence case, regular and semibold. There are no tracked capitals. Times use tabular figures.
+  Windows 11 ramp (12/16, 14/20, 18/24, 20/28, 30/36, 40/52), sentence case, regular and semibold. Capitals are only for the few small kicker labels (`.page-kicker`, `.queue-now-kicker`, `.mix-kicker`, `.hero-label`); nothing else is in capitals or tracked out. Times use tabular figures.
 - **Stage** is the layout of a wide window: the window is a canvas (the theme's background with one soft pool of the playing cover's colour,
   `--canvas-tint`, set by `App.svelte`; Home sets `--page-tint` from its own top card while nothing plays) and the chrome floats on it as
   four raised pieces with big corners and no page box between them: the **dock** on the left (`Navigation layout="rail"`: the logo, Home,
