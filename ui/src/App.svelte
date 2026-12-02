@@ -82,8 +82,11 @@
       void initPlatform(backend);
       void shellSettings.init(backend);
       void eq.init(backend);
-      // Look for a newer Pyxee once, now; the changelog opens by itself if there is one.
-      void updates.init(backend).catch(() => {}).then(() => updates.checkAtStartup(backend));
+      // With "Check for updates on startup" on (Settings -> Updates; off by default), look for a newer Pyxee once, now;
+      // the changelog opens by itself if there is one. Nothing is sent to GitHub otherwise.
+      void updates.init(backend).catch(() => {}).then(() => {
+        if (prefs.checkUpdatesAtStart) void updates.checkAtStartup(backend);
+      });
       await player.init(backend);
       theme.backdrop = (await backend.windowInfo()).backdrop;
     })();

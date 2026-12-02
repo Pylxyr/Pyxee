@@ -4,6 +4,7 @@ import { isUiScale, type UiScale } from './uiscale';
 const KEY = 'pyxee.volume';
 const SCALE_KEY = 'pyxee.uiScale';
 const FADE_KEY = 'pyxee.crossfade';
+const UPDATE_START_KEY = 'pyxee.checkUpdatesAtStart';
 
 /** The crossfade lengths offered (seconds), 0 being off. The audio engine accepts 0 to 12. */
 export const CROSSFADE_SECONDS = [0, 2, 3, 4, 5, 6, 8, 10, 12] as const;
@@ -14,6 +15,15 @@ function loadFade(): number {
     return (CROSSFADE_SECONDS as readonly number[]).includes(v) && localStorage.getItem(FADE_KEY) !== null ? v : 0;
   } catch {
     return 0;
+  }
+}
+
+/** Whether Pyxee looks for a newer version of itself when it starts. Off unless the person turned it on. */
+function loadCheckAtStart(): boolean {
+  try {
+    return localStorage.getItem(UPDATE_START_KEY) === 'true';
+  } catch {
+    return false;
   }
 }
 
@@ -45,6 +55,17 @@ class Prefs {
     this.crossfade = Number.isFinite(seconds) ? nearest : 0;
     try {
       localStorage.setItem(FADE_KEY, String(this.crossfade));
+      persist.touch();
+    } catch {
+      /* ignore */
+    }
+  }
+  /** Look for a newer Pyxee once when it starts (Settings -> Updates). Off by default: nothing is sent to GitHub until asked. */
+  checkUpdatesAtStart = $state(loadCheckAtStart());
+  setCheckUpdatesAtStart(on: boolean) {
+    this.checkUpdatesAtStart = on;
+    try {
+      localStorage.setItem(UPDATE_START_KEY, String(on));
       persist.touch();
     } catch {
       /* ignore */

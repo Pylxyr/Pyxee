@@ -19,7 +19,7 @@ Your library, queue and the updated yt-dlp are kept in Pyxee's data folder: see 
 
 ## Updates
 
-- **Windows:** open **Settings** -> **Updates**. Pyxee checks for a newer version and installs it for you (a portable copy downloads the new zip instead). It also looks for a newer version by itself when it starts, and only tells you if there is one.
+- **Windows:** open **Settings** -> **Updates**. Pyxee checks for a newer version and installs it for you (a portable copy downloads the new zip instead). If you turn on **Check for updates on startup** (off by default), it also looks for a newer version by itself when it starts, and only tells you if there is one.
 - **Linux:** Pyxee does not replace itself. The update steps are in [Pyxee on Linux](linux.md#updating). **Updates** still tells you when a newer version is out.
 - **Both:** **Updates** also keeps yt-dlp, the part that finds your music when Pyxee cannot get it from YouTube directly, up to date. This fixes most "it suddenly stopped finding songs" problems.
 

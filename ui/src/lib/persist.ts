@@ -1,4 +1,5 @@
-// The page's own settings (theme, custom themes, Look, interface size, volume, crossfade, seek style, search filter) are
+// The page's own settings (theme, custom themes, Look, interface size, volume, crossfade, seek style, search filter,
+// check for updates on startup) are
 // saved in the web view's `localStorage`, which belongs to the web view's profile and not to Pyxee's data folder: a
 // profile reset, "Delete app data" when uninstalling, a moved portable copy or a different build (development or
 // installed) starts with none of it. So the app keeps a copy in `ui-prefs.json` in the data folder (the equalizer, the

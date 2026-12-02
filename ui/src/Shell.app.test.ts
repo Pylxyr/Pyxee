@@ -41,6 +41,7 @@ beforeEach(() => {
   lyricsStore.state = { kind: 'idle' };
   sleep.status = null;
   updates.reset();
+  prefs.checkUpdatesAtStart = false; // the default: Pyxee does not look by itself
   shellSettings.settings = { closeToTray: false, startWithWindows: false, toastOnChange: false, trayControls: false, flyoutOnClick: true, discordPresence: false, lastfmScrobbling: false, checkPrereleases: false };
   shellSettings.error = null;
   theme.settings = { followSystem: true, themeId: 'dark', lightId: 'light', darkId: 'dark', dynamicColor: false, dynamicMode: 'several', custom: [] };
@@ -429,6 +430,7 @@ describe('Updates settings', () => {
   const NEWER = { current: '0.1.0', latest: '0.2.0', available: true, notesUrl: 'https://example.test/r', notes: "## What's new\n- Faster search\n- **Fixed** a skip bug", installable: true, portable: false };
 
   it('shows the changelog at once when the start-up check finds a newer version', async () => {
+    prefs.checkUpdatesAtStart = true;
     mock.appUpdate = NEWER;
     render(App);
     const dialog = await screen.findByRole('dialog', { name: "What's new" });
@@ -438,7 +440,31 @@ describe('Updates settings', () => {
     expect(mock.updateCalls).toEqual(['checkApp']);
   });
 
+  it('does not look for a newer version at start-up unless "Check for updates on startup" is on (the default is off)', async () => {
+    expect(prefs.checkUpdatesAtStart).toBe(false);
+    mock.appUpdate = NEWER; // a newer version exists, but nobody asked
+    render(App);
+    await waitFor(() => expect(player.ready && library.ready).toBe(true));
+    await new Promise((r) => setTimeout(r, 50)); // the start-up work has run
+    expect(mock.updateCalls).toEqual([]);
+    expect(screen.queryByRole('dialog', { name: "What's new" })).toBeNull();
+  });
+
+  it('has a "Check for updates on startup" switch, off at first, that is saved and does not check by itself', async () => {
+    const section = await openUpdates();
+    const toggle = within(section).getByLabelText(/Check for updates on startup/i) as HTMLInputElement;
+    expect(toggle.checked).toBe(false);
+    await fireEvent.click(toggle);
+    expect(prefs.checkUpdatesAtStart).toBe(true);
+    expect(localStorage.getItem('pyxee.checkUpdatesAtStart')).toBe('true');
+    expect(mock.updateCalls).toEqual([]); // it takes effect at the next start; pressing the button is the check for now
+    await fireEvent.click(toggle);
+    expect(prefs.checkUpdatesAtStart).toBe(false);
+    expect(localStorage.getItem('pyxee.checkUpdatesAtStart')).toBe('false');
+  });
+
   it('stays quiet at start-up when Pyxee is up to date or the check fails', async () => {
+    prefs.checkUpdatesAtStart = true;
     render(App);
     await waitFor(() => expect(mock.updateCalls).toEqual(['checkApp']));
     expect(screen.queryByRole('dialog', { name: "What's new" })).toBeNull();
@@ -446,6 +472,7 @@ describe('Updates settings', () => {
   });
 
   it('a failed start-up check shows no error', async () => {
+    prefs.checkUpdatesAtStart = true;
     mock.updateFailure = 'offline';
     render(App);
     await waitFor(() => expect(mock.updateCalls).toEqual(['checkApp']));
@@ -468,6 +495,7 @@ describe('Updates settings', () => {
   });
 
   it('installs from the changelog through the backend', async () => {
+    prefs.checkUpdatesAtStart = true;
     mock.appUpdate = NEWER;
     render(App);
     const dialog = await screen.findByRole('dialog', { name: "What's new" });
@@ -476,6 +504,7 @@ describe('Updates settings', () => {
   });
 
   it('says so when the release has no written changelog', async () => {
+    prefs.checkUpdatesAtStart = true;
     mock.appUpdate = { ...NEWER, notes: '' };
     render(App);
     const dialog = await screen.findByRole('dialog', { name: "What's new" });

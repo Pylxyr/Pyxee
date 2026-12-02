@@ -1,6 +1,7 @@
 //! The page's own settings, kept in `ui-prefs.json` next to `shell.json`.
 //!
-//! Theme, custom themes, Look, interface size, volume, crossfade, the seek bar's style and the search filter are
+//! Theme, custom themes, Look, interface size, volume, crossfade, the seek bar's style, the search filter and
+//! whether to check for updates on startup are
 //! saved by the page in the web view's `localStorage`. That store belongs to the web view's profile, not to Pyxee's
 //! data folder, so it is lost when the profile is reset or removed ("Delete app data" when uninstalling), is not
 //! carried along when a portable copy is moved, and is not shared between a development build and an installed one.

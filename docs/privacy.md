@@ -8,7 +8,7 @@ Pyxee plays music from the internet, so it has to talk to a few services. This i
 |---|---|---|
 | **YouTube / Google** | What you search for, requests for the audio of the songs you play, and requests for thumbnails and cover art. | Finding music, playing it, and showing artwork. |
 | **lrclib.net** | The song title, artist and duration of the song whose lyrics you are viewing. | Looking up lyrics. This happens when the lyrics panel is open for the playing song. |
-| **GitHub** | A request for the list of Pyxee releases, which includes the Pyxee version you run. | Checking for a newer version of Pyxee. This happens when Pyxee starts and when you open **Settings** -> **Updates**. |
+| **GitHub** | A request for the list of Pyxee releases, which includes the Pyxee version you run. | Checking for a newer version of Pyxee. This happens when you press **Check for updates** in **Settings** -> **Updates**, and when Pyxee starts only if you turned on **Check for updates on startup** (off by default). |
 
 Like any request on the internet, each of these also sees your IP address. yt-dlp is a separate program that Pyxee runs when it needs it, and it makes its own connections to YouTube. When you press **Check yt-dlp** or choose to install an update, Pyxee also contacts GitHub to get yt-dlp or a new Pyxee installer.
 

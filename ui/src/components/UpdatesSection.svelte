@@ -5,6 +5,7 @@
   import type { YtdlpUpdateDto } from '$lib/bindings/YtdlpUpdateDto';
   import { updates } from '$lib/updates.svelte';
   import { shellSettings } from '$lib/shell.svelte';
+  import { prefs } from '$lib/prefs.svelte';
   import { platform } from '$lib/platform.svelte';
   import { onMount } from 'svelte';
   import Button from './Button.svelte';
@@ -107,6 +108,12 @@
         {/if}
       {/if}
     </div>
+    <Toggle
+      label="Check for updates on startup"
+      hint="When Pyxee starts it asks GitHub once whether a newer version is out, and opens what's new if there is one. Off by default: until you turn this on, Pyxee only looks when you press Check for updates."
+      checked={prefs.checkUpdatesAtStart}
+      onchange={(on) => prefs.setCheckUpdatesAtStart(on)}
+    />
     <Toggle
       label="Include pre-releases"
       hint="Also offers release candidates (versions such as 0.6.0-rc1). They are for testing and may have bugs. A copy that already is a pre-release keeps getting them whatever this says."
