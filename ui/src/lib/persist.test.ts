@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Mirror, PREFIX, resetPersist, restore, restoreSettings, snapshot, persist, type Items, type PrefsFile, type Reader } from './persist';
+import { Mirror, PREFIX, STAMP, resetPersist, restore, restoreSettings, snapshot, persist, type Items, type PrefsFile, type Reader } from './persist';
 
 class Memory implements Reader {
   #map = new Map<string, string>();
@@ -60,6 +60,42 @@ describe('restore', () => {
     expect(s.getItem('foreign')).toBeNull();
   });
 
+  it('takes the file\'s copy of a setting when the file is newer: the web view had only written an older one to disk', async () => {
+    // The player was closed soon after "Several colours" was chosen: the file got it, the web view's own disk copy did not.
+    const old = JSON.stringify({ dynamicColor: true });
+    const now = JSON.stringify({ dynamicColor: true, dynamicMode: 'several' });
+    const s = new Memory();
+    s.setItem('pyxee.theme', old);
+    s.setItem('pyxee.volume', '0.5');
+    s.setItem(STAMP, '1000');
+    const { file } = fileOf({ 'pyxee.theme': now, 'pyxee.volume': '0.5', 'pyxee.seekStyle': 'wave', [STAMP]: '2000' });
+    const { restored } = await restore(s, file);
+    expect(s.getItem('pyxee.theme')).toBe(now);
+    expect(s.getItem('pyxee.seekStyle')).toBe('wave');
+    expect(s.getItem(STAMP)).toBe('2000');
+    expect(restored.sort()).toEqual([STAMP, 'pyxee.seekStyle', 'pyxee.theme']);
+  });
+
+  it('keeps the web view\'s copy when it is the newer one or the same age, and when neither has a stamp', async () => {
+    for (const [local, remote] of [['3000', '2000'], ['2000', '2000'], [null, null]] as const) {
+      const s = new Memory();
+      s.setItem('pyxee.theme', 'mine');
+      if (local) s.setItem(STAMP, local);
+      const { file } = fileOf({ 'pyxee.theme': 'theirs', ...(remote ? { [STAMP]: remote } : {}) });
+      await restore(s, file);
+      expect(s.getItem('pyxee.theme')).toBe('mine');
+    }
+  });
+
+  it('treats a missing or damaged stamp as the oldest', async () => {
+    const s = new Memory();
+    s.setItem('pyxee.theme', 'mine');
+    s.setItem(STAMP, 'not a number');
+    const { file } = fileOf({ 'pyxee.theme': 'theirs', [STAMP]: '5' });
+    await restore(s, file);
+    expect(s.getItem('pyxee.theme')).toBe('theirs');
+  });
+
   it('goes on with what the web view has when the app cannot answer', async () => {
     const s = new Memory();
     expect(await restore(s, fileOf(new Error('no')).file)).toEqual({ saved: null, restored: [] });
@@ -83,7 +119,16 @@ describe('Mirror', () => {
     await vi.advanceTimersByTimeAsync(99);
     expect(sets).toHaveLength(0);
     await vi.advanceTimersByTimeAsync(2);
-    expect(sets).toEqual([{ 'pyxee.volume': '0.3' }]);
+    expect(sets).toEqual([{ 'pyxee.volume': '0.3', [STAMP]: s.getItem(STAMP) }]); // the set carries when it was written
+    expect(Number(s.getItem(STAMP))).toBeGreaterThan(0);
+  });
+
+  it('stamps the settings with the time they were written, in the store itself', () => {
+    const s = new Memory();
+    const m = new Mirror(s, fileOf().file, {}, 100);
+    vi.setSystemTime(123_456);
+    m.touch();
+    expect(s.getItem(STAMP)).toBe('123456');
   });
 
   it('sends nothing when the file already holds the same set', async () => {

@@ -6,13 +6,26 @@
 // tray and the other shell settings are already in `shell.json`), and a start puts back what the web view is missing.
 //
 // - `restoreSettings` runs before anything reads the store (the stores read it when their module loads): it fills in
-//   the entries the web view does not have, and never replaces one it has.
+//   the entries the web view does not have. It also takes the file's value for an entry the web view has when the file
+//   is the newer copy (see `STAMP`), and otherwise never replaces what the web view has.
 // - `persist.touch()` is called after each write; a moment later the whole set is sent to the app (one write for a burst
 //   of changes, none if nothing differs from what the file already holds).
 // Outside the app window (a browser, the tests) there is no file and all of this does nothing.
 
 /** Every entry the page keeps starts with this (the app refuses anything else). */
 export const PREFIX = 'pyxee.';
+
+/**
+ * When the settings were last written (milliseconds, kept with them in both places). The web view writes its store to
+ * disk a little later, so a start soon after a change can find an older copy of a setting there while the file, which is
+ * written within a moment, holds the newer one. The newer stamp tells which copy to trust.
+ */
+export const STAMP = 'pyxee.savedAt';
+
+const stampOf = (get: (key: string) => string | null | undefined): number => {
+  const n = Number(get(STAMP));
+  return Number.isFinite(n) && n > 0 ? n : 0;
+};
 
 export type Items = Record<string, string>;
 export type Reader = Pick<Storage, 'length' | 'key' | 'getItem' | 'setItem'>;
@@ -59,10 +72,17 @@ export async function restore(storage: Reader, file: PrefsFile, waitMs = ASK_MS)
     return { saved: null, restored: [] };
   }
   const restored: string[] = [];
+  let fileIsNewer = false;
+  try {
+    fileIsNewer = stampOf((k) => saved?.[k]) > stampOf((k) => storage.getItem(k));
+  } catch {
+    /* an unreadable store: fill in what is missing, as below */
+  }
   for (const [key, value] of Object.entries(saved)) {
     if (!key.startsWith(PREFIX) || typeof value !== 'string') continue;
     try {
-      if (storage.getItem(key) === null) {
+      const have = storage.getItem(key);
+      if (have === null || (fileIsNewer && have !== value)) {
         storage.setItem(key, value);
         restored.push(key);
       }
@@ -91,6 +111,11 @@ export class Mirror {
 
   /** A setting was written: send the set a moment later (a burst of writes is one send). */
   touch(): void {
+    try {
+      this.#storage.setItem(STAMP, String(Date.now()));
+    } catch {
+      /* a full or blocked store: the send below still goes */
+    }
     clearTimeout(this.#timer);
     this.#timer = setTimeout(() => void this.flush(), this.#delay);
   }
