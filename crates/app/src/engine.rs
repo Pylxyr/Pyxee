@@ -41,6 +41,8 @@ pub trait Host: Send + Sync + 'static {
     /// Something the listener should be told that is not part of the player state (a song was skipped,
     /// a stream was cut off). Shown as a message in the UI.
     fn notice(&self, _message: String) {}
+    /// What audio the stream of queue entry `id` carries (for example `Opus · 139 kbps`), once it has opened.
+    fn quality(&self, _id: u64, _label: String) {}
 }
 
 fn clock(ms: u64) -> String {
@@ -118,6 +120,11 @@ enum Work {
     Details {
         id: EntryId,
         meta: StreamMeta,
+    },
+    /// What audio a stream carries, sent as soon as it opened (like `Details`, whether or not the user has moved on).
+    Quality {
+        id: EntryId,
+        label: String,
     },
     Radio(Result<Vec<TrackInfo>, SourceError>),
 }
@@ -568,6 +575,10 @@ impl Engine {
             let on_meta = move |meta: StreamMeta| {
                 let _ = details_tx.send(Work::Details { id, meta });
             };
+            let quality_tx = tx.clone();
+            let on_quality = move |label: String| {
+                let _ = quality_tx.send(Work::Quality { id, label });
+            };
             // The next song's address is not needed yet: let searches and the song being played go first.
             let job = PrepareJob {
                 id,
@@ -582,7 +593,10 @@ impl Engine {
                     rate,
                     &job,
                     &cancel,
-                    &on_meta,
+                    &Reports {
+                        meta: &on_meta,
+                        quality: &on_quality,
+                    },
                 )
             };
             // A song the listener skipped while it waited for its turn is not resolved at all: the one they landed on
@@ -622,6 +636,7 @@ impl Engine {
 
     fn on_work(&mut self, w: Work) {
         match w {
+            Work::Quality { id, label } => self.host.quality(id.0, label),
             Work::Details { id, meta } => {
                 let details = TrackDetails {
                     artist: meta.artist,
@@ -1025,6 +1040,14 @@ fn open_stream(
     Ok(Box::new(src))
 }
 
+/// What `prepare` tells the engine about a stream once it has opened.
+struct Reports<'a> {
+    /// The song's own details (artist, length, cover).
+    meta: &'a dyn Fn(StreamMeta),
+    /// What audio the stream carries (`Opus · 139 kbps`).
+    quality: &'a dyn Fn(String),
+}
+
 /// What one `prepare` is for: which queue entry, which song, and where in it to begin.
 struct PrepareJob<'a> {
     id: EntryId,
@@ -1039,7 +1062,7 @@ fn prepare(
     rate: u32,
     job: &PrepareJob,
     cancel: &Arc<AtomicBool>,
-    on_meta: &dyn Fn(StreamMeta),
+    report: &Reports,
 ) -> Result<PreparedTrack, Failure> {
     let PrepareJob { id, key, start_ms } = *job;
     let build = |stream: &StreamInfo| -> Result<PreparedTrack, AudioError> {
@@ -1060,6 +1083,9 @@ fn prepare(
         match build(&kept) {
             Ok(track) => {
                 log::info!("{key}: playing the copy kept on this PC");
+                if let Some(label) = crate::quality::label(&kept) {
+                    (report.quality)(label);
+                }
                 return Ok(track);
             }
             Err(e) => {
@@ -1074,7 +1100,10 @@ fn prepare(
     match build(&stream) {
         Ok(track) => {
             remember(cache, key, &stream);
-            on_meta(stream.meta.clone());
+            (report.meta)(stream.meta.clone());
+            if let Some(label) = crate::quality::label(&stream) {
+                (report.quality)(label);
+            }
             Ok(track)
         }
         Err(AudioError::UrlExpired(code)) => {
@@ -1087,7 +1116,10 @@ fn prepare(
             match build(&fresh) {
                 Ok(track) => {
                     remember(cache, key, &fresh);
-                    on_meta(fresh.meta.clone());
+                    (report.meta)(fresh.meta.clone());
+                    if let Some(label) = crate::quality::label(&fresh) {
+                        (report.quality)(label);
+                    }
                     Ok(track)
                 }
                 Err(e) => Err(failure_from_audio(&e)),

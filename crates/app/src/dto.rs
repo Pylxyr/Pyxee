@@ -656,6 +656,16 @@ pub struct NoticeDto {
     pub message: String,
 }
 
+/// What audio a queue entry's stream carries (for example `Opus · 139 kbps`), sent when its stream has opened.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct QualityDto {
+    #[ts(type = "number")]
+    pub id: u64,
+    pub label: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]

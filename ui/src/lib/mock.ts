@@ -4,6 +4,7 @@ import { MockLibrary } from './mock-library';
 import type { CommandDto } from './bindings/CommandDto';
 import type { EntryDto } from './bindings/EntryDto';
 import type { PlayerStateDto } from './bindings/PlayerStateDto';
+import type { QualityDto } from './bindings/QualityDto';
 import type { PerfReportDto } from './bindings/PerfReportDto';
 import type { PositionDto } from './bindings/PositionDto';
 import type { ImportedPlaylistDto } from './bindings/ImportedPlaylistDto';
@@ -168,6 +169,15 @@ export class MockBackend extends MockLibrary implements Backend {
   async onNotice(cb: (m: string) => void) {
     this.#noticeListeners.add(cb);
     return () => void this.#noticeListeners.delete(cb);
+  }
+  #qualityListeners = new Set<(q: QualityDto) => void>();
+  async onQuality(cb: (q: QualityDto) => void) {
+    this.#qualityListeners.add(cb);
+    return () => void this.#qualityListeners.delete(cb);
+  }
+  /** Simulates the backend saying what audio a queue entry's stream carries. */
+  emitQuality(id: number, label: string) {
+    for (const cb of this.#qualityListeners) cb({ id, label });
   }
   /** Simulates the backend telling the listener something (e.g. a song was skipped). */
   emitNotice(message: string) {

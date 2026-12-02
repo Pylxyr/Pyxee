@@ -85,6 +85,16 @@ describe('likes', () => {
     await waitFor(() => expect(within(np).getByRole('button', { name: 'Unlike' })).toBeTruthy());
   });
 
+  it('Now Playing shows the audio quality of the stream once the app has reported it', async () => {
+    await openApp();
+    await fireEvent.click(await row('Neon Harbor'));
+    await fireEvent.click(await screen.findByRole('button', { name: 'Open Now Playing' }));
+    const np = await screen.findByRole('region', { name: 'Now Playing' });
+    expect(within(np).queryByTestId('stream-quality')).toBeNull(); // not known yet: no chip, no guess
+    mock.emitQuality(player.shown!.id, 'Opus \u00b7 139 kbps');
+    await waitFor(() => expect(within(np).getByTestId('stream-quality').textContent).toBe('Opus \u00b7 139 kbps'));
+  });
+
   it('the song menu likes and unlikes', async () => {
     await openApp();
     await player.playTracks([NEON, PAPER]);

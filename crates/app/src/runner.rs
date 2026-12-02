@@ -95,6 +95,16 @@ impl Host for AppHost {
         }
     }
 
+    fn quality(&self, id: u64, label: String) {
+        if let Err(e) = crate::shell::emit_noted(
+            &self.app,
+            crate::state::QUALITY_EVENT,
+            crate::dto::QualityDto { id, label },
+        ) {
+            log::warn!("could not send a stream's quality to the window: {e}");
+        }
+    }
+
     fn command(&self, c: Command) {
         publish(&self.app, |p| p.command(c));
     }

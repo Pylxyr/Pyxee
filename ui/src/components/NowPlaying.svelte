@@ -96,7 +96,9 @@
         <div class="w-[min(80vw,22rem)] xl:w-[min(80vw,30rem)] 2xl:w-[min(80vw,40rem)]">
           <Seek positionMs={player.positionMs} durationMs={player.durationMs} onseek={player.seek} accent label="Seek" bind:scrub />
           <div class="np-times nums flex justify-between">
-            <span>{formatTime(scrub ?? player.positionMs)}</span><span>{player.durationMs ? formatTime(player.durationMs) : 'length unknown'}</span>
+            <span>{formatTime(scrub ?? player.positionMs)}</span>
+            {#if player.quality}<span class="np-quality" data-testid="stream-quality" title="The audio this stream carries">{player.quality}</span>{/if}
+            <span>{player.durationMs ? formatTime(player.durationMs) : 'length unknown'}</span>
           </div>
         </div>
         {#if player.failure}

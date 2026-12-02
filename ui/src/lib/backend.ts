@@ -20,6 +20,7 @@ import type { ShellSettingsDto } from './bindings/ShellSettingsDto';
 import type { SleepSettingDto } from './bindings/SleepSettingDto';
 import type { SleepStateDto } from './bindings/SleepStateDto';
 import type { NoticeDto } from './bindings/NoticeDto';
+import type { QualityDto } from './bindings/QualityDto';
 import type { HomeDto } from './bindings/HomeDto';
 import type { LibrarySnapshotDto } from './bindings/LibrarySnapshotDto';
 import type { PlaylistDto } from './bindings/PlaylistDto';
@@ -122,6 +123,8 @@ export interface Backend extends LibraryBackend {
   onUpdateProgress(cb: (p: UpdateProgressDto) => void): Promise<() => void>;
   /** Messages for the listener that are not player state (a song was skipped, a stream was cut off). */
   onNotice(cb: (message: string) => void): Promise<() => void>;
+  /** What audio a queue entry's stream carries (for example "Opus · 139 kbps"), sent when its stream has opened. */
+  onQuality(cb: (q: QualityDto) => void): Promise<() => void>;
   /** Rejects with a `SearchErrorDto` (offline, rate limited, tool missing, ...). */
   search(query: string, filter: SearchFilterDto): Promise<SearchResponseDto>;
   /** Live suggestions; never rejects (no suggestions beats an error while typing). */
@@ -175,6 +178,7 @@ export const POSITION_EVENT = 'player-position';
 export const LIBRARY_EVENT = 'library-changed';
 export const LOCAL_EVENT = 'local-changed';
 export const NOTICE_EVENT = 'notice';
+export const QUALITY_EVENT = 'stream-quality';
 export const UPDATE_PROGRESS_EVENT = 'update-progress';
 export const SLEEP_EVENT = 'sleep-state';
 
@@ -227,6 +231,7 @@ export async function tauriBackend(): Promise<Backend> {
     updateInstallYtdlp: () => invoke<string>('update_install_ytdlp'),
     onUpdateProgress: async (cb) => listen<UpdateProgressDto>(UPDATE_PROGRESS_EVENT, (e) => cb(e.payload)),
     onNotice: async (cb) => listen<NoticeDto>(NOTICE_EVENT, (e) => cb(e.payload.message)),
+    onQuality: async (cb) => listen<QualityDto>(QUALITY_EVENT, (e) => cb(e.payload)),
     search: (query, filter) => invoke<SearchResponseDto>('search', { query, filter }),
     suggest: (prefix) => invoke<string[]>('suggest', { prefix }).catch(() => []),
     searchFilters: () => invoke<FilterInfoDto[]>('search_filters'),

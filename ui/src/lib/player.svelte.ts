@@ -81,6 +81,11 @@ export class PlayerStore {
   isBusy = $derived(this.state.transport.state === 'loading' || this.state.transport.state === 'stalled');
   failure = $derived(this.state.transport.state === 'failed' ? this.state.transport.failure : null);
   durationMs = $derived(this.shown?.track.durationMs ?? null);
+  /** What audio each queue entry's stream carries ("Opus · 139 kbps"), by entry id, as the backend reported it once the stream opened. */
+  qualities = $state<Record<number, string>>({});
+  #qualityOrder: number[] = [];
+  /** The quality of the shown song's stream, once known. */
+  quality = $derived(this.shown ? (this.qualities[this.shown.id] ?? null) : null);
   upNext = $derived(this.state.upcoming.map((id) => this.entry(id)).filter((e): e is EntryDto => e != null));
 
   entry(id: number | null, from: PlayerStateDto = this.state): EntryDto | null {
@@ -96,6 +101,8 @@ export class PlayerStore {
     this.#unlisten?.();
     this.#backend = backend;
     this.state = EMPTY_STATE; // a new backend counts its states from the start
+    this.qualities = {};
+    this.#qualityOrder = [];
     const stopState = await backend.onState((s) => {
       perfCounters.state++;
       this.#apply(s);
@@ -108,9 +115,18 @@ export class PlayerStore {
         this.#positionAt = Date.now();
       }
     });
+    const stopQuality = await backend.onQuality((q) => {
+      if (!(q.id in this.qualities)) {
+        this.#qualityOrder.push(q.id);
+        // Only the songs near the playing one are ever shown: a long session does not keep every label.
+        while (this.#qualityOrder.length > 64) delete this.qualities[this.#qualityOrder.shift()!];
+      }
+      this.qualities[q.id] = q.label;
+    });
     this.#unlisten = () => {
       stopState();
       stopPosition();
+      stopQuality();
     };
     if (typeof document !== 'undefined') {
       document.removeEventListener('visibilitychange', this.#wake);

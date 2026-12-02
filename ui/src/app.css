@@ -3995,6 +3995,14 @@ input[type='range'].eq-band:focus-visible::-webkit-slider-thumb {
   font-weight: 500;
   color: color-mix(in srgb, var(--fg) 72%, transparent);
 }
+.np-quality {
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--fg) 28%, transparent);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+}
 .np-times {
   margin-top: 2px;
   font-size: 13px;

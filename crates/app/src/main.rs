@@ -17,6 +17,7 @@ mod local_library;
 mod logging;
 mod opener;
 mod playlist_file;
+mod quality;
 mod recorder;
 mod runner;
 mod session;

@@ -44,6 +44,8 @@ struct Shared {
     /// Prefetch outcomes the engine reported, in order ("ok" or the failure), for tests that must wait
     /// for a prefetch to finish rather than guess how long it takes.
     prefetches: Mutex<Vec<String>>,
+    /// What the engine said each opened stream carries, as (queue entry id, label).
+    qualities: Mutex<Vec<(u64, String)>>,
 }
 
 struct TestHost(Arc<Shared>);
@@ -72,6 +74,9 @@ impl Host for TestHost {
     }
     fn notice(&self, message: String) {
         self.0.notices.lock().unwrap().push(message);
+    }
+    fn quality(&self, id: u64, label: String) {
+        self.0.qualities.lock().unwrap().push((id, label));
     }
 }
 
@@ -139,6 +144,7 @@ impl Rig {
             queue: Mutex::new(VecDeque::new()),
             positions: Mutex::new(Vec::new()),
             prefetches: Mutex::new(Vec::new()),
+            qualities: Mutex::new(Vec::new()),
         });
         let engine = Engine::new(
             Arc::new(TestHost(shared.clone())),
@@ -1302,6 +1308,43 @@ fn normal_playback_says_nothing() {
             && r.audible_log.len() >= 3)
     );
     assert!(r.notices().is_empty(), "{:?}", r.notices());
+}
+
+#[test]
+fn the_codec_and_bitrate_of_the_stream_that_opened_are_reported_for_its_entry() {
+    let url = serve(
+        make_wav(2),
+        usize::MAX,
+        Arc::new(AtomicBool::new(true)),
+        Duration::ZERO,
+    );
+    let src = TestSource {
+        related: Vec::new(),
+        resolve: Box::new(move |_| {
+            Ok(StreamInfo {
+                url: url.clone(),
+                ext: "webm".into(),
+                acodec: Some("opus".into()),
+                abr_kbps: Some(139.4),
+                ..Default::default()
+            })
+        }),
+    };
+    let mut r = Rig::new(src);
+    r.cmd(Command::SetAutoplay(false));
+    r.cmd(Command::PlayTracks {
+        tracks: vec![Track::new("yt:quality", "Quality Song", "x")],
+        start: 0,
+    });
+    assert!(r.run_until(15, |r| r.audible_log.iter().flatten().next().is_some()));
+    let seen = r.shared.qualities.lock().unwrap().clone();
+    assert_eq!(seen.len(), 1, "one stream opened: {seen:?}");
+    assert_eq!(seen[0].1, "Opus \u{b7} 139 kbps");
+    assert_eq!(
+        Some(seen[0].0),
+        r.audible_log.iter().flatten().next().copied(),
+        "the label belongs to the entry that became audible"
+    );
 }
 
 #[test]

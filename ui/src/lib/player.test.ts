@@ -19,6 +19,7 @@ function stub(initial: PlayerStateDto = EMPTY_STATE) {
     dispatch: async (c) => void sent.push(c),
     onState: async (cb) => ((push = cb), () => {}),
     onPosition: async () => () => {},
+    onQuality: async () => () => {},
     windowInfo: async () => ({ backdrop: 'none' }),
     setVolume: async () => {},
     setCrossfade: async () => {},
@@ -161,6 +162,22 @@ describe('PlayerStore', () => {
     expect(p.state.audible).toBe(p.shown?.id);
   });
 
+  it('knows the audio quality of the shown song once its stream has opened, and forgets old ones', async () => {
+    const mock = new MockBackend();
+    const p = new PlayerStore();
+    await p.init(mock);
+    await p.playTracks(DEMO_TRACKS.slice(0, 2));
+    expect(p.quality).toBeNull(); // nothing has opened yet
+    const [first, second] = p.state.queue.map((e) => e.id);
+    mock.emitQuality(second!, 'AAC \u00b7 129 kbps'); // the next song's stream opened early (prefetch)
+    expect(p.quality).toBeNull();
+    mock.emitQuality(first!, 'Opus \u00b7 139 kbps');
+    expect(p.quality).toBe('Opus \u00b7 139 kbps');
+    for (let id = 1000; id < 1100; id++) mock.emitQuality(id, 'MP3');
+    expect(Object.keys(p.qualities).length).toBeLessThanOrEqual(64);
+    expect(p.qualities[first!]).toBeUndefined(); // the oldest were dropped
+  });
+
   it('never changes state locally: only backend pushes do', async () => {
     const s = stub();
     const p = new PlayerStore();
@@ -238,6 +255,7 @@ describe('stale player states', () => {
     const backend = {
       onState: async (cb: (s: PlayerStateDto) => void) => ((pushed = cb), () => {}),
       onPosition: async () => () => {},
+      onQuality: async () => () => {},
       getState: async () => state(3, 300),
       devCatalog: async () => [],
     } as unknown as Backend;
@@ -256,6 +274,7 @@ describe('position-only pushes', () => {
     const backend = {
       onState: async (cb: (s: PlayerStateDto) => void) => ((pushState = cb), () => {}),
       onPosition: async (cb: (p: PositionDto) => void) => ((pushPos = cb), () => {}),
+      onQuality: async () => () => {},
       getState: async () => ({ ...EMPTY_STATE, seq: 1 }),
       devCatalog: async () => [],
     } as unknown as Backend;
@@ -284,6 +303,7 @@ describe('a full state that arrives after a position-only push', () => {
     const backend = {
       onState: async (cb: (s: PlayerStateDto) => void) => ((pushState = cb), () => {}),
       onPosition: async (cb: (p: PositionDto) => void) => ((pushPos = cb), () => {}),
+      onQuality: async () => () => {},
       getState: async () => ({ ...EMPTY_STATE, seq: 1 }),
       devCatalog: async () => [],
     } as unknown as Backend;
@@ -307,6 +327,7 @@ describe('init and a late getState', () => {
     const backend = {
       onState: async (cb: (s: PlayerStateDto) => void) => ((pushState = cb), () => {}),
       onPosition: async () => () => {},
+      onQuality: async () => () => {},
       getState: () => new Promise<PlayerStateDto>((resolve) => (answer = resolve)),
       devCatalog: async () => [],
     } as unknown as Backend;
