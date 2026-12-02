@@ -52,6 +52,12 @@ fn find_output(id: &str) -> Option<cpal::Device> {
         .find(|d| ident_of(d).id == id)
 }
 
+/// Whether the output device with this id is connected right now.
+#[must_use]
+pub fn output_connected(id: &str) -> bool {
+    find_output(id).is_some()
+}
+
 /// Why a stream stopped playing. Either way it is dead: open a new one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StreamStop {

@@ -61,6 +61,57 @@ pub struct Observation {
     pub playing: bool,
 }
 
+/// Remembers the device the stream was on when that device went away by itself (earbuds switched off), so the output
+/// goes back to it when it is connected again, even when the system does not make it the default again (Windows often
+/// does not for Bluetooth earbuds). Only while nothing was chosen in Settings: a chosen device is already returned to.
+///
+/// It lets go as soon as it has done its job and the system default then changes (the listener picked another
+/// default), or the listener chooses a device.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ComeBack {
+    device: Option<String>,
+    /// The stream has gone back to the device.
+    returned: bool,
+    /// The default device at the moment it did (`None`: there was none).
+    returned_default: Option<String>,
+}
+
+impl ComeBack {
+    /// The stream's device went away by itself: remember its id.
+    pub fn left(&mut self, id: &str) {
+        self.device = Some(id.to_string());
+        self.returned = false;
+        self.returned_default = None;
+    }
+
+    /// The listener chose a device (or went back to the system default): nothing to come back to.
+    pub fn chose(&mut self) {
+        *self = Self::default();
+    }
+
+    /// The device to open when it is connected, before the system default.
+    #[must_use]
+    pub fn device(&self) -> Option<&str> {
+        self.device.as_deref()
+    }
+
+    /// The stream now runs on `opened`, while the system default is `default`.
+    pub fn opened(&mut self, opened: &str, default: Option<&str>) {
+        if self.device.as_deref() == Some(opened) && !self.returned {
+            self.returned = true;
+            self.returned_default = default.map(str::to_string);
+        }
+    }
+
+    /// Called with the system default on every check: once the stream is back and the default is something else than
+    /// it was then, the system's choice rules again.
+    pub fn tick(&mut self, default: Option<&str>) {
+        if self.returned && self.returned_default.as_deref() != default {
+            *self = Self::default();
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum State {
     Running,
@@ -103,6 +154,12 @@ impl DeviceWatch {
     #[must_use]
     pub fn is_lost(&self) -> bool {
         matches!(self.state, State::Lost { .. })
+    }
+
+    /// The id of the device the stream runs on (or ran on, while lost).
+    #[must_use]
+    pub fn active_id(&self) -> Option<&str> {
+        self.active.as_ref().map(|d| d.id.as_str())
     }
 
     fn lose(&mut self, why: &str, playing: bool) -> Vec<Action> {
@@ -536,5 +593,57 @@ mod tests {
             &w.tick(&obs(0, Some("Speakers"), 0, false))[..],
             [Action::Rebuild { .. }]
         ));
+    }
+
+    #[test]
+    fn earbuds_that_went_away_are_come_back_to_when_they_are_back() {
+        let mut c = ComeBack::default();
+        assert_eq!(c.device(), None);
+        c.left("wasapi:Earbuds");
+        assert_eq!(c.device(), Some("wasapi:Earbuds"));
+        // Still waiting while the speakers play.
+        c.tick(Some("wasapi:Speakers"));
+        assert_eq!(c.device(), Some("wasapi:Earbuds"));
+        // Back on the earbuds, with the system default still the speakers: stay on the earbuds.
+        c.opened("wasapi:Earbuds", Some("wasapi:Speakers"));
+        c.tick(Some("wasapi:Speakers"));
+        assert_eq!(c.device(), Some("wasapi:Earbuds"));
+    }
+
+    #[test]
+    fn once_back_a_change_of_the_system_default_is_followed_again() {
+        let mut c = ComeBack::default();
+        c.left("wasapi:Earbuds");
+        c.opened("wasapi:Earbuds", Some("wasapi:Earbuds"));
+        c.tick(Some("wasapi:Earbuds"));
+        assert_eq!(c.device(), Some("wasapi:Earbuds"));
+        c.tick(Some("wasapi:Speakers"));
+        assert_eq!(c.device(), None);
+    }
+
+    #[test]
+    fn opening_another_device_or_choosing_one_forgets_nothing_wrongly() {
+        let mut c = ComeBack::default();
+        c.left("wasapi:Earbuds");
+        c.opened("wasapi:Speakers", Some("wasapi:Speakers"));
+        assert_eq!(
+            c.device(),
+            Some("wasapi:Earbuds"),
+            "the speakers are not the way back"
+        );
+        c.tick(Some("wasapi:Other"));
+        assert_eq!(
+            c.device(),
+            Some("wasapi:Earbuds"),
+            "a default change before the way back changes nothing"
+        );
+        c.chose();
+        assert_eq!(c.device(), None);
+    }
+
+    #[test]
+    fn the_watch_names_the_device_the_stream_is_on() {
+        let w = watch();
+        assert_eq!(w.active_id(), Some("wasapi:Earbuds"));
     }
 }

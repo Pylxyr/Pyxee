@@ -305,3 +305,11 @@ ends by itself, moves only `transform` or `opacity`, does nothing while a song p
 - **Search results arrive** (`route-in` on `.results` in `Search.svelte`). The results container arrives with the page; its rows
   reveal themselves as above. A filter change keeps the same container (results stay up, dimmed, while the next load). Nothing
   new in CSS; reduced motion already stills `.route-in`.
+
+## Output device recovery
+
+Earbuds switched off: the stream ends and playback moves to the speakers (paused first when the stream broke, resumed after). The device the
+stream was on is remembered (`ComeBack` in `audiodev.rs`) when it is no longer connected, and while no device is chosen in Settings the
+output goes back to it as soon as it is connected again, even when Windows does not make it the default again. It lets go once the system
+default changes after the way back (the listener picked another default) or when a device is chosen in Settings. When a device is listed
+but cannot be opened yet (earbuds still connecting), the next try waits three seconds instead of rebuilding the stream twice a second.

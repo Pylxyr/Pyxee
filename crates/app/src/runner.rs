@@ -6,10 +6,10 @@ use crate::recorder::HistoryRecorder;
 use crate::sim::{Sim, SimOut, TICK_MS, catalog};
 use crate::state::{AppState, now_ms, publish, with_library};
 use pyxee_audio::AudioError;
-use pyxee_audio::output::{DeviceIdent, DeviceInfo, Output, StreamStop};
+use pyxee_audio::output::{DeviceIdent, DeviceInfo, Output, StreamStop, output_connected};
 use pyxee_core::{Command, Effect, EngineEvent, Failure};
 use pyxee_shell::audiodev::{
-    Action as DeviceAction, DeviceRef, DeviceWatch, Observation, UserEffect,
+    Action as DeviceAction, ComeBack, DeviceRef, DeviceWatch, Observation, UserEffect,
 };
 use std::collections::VecDeque;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
@@ -125,6 +125,8 @@ const DEVICE_CHECK_EVERY: Duration = Duration::from_millis(500);
 const CHOSEN_CHECK_EVERY: Duration = Duration::from_secs(2);
 /// The rate assumed for the engine when there is no output device at start; the first device that appears sets it.
 const FALLBACK_RATE: u32 = 48_000;
+/// After a device that is listed could not be opened (earbuds that have only just connected), the next try waits this long.
+const HOLD_AFTER_MISS: Duration = Duration::from_secs(3);
 
 /// The output device chosen in Settings (the system's id for it); `None` follows the system default.
 fn chosen_output(app: &AppHandle) -> Option<String> {
@@ -181,7 +183,13 @@ fn spawn_real(app: AppHandle, rx: Receiver<Effect>) {
 fn run_real(app: AppHandle, host: Arc<AppHost>, rx: Receiver<Effect>) {
     {
         let source = Arc::clone(&app.state::<AppState>().source);
-        let mut preferred = chosen_output(&app);
+        // What Settings says, and what is really looked for: the chosen device, else the one the stream lost by itself.
+        let mut chosen = chosen_output(&app);
+        let mut preferred = chosen.clone();
+        let mut comeback = ComeBack::default();
+        // After a way back that ended on another device (the earbuds are listed but cannot be opened yet) the next
+        // attempt waits, so the stream is not torn down and rebuilt twice a second.
+        let mut hold_until: Option<Instant> = None;
         let first = DeviceInfo::output(preferred.as_deref());
         let rate = first.as_ref().map_or(FALLBACK_RATE, DeviceInfo::rate);
         let mut engine = Engine::new(
@@ -258,9 +266,18 @@ fn run_real(app: AppHandle, host: Arc<AppHost>, rx: Receiver<Effect>) {
             }
             if last_check.elapsed() >= DEVICE_CHECK_EVERY {
                 last_check = Instant::now();
-                let wanted = chosen_output(&app);
+                let now_chosen = chosen_output(&app);
+                if now_chosen != chosen {
+                    comeback.chose();
+                    chosen = now_chosen;
+                }
+                let default_now = DeviceInfo::default_ident();
+                comeback.tick(default_now.as_ref().map(|d| d.id.as_str()));
+                let wanted = chosen
+                    .clone()
+                    .or_else(|| comeback.device().map(str::to_string));
                 let observed = if wanted.is_none() {
-                    DeviceInfo::default_ident()
+                    default_now
                 } else {
                     if wanted != preferred || target_checked.elapsed() >= CHOSEN_CHECK_EVERY {
                         target_cache = DeviceInfo::target_ident(wanted.as_deref());
@@ -269,6 +286,13 @@ fn run_real(app: AppHandle, host: Arc<AppHost>, rx: Receiver<Effect>) {
                     target_cache.clone()
                 };
                 preferred = wanted;
+                // While waiting after a way back that did not end on the device asked for, the stream stays as it is.
+                let waiting = hold_until.is_some_and(|t| Instant::now() < t) && !watch.is_lost();
+                let observed = if waiting {
+                    output.as_ref().map(|o| o.ident().clone())
+                } else {
+                    observed
+                };
                 todo.extend(watch.tick(&Observation {
                     now_ms: since_start(),
                     default_device: observed.as_ref().map(watched),
@@ -284,9 +308,25 @@ fn run_real(app: AppHandle, host: Arc<AppHost>, rx: Receiver<Effect>) {
                     DeviceAction::Rebuild { reason } => {
                         tried = true;
                         // The old stream (dead, or healthy on a device that is no longer the default) goes first.
+                        let leaving = watch.active_id().map(str::to_string);
                         output = None;
                         match open_output(&mut engine, &err_tx, preferred.as_deref()) {
                             Ok(o) => {
+                                // A device that is gone (not just no longer the default) is come back to when it returns.
+                                if chosen.is_none()
+                                    && let Some(id) = leaving
+                                    && id != o.ident().id
+                                    && !output_connected(&id)
+                                {
+                                    comeback.left(&id);
+                                    preferred = Some(id);
+                                }
+                                let default_id = DeviceInfo::default_ident().map(|d| d.id);
+                                comeback.opened(&o.ident().id, default_id.as_deref());
+                                // Asked for a device and got another: it is listed but cannot be opened yet.
+                                hold_until = (preferred.is_some()
+                                    && target_cache.as_ref().is_some_and(|t| t.id != o.ident().id))
+                                .then(|| Instant::now() + HOLD_AFTER_MISS);
                                 // Errors reported by the stream that was just closed are not about this one.
                                 while err_rx.try_recv().is_ok() {}
                                 todo.extend(watch.rebuilt(
