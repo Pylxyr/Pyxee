@@ -7,8 +7,8 @@ use crate::jsruntime::JsRuntime;
 use crate::suggest::{Suggester, encode};
 use crate::ytmusic;
 use crate::{
-    ExploreShelf, GenreInfo, MusicSource, SearchFilter, SearchItem, SourceError, StreamInfo,
-    StreamMeta, TrackInfo, UNKNOWN_ARTIST, classify_stderr, program_name, scrub,
+    ArtistInfo, ExploreShelf, GenreInfo, MusicSource, SearchFilter, SearchItem, SourceError,
+    StreamInfo, StreamMeta, TrackInfo, UNKNOWN_ARTIST, classify_stderr, program_name, scrub,
 };
 use serde::Deserialize;
 use serde_json::Value;
@@ -1065,6 +1065,36 @@ impl MusicSource for YtDlpSource {
             .run("playlist", || ytmusic::fetch_playlist(endpoint, id))?;
         log::info!("playlist: {} songs from YouTube Music", tracks.len());
         Ok(tracks)
+    }
+
+    fn artist(&self, id: &str) -> Result<ArtistInfo, SourceError> {
+        let Some(endpoint) = &self.browse_endpoint else {
+            return Err(SourceError::Unsupported("Artists".into()));
+        };
+        ytmusic::check_artist_id(id)?;
+        let page = self
+            .gate
+            .run("artist", || ytmusic::fetch_artist(endpoint, id))?;
+        log::info!(
+            "artist: {} top songs, {} shelves from YouTube Music",
+            page.top.len(),
+            page.shelves.len()
+        );
+        Ok(page)
+    }
+
+    fn find_artist(&self, name: &str) -> Result<Option<String>, SourceError> {
+        let Some(endpoint) = &self.music_endpoint else {
+            return Err(SourceError::Unsupported("Artists".into()));
+        };
+        let found = self
+            .gate
+            .run("artist search", || ytmusic::fetch_artist_id(endpoint, name))?;
+        log::info!(
+            "artist search: {}",
+            if found.is_some() { "found" } else { "no match" }
+        );
+        Ok(found)
     }
 }
 

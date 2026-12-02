@@ -153,6 +153,17 @@ bulk-made releases pile up, while the genre pages are editorial picks. Rust: `ge
 `VL<playlist id>`, no yt-dlp run). Genres load once per session after the page, a genre is asked once per session (Refresh asks
 again), and a failure only hides the chips or shows a notice with *Try again*.
 
+## Artist page
+
+**Go to artist** (a song's menu, Now Playing's too) opens `Artist.svelte`. A song carries its artist only as text, so the page first asks
+`artist_find` for the channel id: it runs the songs search for that name and takes the artist of that name (compared without regard to
+case) from the rows' linked artist columns. No match: the page hands over to the old behaviour, the songs search for the name
+(`searchArtist`). With the id, `artist_get` browses the channel and `parse_artist` reads it: the header (name, wide banner, "monthly audience"),
+the Top songs rows, and each carousel by what its cards are (music video cards: songs; album, single and EP cards: a shelf of releases that
+play through their own playlist id; playlist cards: playlists; artist cards: "Fans might also like"), then the About text. A shelf the page
+lacks is simply not drawn. Opening a similar artist uses its id and skips the lookup. The page shows what it could not open with Try again
+and "Search their songs instead". The parser is tested on trimmed real captures (`crates/sources/src/testdata`).
+
 ## Now Playing > Related
 Songs similar to the one being shown, from the same `related_get` command as Explore (`MusicSource::related`, 20 songs).
 Rows are the usual track rows: click plays that song with the rest of the list queued after it, **Play all** plays from the

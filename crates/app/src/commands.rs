@@ -2,8 +2,8 @@
 #![allow(clippy::needless_pass_by_value)]
 
 use crate::dto::{
-    AddResultDto, CommandDto, ExploreShelfDto, FilterInfoDto, GenreDto, HistoryItemDto, HomeDto,
-    LibrarySnapshotDto, LogInfoDto, PerfReportDto, PlayerStateDto, PlaylistDto,
+    AddResultDto, ArtistDto, CommandDto, ExploreShelfDto, FilterInfoDto, GenreDto, HistoryItemDto,
+    HomeDto, LibrarySnapshotDto, LogInfoDto, PerfReportDto, PlayerStateDto, PlaylistDto,
     PlaylistSnapshotDto, RemovedEntryDto, SearchErrorDto, SearchFilterDto, SearchItemDto,
     SearchResponseDto, TrackDto, WindowInfoDto, state_dto,
 };
@@ -206,6 +206,40 @@ pub async fn playlist_tracks_get(
             message: e.to_string(),
         })?
         .map(|tracks| tracks.iter().map(TrackDto::from).collect())
+        .map_err(|e| SearchErrorDto::from(&e))
+}
+
+/// The page of a `YouTube` Music artist (`id` from `artist_find` or an artist tile on another artist's page).
+#[tauri::command]
+pub async fn artist_get(
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<ArtistDto, SearchErrorDto> {
+    let source = std::sync::Arc::clone(&state.source);
+    tauri::async_runtime::spawn_blocking(move || source.artist(&id))
+        .await
+        .map_err(|e| SearchErrorDto {
+            kind: crate::dto::SearchErrorKind::Other,
+            message: e.to_string(),
+        })?
+        .map(|page| ArtistDto::from(&page))
+        .map_err(|e| SearchErrorDto::from(&e))
+}
+
+/// The channel id of the artist called `name` (a song's artist is only text), or nothing when `YouTube` Music's song
+/// results have no artist of that name.
+#[tauri::command]
+pub async fn artist_find(
+    state: State<'_, AppState>,
+    name: String,
+) -> Result<Option<String>, SearchErrorDto> {
+    let source = std::sync::Arc::clone(&state.source);
+    tauri::async_runtime::spawn_blocking(move || source.find_artist(&name))
+        .await
+        .map_err(|e| SearchErrorDto {
+            kind: crate::dto::SearchErrorKind::Other,
+            message: e.to_string(),
+        })?
         .map_err(|e| SearchErrorDto::from(&e))
 }
 

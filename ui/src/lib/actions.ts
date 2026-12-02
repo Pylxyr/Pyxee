@@ -76,12 +76,17 @@ export async function removeFromRecent(t: TrackDto) {
 }
 
 /**
- * Searches for an artist's songs and shows the results. From Now Playing (which covers the page) it closes Now Playing
- * onto them, so the choice is never made behind it.
+ * Opens the artist's page. The page looks the artist up and, when YouTube Music has no artist of that name, shows the
+ * artist's songs in a search instead (`searchArtist`). From Now Playing (which covers the page) it closes Now Playing
+ * onto the page, so the choice is never made behind it.
  */
 export function goToArtist(artist: string) {
-  if (nav.nowPlayingOpen) nav.closeNowPlaying('search');
-  else nav.go('search');
+  nav.openArtist(artist);
+}
+
+/** Shows the songs found for an artist's name, in the search page. */
+export function searchArtist(artist: string) {
+  nav.go('search');
   void search.run(artist, 'songs');
 }
 

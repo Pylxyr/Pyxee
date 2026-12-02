@@ -3,6 +3,7 @@ import type { WindowTint } from './color';
 import type { AddResultDto } from './bindings/AddResultDto';
 import type { AudioDevicesDto } from './bindings/AudioDevicesDto';
 import type { ImportedPlaylistDto } from './bindings/ImportedPlaylistDto';
+import type { ArtistDto } from './bindings/ArtistDto';
 import type { ExploreShelfDto } from './bindings/ExploreShelfDto';
 import type { GenreDto } from './bindings/GenreDto';
 import type { FilterInfoDto } from './bindings/FilterInfoDto';
@@ -63,6 +64,10 @@ export interface LibraryBackend {
   genreGet(params: string): Promise<ExploreShelfDto[]>;
   /** The songs of a YouTube Music playlist (its first page), to play. Rejects with a `SearchErrorDto`. */
   playlistTracksGet(id: string): Promise<TrackDto[]>;
+  /** The page of a YouTube Music artist (`id` from `artistFind` or another artist's tile). Rejects with a `SearchErrorDto`. */
+  artistGet(id: string): Promise<ArtistDto>;
+  /** The id of the artist called `name` among YouTube Music's song results, or null when none is by that name. */
+  artistFind(name: string): Promise<string | null>;
   /** The songs on this PC: the chosen folders and where the scan of them stands. */
   localGet(): Promise<LocalLibraryDto>;
   onLocal(cb: (s: LocalLibraryDto) => void): Promise<() => void>;
@@ -257,6 +262,8 @@ export async function tauriBackend(): Promise<Backend> {
     genresGet: () => invoke<GenreDto[]>('genres_get'),
     genreGet: (params) => invoke<ExploreShelfDto[]>('genre_get', { params }),
     playlistTracksGet: (id) => invoke<TrackDto[]>('playlist_tracks_get', { id }),
+    artistGet: (id) => invoke<ArtistDto>('artist_get', { id }),
+    artistFind: (name) => invoke<string | null>('artist_find', { name }),
     localGet: () => invoke<LocalLibraryDto>('local_get'),
     onLocal: async (cb) => listen<LocalLibraryDto>(LOCAL_EVENT, (e) => cb(e.payload)),
     localTracks: (query) => invoke<TrackDto[]>('local_tracks', { query }),

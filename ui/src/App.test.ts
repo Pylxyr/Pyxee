@@ -39,6 +39,8 @@ beforeEach(() => {
   player.catalog = null;
   library.ready = false;
   nav.route = 'home';
+  nav.artist = null;
+  nav.release = null;
   nav.nowPlayingOpen = false;
   nav.menuTrack = null;
   nav.themeSheetOpen = false;
@@ -553,13 +555,83 @@ describe('search', () => {
     await waitFor(() => expect(player.state.queue.map((e) => e.track.title)).toEqual(['Neon Harbor']));
   });
 
-  it('Go to artist searches that artist\'s songs', async () => {
+  async function goToLowtide() {
     await openApp();
     await typeAndSubmit('harbor');
     await fireEvent.click(await screen.findByRole('button', { name: 'More options for Neon Harbor' }));
     await fireEvent.click(await screen.findByRole('button', { name: 'Go to artist' }));
+  }
+
+  it('Go to artist opens the artist\'s page, found by name', async () => {
+    await goToLowtide();
+    await screen.findByTestId('artist-page');
+    expect(mock.artistFindCalls).toEqual(['Lowtide']);
+    expect(mock.artistCalls).toEqual(['UC-demo']);
+    expect(nav.route).toBe('artist');
+    expect(screen.getByRole('heading', { name: 'Demo Artist' })).toBeTruthy();
+    expect(screen.getByText('1.2M monthly audience')).toBeTruthy();
+    expect(screen.getByRole('list', { name: 'Top songs by Demo Artist' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Open First Album' })).toBeTruthy();
+    expect(screen.getByTestId('artist-about').textContent).toContain('A demo artist.');
+  });
+
+  it('Play on an artist page plays their top songs', async () => {
+    await goToLowtide();
+    await screen.findByTestId('artist-page');
+    await fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+    await waitFor(() => expect(player.state.queue.map((e) => e.track.key)).toEqual(DEMO_TRACKS.slice(0, 3).map((t) => t.key)));
+  });
+
+  it('Mix starts a radio from the artist\'s first top song', async () => {
+    await goToLowtide();
+    await screen.findByTestId('artist-page');
+    await fireEvent.click(screen.getByRole('button', { name: 'Mix' }));
+    await waitFor(() => expect(player.shown?.track.key).toBe(DEMO_TRACKS[0]!.key));
+  });
+
+  it('an album tile opens a page with its songs, which play from the one clicked', async () => {
+    await goToLowtide();
+    await fireEvent.click(await screen.findByRole('button', { name: 'Open First Album' }));
+    await screen.findByTestId('release-page');
+    expect(nav.route).toBe('release');
+    expect(mock.playlistCalls).toEqual(['OLAK5uy_demo']);
+    expect(screen.getByRole('heading', { name: 'First Album' })).toBeTruthy();
+    expect(screen.getByRole('list', { name: 'Songs on First Album' })).toBeTruthy();
+    await fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+    await waitFor(() => expect(player.state.queue).toHaveLength(3));
+  });
+
+  it('a name with no artist on YouTube Music falls back to searching that name\'s songs', async () => {
+    mock.artistFound = null;
+    await goToLowtide();
     await waitFor(() => expect(search.query).toBe('Lowtide'));
     expect(search.filter).toBe('songs');
+    expect(nav.route).toBe('search');
+    expect(mock.artistCalls).toEqual([]);
+  });
+
+  it('a similar artist opens by its id, with no lookup', async () => {
+    await goToLowtide();
+    await fireEvent.click(await screen.findByRole('button', { name: 'Open Other Artist' }));
+    await waitFor(() => expect(mock.artistCalls).toEqual(['UC-demo', 'UC-other']));
+    expect(mock.artistFindCalls).toEqual(['Lowtide']);
+  });
+
+  it('a failed artist page says so, can be retried, and can fall back to the search', async () => {
+    mock.artistFailure = { kind: 'offline', message: 'You are offline' };
+    await goToLowtide();
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('You are offline');
+    mock.artistFailure = null;
+    await fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await screen.findByTestId('artist-page');
+  });
+
+  it('a failed artist page can show the artist\'s songs in a search instead', async () => {
+    mock.artistFailure = { kind: 'offline', message: 'You are offline' };
+    await goToLowtide();
+    await fireEvent.click(await screen.findByRole('button', { name: 'Search their songs instead' }));
+    await waitFor(() => expect(search.query).toBe('Lowtide'));
   });
 
   it('filters switch the results, and an unsupported filter is disabled with an explanation', async () => {

@@ -336,6 +336,8 @@ fn main() {
             commands::genres_get,
             commands::genre_get,
             commands::playlist_tracks_get,
+            commands::artist_get,
+            commands::artist_find,
             updater::update_check_app,
             updater::update_install_app,
             updater::update_check_ytdlp,

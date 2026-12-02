@@ -16,6 +16,7 @@ import type { ShellSettingsDto } from './bindings/ShellSettingsDto';
 import type { SleepSettingDto } from './bindings/SleepSettingDto';
 import type { SleepStateDto } from './bindings/SleepStateDto';
 import type { SleepStatusDto } from './bindings/SleepStatusDto';
+import type { ArtistDto } from './bindings/ArtistDto';
 import type { ExploreShelfDto } from './bindings/ExploreShelfDto';
 import type { GenreDto } from './bindings/GenreDto';
 import type { FilterInfoDto } from './bindings/FilterInfoDto';
@@ -365,6 +366,34 @@ export class MockBackend extends MockLibrary implements Backend {
     this.genreCalls.push(params);
     if (this.genreFailure) throw this.genreFailure;
     return clone(this.genreShelves);
+  }
+  /** What `artistFind` answers: an id, or null for "no such artist" (the page then falls back to a search). */
+  artistFound: string | null = 'UC-demo';
+  artistFailure: { kind: string; message: string } | null = null;
+  artistFindCalls: string[] = [];
+  artistCalls: string[] = [];
+  artistPage: ArtistDto = {
+    id: 'UC-demo',
+    name: 'Demo Artist',
+    banner: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='1440' height='600'><defs><linearGradient id='g'><stop offset='0' stop-color='%23553c9a'/><stop offset='1' stop-color='%23ff6b5e'/></linearGradient></defs><rect width='1440' height='600' fill='url(%23g)'/></svg>",
+    audience: '1.2M monthly audience',
+    about: 'A demo artist.\nWith two lines of biography.',
+    top: DEMO_TRACKS.slice(0, 3),
+    shelves: [
+      { kind: 'playlists', id: 'artist-1', title: 'Albums', playlists: [{ id: 'OLAK5uy_demo', title: 'First Album', subtitle: '2021', thumbnail: null }] },
+      { kind: 'songs', id: 'artist-2', title: 'Videos', tracks: DEMO_TRACKS.slice(3, 5) },
+    ],
+    similar: [{ id: 'UC-other', name: 'Other Artist', subtitle: '2.8M monthly audience', thumbnail: null }],
+  };
+  async artistFind(name: string): Promise<string | null> {
+    this.artistFindCalls.push(name);
+    if (this.artistFailure) throw this.artistFailure;
+    return this.artistFound;
+  }
+  async artistGet(id: string): Promise<ArtistDto> {
+    this.artistCalls.push(id);
+    if (this.artistFailure) throw this.artistFailure;
+    return clone({ ...this.artistPage, id });
   }
   async playlistTracksGet(id: string): Promise<TrackDto[]> {
     this.playlistCalls.push(id);

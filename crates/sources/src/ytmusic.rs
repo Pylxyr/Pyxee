@@ -13,8 +13,8 @@
 //! rather than failing the page.
 
 use crate::{
-    AlbumInfo, ExploreShelf, GenreInfo, PlaylistInfo, SearchItem, SourceError, TrackInfo,
-    UNKNOWN_ARTIST,
+    AlbumInfo, ArtistInfo, ArtistRef, ExploreShelf, GenreInfo, PlaylistInfo, SearchItem,
+    SourceError, TrackInfo, UNKNOWN_ARTIST,
 };
 use serde_json::{Value, json};
 use std::collections::HashSet;
@@ -198,6 +198,15 @@ pub fn radio_body(id: &str, now: SystemTime) -> String {
     .to_string()
 }
 
+#[must_use]
+pub fn artist_body(id: &str, now: SystemTime) -> String {
+    json!({
+        "context": context(now),
+        "browseId": id,
+    })
+    .to_string()
+}
+
 /// One POST to the website's own API, answered with the body text. `what` names the request in an error.
 fn post(endpoint: &str, body: &str, what: &str) -> Result<String, SourceError> {
     // Every one of these is a question (search, browse, next): asking twice changes nothing, so a connection that
@@ -272,6 +281,31 @@ pub fn fetch_playlist(endpoint: &str, id: &str) -> Result<Vec<TrackInfo>, Source
         .ok_or_else(|| SourceError::Failed("that is not a playlist id".into()))?;
     let body = post(endpoint, &playlist_body(id, SystemTime::now()), "playlist")?;
     parse_playlist(&body)
+}
+
+/// Asks `YouTube` Music for the page of the artist `id`.
+pub fn fetch_artist(endpoint: &str, id: &str) -> Result<ArtistInfo, SourceError> {
+    check_artist_id(id)?;
+    let body = post(endpoint, &artist_body(id, SystemTime::now()), "artist")?;
+    parse_artist(&body, id)
+}
+
+/// Looks the artist called `name` up among the artists of the first songs the search finds, so a song's artist
+/// (which the app only has as text) can be opened as a page. `None` when no result names that artist.
+pub fn fetch_artist_id(endpoint: &str, name: &str) -> Result<Option<String>, SourceError> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Ok(None);
+    }
+    let body = post(endpoint, &request_body(name, SystemTime::now()), "search")?;
+    Ok(find_artist_id(&body, name))
+}
+
+/// An artist's channel id (`UC...`): it goes into a request body, so nothing else is let through.
+pub fn check_artist_id(id: &str) -> Result<(), SourceError> {
+    (id.starts_with("UC") && plain_video_id(id).is_some())
+        .then_some(())
+        .ok_or_else(|| SourceError::Failed("that is not an artist id".into()))
 }
 
 /// Asks `YouTube` Music for the songs that follow the song `id`, up to `count` (the seed itself is left out). Songs
@@ -736,10 +770,15 @@ fn card_title(card: &Value) -> Option<&str> {
 
 /// A music video card: its title links to the video, its subtitle reads `Artist • 46M views`.
 fn video_from_card(card: &Value) -> Option<TrackInfo> {
-    let id = card
-        .pointer("/title/runs/0/navigationEndpoint/watchEndpoint/videoId")
-        .and_then(Value::as_str)
-        .and_then(plain_video_id)?;
+    // Explore links the title to the video; an artist page links the whole card (and the cover's play button) instead.
+    let id = [
+        "/title/runs/0/navigationEndpoint/watchEndpoint/videoId",
+        "/navigationEndpoint/watchEndpoint/videoId",
+        "/thumbnailOverlay/musicItemThumbnailOverlayRenderer/content/musicPlayButtonRenderer/playNavigationEndpoint/watchEndpoint/videoId",
+    ]
+    .iter()
+    .find_map(|p| card.pointer(p).and_then(Value::as_str))
+    .and_then(plain_video_id)?;
     let title = card_title(card)?;
     let details = segments(runs_in(card, "/subtitle/runs"));
     let artist = details
@@ -783,6 +822,209 @@ fn album_from_card(card: &Value) -> Option<AlbumInfo> {
             card.pointer("/thumbnailRenderer/musicThumbnailRenderer/thumbnail/thumbnails"),
         ),
     })
+}
+
+// ------------------------------------------------------------------ artists
+
+const ARTIST_PAGE_TYPE: &str = "MUSIC_PAGE_TYPE_ARTIST";
+
+/// `(id, name)` of the run if it links to an artist page.
+fn artist_run(run: &Value) -> Option<(&str, &str)> {
+    let endpoint = run.pointer("/navigationEndpoint/browseEndpoint")?;
+    let id = endpoint.get("browseId")?.as_str()?;
+    let page = endpoint
+        .pointer(
+            "/browseEndpointContextSupportedConfigs/browseEndpointContextMusicConfig/pageType",
+        )?
+        .as_str()?;
+    let name = run.get("text")?.as_str()?.trim();
+    (page == ARTIST_PAGE_TYPE && check_artist_id(id).is_ok() && !name.is_empty())
+        .then_some((id, name))
+}
+
+/// The id of the artist called `name` among the artists the rows of a songs search credit, the name compared
+/// without regard to case. Rows credit several artists (`A & B`), each linked on its own.
+pub fn find_artist_id(body: &str, name: &str) -> Option<String> {
+    let v: Value = serde_json::from_str(body).ok()?;
+    let mut shelves = Vec::new();
+    collect_keys(&v, &["musicShelfRenderer"], &mut shelves);
+    let wanted = name.trim().to_lowercase();
+    shelves
+        .iter()
+        .filter_map(|s| s.get("contents")?.as_array())
+        .flatten()
+        .filter_map(|c| c.get("musicResponsiveListItemRenderer"))
+        .filter_map(|row| row.get("flexColumns")?.as_array())
+        .flat_map(|columns| runs_of(columns, 1))
+        .filter_map(artist_run)
+        .find(|(_, n)| n.to_lowercase() == wanted)
+        .map(|(id, _)| id.to_string())
+}
+
+/// The widest picture of the page header that is not huge. The header is a wide banner, so it is not squared like a
+/// cover.
+fn banner_of(thumbnails: Option<&Value>) -> Option<String> {
+    let list = thumbnails?.as_array()?;
+    let width_of = |t: &Value| {
+        t.get("width").and_then(Value::as_u64).or_else(|| {
+            let url = t.get("url")?.as_str()?;
+            let at = url.rfind("=w")? + 2;
+            let digits: String = url[at..].chars().take_while(char::is_ascii_digit).collect();
+            digits.parse().ok()
+        })
+    };
+    list.iter()
+        .filter_map(|t| {
+            let url = t.get("url")?.as_str().filter(|u| !u.is_empty())?;
+            Some((
+                url.replacen("http://", "https://", 1),
+                width_of(t).unwrap_or(0),
+            ))
+        })
+        .filter(|(_, w)| *w <= 1440)
+        .max_by_key(|(_, w)| *w)
+        .map(|(u, _)| u)
+        .filter(|u| crate::cover::is_cover_host(u))
+}
+
+fn text_of(runs: &[Value]) -> Option<String> {
+    let text: String = runs
+        .iter()
+        .filter_map(|r| r.get("text").and_then(Value::as_str))
+        .collect();
+    let text = text.trim();
+    (!text.is_empty()).then(|| text.to_string())
+}
+
+/// A release card (album, single, EP): its title links to the release, and its play button plays the whole of it
+/// as a playlist. Made into a playlist tile so that it plays like any other.
+fn release_from_card(card: &Value) -> Option<PlaylistInfo> {
+    card.pointer("/title/runs/0/navigationEndpoint/browseEndpoint/browseId")
+        .and_then(Value::as_str)
+        .filter(|id| id.starts_with("MPRE"))?;
+    let id = card
+        .pointer("/thumbnailOverlay/musicItemThumbnailOverlayRenderer/content/musicPlayButtonRenderer/playNavigationEndpoint/watchPlaylistEndpoint/playlistId")
+        .and_then(Value::as_str)
+        .and_then(plain_video_id)?;
+    let title = card_title(card)?;
+    let subtitle = text_of(runs_in(card, "/subtitle/runs")).unwrap_or_default();
+    Some(PlaylistInfo {
+        id: id.to_string(),
+        title: title.to_string(),
+        subtitle,
+        thumbnail: best_cover(
+            card.pointer("/thumbnailRenderer/musicThumbnailRenderer/thumbnail/thumbnails"),
+        ),
+    })
+}
+
+/// An artist card ("Fans might also like"): its title links to the artist's page.
+fn artist_from_card(card: &Value) -> Option<ArtistRef> {
+    let (id, name) = runs_in(card, "/title/runs").iter().find_map(artist_run)?;
+    Some(ArtistRef {
+        id: id.to_string(),
+        name: name.to_string(),
+        subtitle: text_of(runs_in(card, "/subtitle/runs")).unwrap_or_default(),
+        thumbnail: best_cover(
+            card.pointer("/thumbnailRenderer/musicThumbnailRenderer/thumbnail/thumbnails"),
+        ),
+    })
+}
+
+/// An artist's page, from the answer to asking for it (`id` is the page that was asked for).
+///
+/// Like Explore, a shelf is recognised by what its cards are, not by its title: cards that play a music video make
+/// a shelf of songs, cards that open a release a shelf of releases, cards that open a playlist a shelf of playlists,
+/// and cards that open an artist the "similar artists". The page has a name and nothing else is required: an
+/// artist with no biography or no videos simply has fewer parts.
+pub fn parse_artist(body: &str, id: &str) -> Result<ArtistInfo, SourceError> {
+    let v: Value = serde_json::from_str(body).map_err(|e| SourceError::Parse(e.to_string()))?;
+    let header = v
+        .pointer("/header/musicImmersiveHeaderRenderer")
+        .or_else(|| v.pointer("/header/musicVisualHeaderRenderer"))
+        .ok_or_else(|| SourceError::Parse("the artist page has an unexpected layout".into()))?;
+    let name = text_of(runs_in(header, "/title/runs"))
+        .ok_or_else(|| SourceError::Parse("the artist page has no name".into()))?;
+    let sections = v
+        .pointer(EXPLORE_SECTIONS)
+        .and_then(Value::as_array)
+        .ok_or_else(|| SourceError::Parse("the artist page has an unexpected layout".into()))?;
+    let mut page = ArtistInfo {
+        id: id.to_string(),
+        name,
+        banner: banner_of(header.pointer("/thumbnail/musicThumbnailRenderer/thumbnail/thumbnails")),
+        audience: text_of(runs_in(header, "/monthlyListenerCount/runs")),
+        about: None,
+        top: Vec::new(),
+        shelves: Vec::new(),
+        similar: Vec::new(),
+    };
+    for (i, section) in sections.iter().enumerate() {
+        if let Some(shelf) = section.get("musicShelfRenderer") {
+            let rows = shelf.get("contents").and_then(Value::as_array);
+            for row in rows.into_iter().flatten() {
+                if let Some(song) = row
+                    .get("musicResponsiveListItemRenderer")
+                    .and_then(song_from_row)
+                    && !page.top.iter().any(|t| t.key == song.key)
+                {
+                    page.top.push(song);
+                }
+            }
+        } else if let Some(shelf) = section.get("musicDescriptionShelfRenderer") {
+            page.about = text_of(runs_in(shelf, "/description/runs"));
+        } else if let Some(shelf) = section.get("musicCarouselShelfRenderer") {
+            artist_shelf(shelf, i, &mut page);
+        }
+    }
+    Ok(page)
+}
+
+/// One carousel of an artist page, put where its cards belong.
+fn artist_shelf(shelf: &Value, index: usize, page: &mut ArtistInfo) {
+    let Some(title) = shelf
+        .pointer("/header/musicCarouselShelfBasicHeaderRenderer/title/runs/0/text")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+    else {
+        return;
+    };
+    let items = shelf.get("contents").and_then(Value::as_array);
+    let mut tracks: Vec<TrackInfo> = Vec::new();
+    let mut lists: Vec<PlaylistInfo> = Vec::new();
+    for card in items
+        .into_iter()
+        .flatten()
+        .filter_map(|i| i.get("musicTwoRowItemRenderer"))
+    {
+        if let Some(artist) = artist_from_card(card) {
+            if !page.similar.iter().any(|a| a.id == artist.id) {
+                page.similar.push(artist);
+            }
+        } else if let Some(video) = video_from_card(card) {
+            if !tracks.iter().any(|t| t.key == video.key) {
+                tracks.push(video);
+            }
+        } else if let Some(list) = release_from_card(card).or_else(|| playlist_from_card(card))
+            && !lists.iter().any(|l| l.id == list.id)
+        {
+            lists.push(list);
+        }
+    }
+    let id = format!("artist-{index}");
+    let title = title.to_string();
+    if !tracks.is_empty() {
+        tracks.truncate(SHELF_MAX);
+        page.shelves.push(ExploreShelf::Songs { id, title, tracks });
+    } else if !lists.is_empty() {
+        lists.truncate(SHELF_MAX);
+        page.shelves.push(ExploreShelf::Playlists {
+            id,
+            title,
+            playlists: lists,
+        });
+    }
 }
 
 /// A genre token (`genre_get`'s argument) in the shape `parse_genres` hands out; anything else is refused.
@@ -2109,5 +2351,156 @@ mod tests {
             fetch_radio("http://127.0.0.1:9/x", "not an id", 5),
             Err(SourceError::Failed(_))
         ));
+    }
+
+    const RADIOHEAD: &str = include_str!("testdata/artist-radiohead.json");
+    const KIKUO: &str = include_str!("testdata/artist-kikuo.json");
+    const RADIOHEAD_ID: &str = "UCr_iyUANcn9OX_yy9piYoLw";
+
+    #[test]
+    fn a_real_artist_page_gives_its_header_top_songs_and_shelves() {
+        let page = parse_artist(RADIOHEAD, RADIOHEAD_ID).unwrap();
+        assert_eq!(page.id, RADIOHEAD_ID);
+        assert_eq!(page.name, "Radiohead");
+        assert_eq!(page.audience.as_deref(), Some("206M monthly audience"));
+        let banner = page.banner.unwrap();
+        assert!(banner.contains("=w1440-h600"), "{banner}");
+        assert!(
+            page.about
+                .unwrap()
+                .starts_with("Radiohead are an English rock band")
+        );
+
+        assert_eq!(page.top.len(), 3);
+        assert_eq!(page.top[0].title, "Creep");
+        assert_eq!(page.top[0].artist, "Radiohead");
+        assert_eq!(page.top[0].key, "yt:zFYEYRcjK2g");
+
+        let titles: Vec<&str> = page
+            .shelves
+            .iter()
+            .map(|s| match s {
+                ExploreShelf::Songs { title, .. }
+                | ExploreShelf::Albums { title, .. }
+                | ExploreShelf::Playlists { title, .. } => title.as_str(),
+            })
+            .collect();
+        assert_eq!(
+            titles,
+            [
+                "Albums",
+                "Singles & EPs",
+                "Videos",
+                "Live performances",
+                "Featured on",
+                "Playlists by Radiohead"
+            ]
+        );
+    }
+
+    #[test]
+    fn releases_play_through_their_playlist_and_videos_are_songs() {
+        let page = parse_artist(RADIOHEAD, RADIOHEAD_ID).unwrap();
+        let ExploreShelf::Playlists { playlists, .. } = &page.shelves[0] else {
+            panic!("albums are a shelf of playlists");
+        };
+        assert_eq!(playlists[0].title, "KID A MNESIA");
+        assert!(
+            playlists[0].id.starts_with("OLAK5uy_"),
+            "{}",
+            playlists[0].id
+        );
+        assert_eq!(playlists[0].subtitle, "2021");
+        let ExploreShelf::Playlists { playlists, .. } = &page.shelves[1] else {
+            panic!();
+        };
+        assert!(
+            playlists[0].subtitle.starts_with("Single"),
+            "{}",
+            playlists[0].subtitle
+        );
+        let ExploreShelf::Songs { tracks, .. } = &page.shelves[2] else {
+            panic!("videos are a shelf of songs");
+        };
+        assert_eq!(tracks.len(), 3);
+        assert!(tracks.iter().all(|t| t.key.starts_with("yt:")));
+        let ExploreShelf::Playlists { playlists, .. } = &page.shelves[4] else {
+            panic!();
+        };
+        assert!(playlists.iter().all(|p| !p.id.starts_with("VL")));
+    }
+
+    #[test]
+    fn similar_artists_open_by_channel_id() {
+        let page = parse_artist(RADIOHEAD, RADIOHEAD_ID).unwrap();
+        assert_eq!(page.similar.len(), 3);
+        assert_eq!(page.similar[0].name, "Beck");
+        assert_eq!(page.similar[0].id, "UC8fxkahdLdfHk8pF1fRYD-w");
+        assert_eq!(page.similar[0].subtitle, "2.8M monthly audience");
+        assert!(page.similar[0].thumbnail.is_some());
+        // Artist cards are not a shelf of their own.
+        assert!(
+            page.shelves
+                .iter()
+                .all(|s| !matches!(s, ExploreShelf::Albums { .. }))
+        );
+    }
+
+    #[test]
+    fn a_page_missing_shelves_is_still_a_page() {
+        let page = parse_artist(KIKUO, "UCsrf178D7cjgbhrxfcIWcXg").unwrap();
+        assert_eq!(page.name, "KIKUO");
+        assert_eq!(page.top.len(), 3);
+        assert!(page.shelves.iter().all(|s| !matches!(
+            s,
+            ExploreShelf::Songs { title, .. } if title == "Live performances"
+        )));
+    }
+
+    #[test]
+    fn an_artist_page_in_an_unexpected_shape_is_a_parse_error() {
+        assert!(matches!(
+            parse_artist("{}", RADIOHEAD_ID),
+            Err(SourceError::Parse(_))
+        ));
+        assert!(matches!(
+            parse_artist("not json", RADIOHEAD_ID),
+            Err(SourceError::Parse(_))
+        ));
+        let nameless = json!({ "header": { "musicImmersiveHeaderRenderer": {} } });
+        assert!(parse_artist(&nameless.to_string(), RADIOHEAD_ID).is_err());
+    }
+
+    #[test]
+    fn the_artist_request_browses_the_channel_and_only_channel_ids_are_let_through() {
+        let body: Value =
+            serde_json::from_str(&artist_body(RADIOHEAD_ID, SystemTime::now())).unwrap();
+        assert_eq!(body["browseId"], RADIOHEAD_ID);
+        assert!(check_artist_id(RADIOHEAD_ID).is_ok());
+        for bad in ["", "VLPL1", "MPREb_x", "UC\"x", "UC a", "../UC1"] {
+            assert!(check_artist_id(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn an_artist_is_found_by_name_among_the_artists_a_songs_search_credits() {
+        let radiohead = include_str!("testdata/search-radiohead.json");
+        assert_eq!(
+            find_artist_id(radiohead, "radiohead").as_deref(),
+            Some(RADIOHEAD_ID)
+        );
+        assert_eq!(
+            find_artist_id(radiohead, "  Radiohead ").as_deref(),
+            Some(RADIOHEAD_ID)
+        );
+        assert_eq!(find_artist_id(radiohead, "Radio"), None);
+        // A song by two artists credits both, each linked.
+        let kikuo = include_str!("testdata/search-kikuo.json");
+        assert_eq!(
+            find_artist_id(kikuo, "Hatsune Miku").as_deref(),
+            Some("UCR29q3hGlpPRDrR1bk_8XqQ")
+        );
+        assert_eq!(find_artist_id("{}", "x"), None);
+        assert_eq!(find_artist_id("nope", "x"), None);
     }
 }

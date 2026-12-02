@@ -1,0 +1,72 @@
+<script lang="ts">
+  import { library } from '$lib/library.svelte';
+  import { nav } from '$lib/nav.svelte';
+  import { player } from '$lib/player.svelte';
+  import { messageOf, toSearchError } from '$lib/backend';
+  import { Loaded } from '$lib/loaded.svelte';
+  import type { TrackDto } from '$lib/bindings/TrackDto';
+  import Button from '../components/Button.svelte';
+  import EmptyState from '../components/EmptyState.svelte';
+  import PageHeader from '../components/PageHeader.svelte';
+  import ScrollPage from '../components/ScrollPage.svelte';
+  import Skeleton from '../components/Skeleton.svelte';
+  import Thumb from '../components/Thumb.svelte';
+  import TrackList from '../components/TrackList.svelte';
+
+  // An album, single or EP from an artist page. App draws this page again, from scratch, for each release opened.
+  const release = nav.release;
+  const source = new Loaded<TrackDto[]>();
+  const tracks = $derived(source.data ?? []);
+  let started = false;
+
+  const load = () =>
+    source.load(async () => {
+      try {
+        return await library.backend!.playlistTracksGet(release!.id);
+      } catch (e) {
+        throw new Error(toSearchError(e).message || messageOf(e));
+      }
+    });
+
+  $effect(() => {
+    if (started || !release || !library.backend || !library.ready) return;
+    started = true;
+    void load();
+  });
+
+  function play(shuffle: boolean) {
+    if (tracks.length === 0) return;
+    if (shuffle !== player.state.shuffle) player.toggleShuffle();
+    player.playTracks(tracks);
+  }
+</script>
+
+<ScrollPage>
+  {#snippet header()}
+    <PageHeader title={release?.title ?? 'Release'} meta={release ? [release.artist, release.subtitle].filter(Boolean).join(' · ') : null}>
+      {#snippet lead()}
+        {#if release}<Thumb src={release.thumbnail} seed={release.id} size={160} rounded="r-sm" />{/if}
+      {/snippet}
+      {#snippet actions()}
+        <Button variant="primary" disabled={tracks.length === 0} onclick={() => play(false)}>Play</Button>
+        <Button disabled={tracks.length === 0} onclick={() => play(true)}>Shuffle</Button>
+      {/snippet}
+    </PageHeader>
+  {/snippet}
+
+  {#if source.error && !source.data}
+    <div class="notice" role="alert">
+      <p class="t-strong">This release could not be opened.</p>
+      <p class="muted mt-1">{source.error}</p>
+      <Button class="mt-3" variant="primary" onclick={() => void load()}>Try again</Button>
+    </div>
+  {:else if !source.loaded}
+    <Skeleton rows={8} />
+  {:else if tracks.length === 0}
+    <EmptyState icon="library" title="Nothing to play here" text="YouTube Music lists no songs for this release right now." />
+  {:else}
+    <div data-testid="release-page">
+      <TrackList label="Songs on {release?.title}" {tracks} onplay={(i) => player.playTracks(tracks, i)} />
+    </div>
+  {/if}
+</ScrollPage>

@@ -521,7 +521,7 @@ describe('the song menu in a wide window with a mouse', () => {
     }
   });
 
-  it('Go to artist from Now Playing closes it onto the results', async () => {
+  it('Go to artist from Now Playing closes it onto the artist page', async () => {
     await openApp();
     await player.playTracks([NEON, PAPER]);
     await fireEvent.click(await screen.findByRole('button', { name: 'Open Now Playing' }));
@@ -530,8 +530,9 @@ describe('the song menu in a wide window with a mouse', () => {
     await fireEvent.click(await screen.findByRole('button', { name: 'Go to artist' }));
     await waitFor(() => expect(screen.queryByTestId('np-root')).toBeNull());
     expect(nav.nowPlayingOpen).toBe(false);
-    expect(nav.route).toBe('search');
-    expect(search.query).toBe(PAPER.artist);
+    expect(nav.route).toBe('artist');
+    await screen.findByTestId('artist-page');
+    expect(mock.artistFindCalls).toEqual([PAPER.artist]);
   });
 
   it('on a queue entry it offers to move or remove it, not to add it to the queue a second time', async () => {

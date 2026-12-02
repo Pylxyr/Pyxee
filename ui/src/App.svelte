@@ -45,6 +45,8 @@
   import Search from './pages/Search.svelte';
   import Queue from './pages/Queue.svelte';
   import Playlist from './pages/Playlist.svelte';
+  import Artist from './pages/Artist.svelte';
+  import Release from './pages/Release.svelte';
 
   // Wide windows get the dock on the left, the search on top and the player along the bottom; narrow ones the bottom bar and the mini player.
   const wide = new MediaQuery('min-width: 900px');
@@ -222,6 +224,8 @@
             {:else if nav.route === 'library'}<Library />
             {:else if nav.route === 'queue'}<Queue />
             {:else if nav.route === 'playlist'}<Playlist />
+            {:else if nav.route === 'artist'}{#key nav.artist}<Artist />{/key}
+            {:else if nav.route === 'release'}{#key nav.release}<Release />{/key}
             {:else}<Search />{/if}
           </div>
         {/key}

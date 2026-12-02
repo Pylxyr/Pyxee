@@ -1,7 +1,7 @@
 import type { TrackDto } from './bindings/TrackDto';
 import { withViewTransition } from './motion';
 
-export type Route = 'home' | 'explore' | 'library' | 'playlist' | 'queue' | 'search';
+export type Route = 'home' | 'explore' | 'library' | 'playlist' | 'artist' | 'release' | 'queue' | 'search';
 export type LibraryTab = 'liked' | 'playlists' | 'history' | 'device' | 'downloads';
 
 /** An in-page prompt for a name (new playlist, rename, save queue). Never a native dialog. */
@@ -31,7 +31,7 @@ export interface MenuPoint {
 }
 
 /** Pages in the order they sit in: a page after the current one slides in from the right, before it from the left. */
-const ORDER: Route[] = ['home', 'explore', 'library', 'playlist', 'queue', 'search'];
+const ORDER: Route[] = ['home', 'explore', 'library', 'playlist', 'artist', 'release', 'queue', 'search'];
 
 class NavStore {
   route = $state<Route>('home');
@@ -65,6 +65,10 @@ class NavStore {
   namePrompt = $state<NamePrompt | null>(null);
   libraryTab = $state<LibraryTab>('liked');
   playlistId = $state<number | null>(null);
+  /** The release (album, single, EP) page: what the artist page's tile knew about it; its songs are asked for by `id`. */
+  release = $state.raw<{ id: string; title: string; subtitle: string; thumbnail: string | null; artist: string } | null>(null);
+  /** The artist page: who it is for, by name (a song's artist is only text) and, once known, by YouTube Music's id. */
+  artist = $state.raw<{ name: string; id: string | null } | null>(null);
 
   /** True while a view transition carries the cover into (or out of) Now Playing; its own slide then stands down. */
   morphing = $state(false);
@@ -98,6 +102,19 @@ class NavStore {
   }
   openPlaylist(id: number) {
     this.#show('playlist', () => (this.playlistId = id));
+  }
+  /** Opens an artist's page. Without an `id` the page looks the artist up by `name` first. From Now Playing (which covers the page) it closes onto the page. */
+  openArtist(name: string, id: string | null = null) {
+    const show = () => (this.artist = { name, id });
+    if (this.nowPlayingOpen) {
+      show();
+      this.closeNowPlaying('artist');
+    } else {
+      this.#show('artist', show);
+    }
+  }
+  openRelease(release: { id: string; title: string; subtitle: string; thumbnail: string | null; artist: string }) {
+    this.#show('release', () => (this.release = release));
   }
   /** Opens Settings, on a category. */
   openSettings(tab?: SettingsTab) {

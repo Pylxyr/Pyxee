@@ -24,6 +24,8 @@ export const noLibrary: LibraryBackend = {
   genresGet: async () => [],
   genreGet: async () => [],
   playlistTracksGet: async () => [],
+  artistGet: async (id) => ({ id, name: 'Artist', banner: null, audience: null, about: null, top: [], shelves: [], similar: [] }),
+  artistFind: async () => null,
   localGet: async () => ({ revision: 1, folders: [], trackCount: 0, scanning: false, unreachable: [] }),
   onLocal: async () => () => {},
   localTracks: async () => [],

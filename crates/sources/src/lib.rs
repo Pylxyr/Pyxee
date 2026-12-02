@@ -133,6 +133,35 @@ pub enum ExploreShelf {
     },
 }
 
+/// Another artist as a tile (an artist page's "Fans might also like"): who it is, how the website describes its
+/// audience, and its picture.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ArtistRef {
+    /// `YouTube` Music's channel id for the artist (`UC...`).
+    pub id: String,
+    pub name: String,
+    /// The audience as the website words it ("2.8M monthly audience"); empty when it says nothing.
+    pub subtitle: String,
+    pub thumbnail: Option<String>,
+}
+
+/// An artist's page on `YouTube` Music: who they are, their top songs, and the shelves under them (releases as
+/// playlists that play the whole release, videos as songs, playlists they appear on).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ArtistInfo {
+    pub id: String,
+    pub name: String,
+    /// The wide picture at the top of the page.
+    pub banner: Option<String>,
+    /// "206M monthly audience" or similar, as the website words it.
+    pub audience: Option<String>,
+    /// The artist's biography, when the page has one.
+    pub about: Option<String>,
+    pub top: Vec<TrackInfo>,
+    pub shelves: Vec<ExploreShelf>,
+    pub similar: Vec<ArtistRef>,
+}
+
 /// What search shows when it does not know the artist (same text as `pyxee_core::UNKNOWN_ARTIST`).
 pub const UNKNOWN_ARTIST: &str = "Unknown artist";
 
@@ -187,6 +216,15 @@ pub trait MusicSource: Send + Sync {
     fn playlist_tracks(&self, _id: &str) -> Result<Vec<TrackInfo>, SourceError> {
         Err(SourceError::Unsupported("Playlists".into()))
     }
+    /// The page of the artist `id` (a `UC...` channel id, as `find_artist` or an artist tile gives it).
+    fn artist(&self, _id: &str) -> Result<ArtistInfo, SourceError> {
+        Err(SourceError::Unsupported("Artists".into()))
+    }
+    /// The channel id of the artist called `name`, as the website's song results name them; `None` when no result
+    /// is by an artist of that name.
+    fn find_artist(&self, _name: &str) -> Result<Option<String>, SourceError> {
+        Err(SourceError::Unsupported("Artists".into()))
+    }
 }
 
 /// Routes by key prefix: `yt:` to yt-dlp, `file:` to local files. Search and suggestions go to yt-dlp.
@@ -230,6 +268,12 @@ impl MusicSource for CompositeSource {
     }
     fn playlist_tracks(&self, id: &str) -> Result<Vec<TrackInfo>, SourceError> {
         self.remote.playlist_tracks(id)
+    }
+    fn artist(&self, id: &str) -> Result<ArtistInfo, SourceError> {
+        self.remote.artist(id)
+    }
+    fn find_artist(&self, name: &str) -> Result<Option<String>, SourceError> {
+        self.remote.find_artist(name)
     }
 }
 

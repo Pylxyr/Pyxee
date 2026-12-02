@@ -26,6 +26,7 @@ A gapless music player for Windows and Linux that plays music found online and t
 | Feature | Description |
 |---|---|
 | **Search** | Find songs, videos, artists and playlists, and add them to your queue. |
+| **Artist pages** | **Go to artist** (in a song's menu) opens the artist's YouTube Music page: top songs, albums, singles, videos, playlists, similar artists and a biography. Play, Shuffle and Mix (a radio) start with their top songs; an album or single opens a page of its songs. |
 | **Gapless playback** | Queue songs up and let them play, one into the next. |
 | **Crossfade** | Optional: one song fades out as the next fades in (**Settings** -> **Playback**, 2 to 12 seconds). Off by default. |
 | **Equalizer** | Ten bands from 31 Hz to 16 kHz, a preamp and a few presets (**Settings** -> **Playback**). Off by default. |

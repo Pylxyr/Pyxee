@@ -3,7 +3,8 @@
 
 use pyxee_core::{Command, EntryId, Failure, Origin, Player, Repeat, Track, Transport};
 use pyxee_sources::{
-    AlbumInfo, ExploreShelf, GenreInfo, PlaylistInfo, SearchFilter, SearchItem, SourceError,
+    AlbumInfo, ArtistInfo, ArtistRef, ExploreShelf, GenreInfo, PlaylistInfo, SearchFilter,
+    SearchItem, SourceError,
 };
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -446,6 +447,58 @@ impl From<&PlaylistInfo> for PlaylistCoverDto {
             title: p.title.clone(),
             subtitle: p.subtitle.clone(),
             thumbnail: p.thumbnail.clone(),
+        }
+    }
+}
+
+/// Another artist as a tile on an artist page.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ArtistRefDto {
+    pub id: String,
+    pub name: String,
+    pub subtitle: String,
+    pub thumbnail: Option<String>,
+}
+
+impl From<&ArtistRef> for ArtistRefDto {
+    fn from(a: &ArtistRef) -> Self {
+        Self {
+            id: a.id.clone(),
+            name: a.name.clone(),
+            subtitle: a.subtitle.clone(),
+            thumbnail: a.thumbnail.clone(),
+        }
+    }
+}
+
+/// An artist's page: the header, the top songs, the shelves under them and the artists like this one.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ArtistDto {
+    pub id: String,
+    pub name: String,
+    pub banner: Option<String>,
+    pub audience: Option<String>,
+    pub about: Option<String>,
+    pub top: Vec<TrackDto>,
+    pub shelves: Vec<ExploreShelfDto>,
+    pub similar: Vec<ArtistRefDto>,
+}
+
+impl From<&ArtistInfo> for ArtistDto {
+    fn from(a: &ArtistInfo) -> Self {
+        Self {
+            id: a.id.clone(),
+            name: a.name.clone(),
+            banner: a.banner.clone(),
+            audience: a.audience.clone(),
+            about: a.about.clone(),
+            top: a.top.iter().map(TrackDto::from).collect(),
+            shelves: a.shelves.iter().map(ExploreShelfDto::from).collect(),
+            similar: a.similar.iter().map(ArtistRefDto::from).collect(),
         }
     }
 }
@@ -993,6 +1046,37 @@ mod tests {
         assert_eq!(v["state"], "failed");
         assert_eq!(v["failure"]["kind"], "other");
         assert_eq!(v["failure"]["message"], "boom");
+    }
+
+    #[test]
+    fn an_artist_page_reaches_the_ui_with_camel_case_names() {
+        let page = ArtistInfo {
+            id: "UC1".into(),
+            name: "Lowtide".into(),
+            banner: Some("https://lh3.googleusercontent.com/x=w1440-h600".into()),
+            audience: Some("1M monthly audience".into()),
+            about: None,
+            top: vec![pyxee_sources::TrackInfo {
+                key: "yt:abc".into(),
+                title: "T".into(),
+                artist: "Lowtide".into(),
+                duration_ms: None,
+                thumbnail: None,
+            }],
+            shelves: vec![],
+            similar: vec![ArtistRef {
+                id: "UC2".into(),
+                name: "Other".into(),
+                subtitle: String::new(),
+                thumbnail: None,
+            }],
+        };
+        let v = serde_json::to_value(ArtistDto::from(&page)).unwrap();
+        assert_eq!(v["name"], "Lowtide");
+        assert_eq!(v["audience"], "1M monthly audience");
+        assert_eq!(v["top"][0]["key"], "yt:abc");
+        assert_eq!(v["similar"][0]["id"], "UC2");
+        assert!(v["about"].is_null());
     }
 }
 
