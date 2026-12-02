@@ -81,6 +81,27 @@ pub fn is_audio_file(path: &Path) -> bool {
         .is_some_and(|e| EXTENSIONS.iter().any(|x| x.eq_ignore_ascii_case(e)))
 }
 
+/// The most a lyrics file beside a song may hold (a real one is a few kilobytes).
+const LYRICS_MAX_BYTES: u64 = 512 * 1024;
+
+/// The text of a lyrics file kept beside the song: `Song.lrc` for `Song.flac` (the same name, `.lrc` for the
+/// extension). `None` when `path` is not a song the player plays, when there is no such file, when it is too big or when
+/// it is not valid UTF-8. Reads the file, so call it off the main thread.
+#[must_use]
+pub fn read_lyrics_file(path: &Path) -> Option<String> {
+    if !path.is_absolute() || !is_audio_file(path) {
+        return None;
+    }
+    let file = path.with_extension("lrc");
+    let meta = std::fs::metadata(&file).ok()?;
+    if !meta.is_file() || meta.len() > LYRICS_MAX_BYTES {
+        return None;
+    }
+    let text = String::from_utf8(std::fs::read(&file).ok()?).ok()?;
+    let text = text.trim_start_matches('\u{feff}').trim();
+    (!text.is_empty()).then(|| text.to_string())
+}
+
 /// The name of the URL scheme the window loads a local song's cover from (the app answers it, see `read_cover`).
 pub const COVER_SCHEME: &str = "pyxeecover";
 
@@ -522,6 +543,35 @@ impl MusicSource for LocalSource {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_lyrics_file_beside_a_song_is_read_and_nothing_else_is() {
+        use super::read_lyrics_file;
+        let dir = std::env::temp_dir().join(format!("pyxee-lrc-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let song = dir.join("Song.flac");
+        assert_eq!(read_lyrics_file(&song), None, "no file yet");
+        std::fs::write(dir.join("Song.lrc"), "\u{feff}[00:01.00]la\n").unwrap();
+        assert_eq!(read_lyrics_file(&song).as_deref(), Some("[00:01.00]la"));
+        // Only a song the player plays has lyrics here: another file's name never leads to a read.
+        std::fs::write(dir.join("notes.lrc"), "[00:01.00]secret").unwrap();
+        assert_eq!(read_lyrics_file(&dir.join("notes.txt")), None);
+        assert_eq!(read_lyrics_file(&dir.join("notes.lrc")), None);
+        assert_eq!(
+            read_lyrics_file(Path::new("Song.flac")),
+            None,
+            "not an absolute path"
+        );
+        // Too big, not text, empty.
+        std::fs::write(dir.join("Big.lrc"), vec![b'a'; 600 * 1024]).unwrap();
+        assert_eq!(read_lyrics_file(&dir.join("Big.mp3")), None);
+        std::fs::write(dir.join("Bin.lrc"), [0xff, 0xfe, 0x00, 0x80]).unwrap();
+        assert_eq!(read_lyrics_file(&dir.join("Bin.mp3")), None);
+        std::fs::write(dir.join("Empty.lrc"), "  \n").unwrap();
+        assert_eq!(read_lyrics_file(&dir.join("Empty.ogg")), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     use super::*;
 
     #[test]

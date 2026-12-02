@@ -32,7 +32,7 @@ A gapless music player for Windows and Linux that plays music found online and t
 | **Your own music** | Play the music on your PC: **Library** -> **On this device**, add your music folders. Pyxee reads the tags of MP3, FLAC, Ogg, Opus, M4A, AAC and WAV files. |
 | **Home** | Brings back what you were just playing and what you play most. |
 | **Library** | Keeps your likes, playlists and listening history on your own computer. |
-| **Lyrics** | Shows lyrics for the song that is playing. |
+| **Lyrics** | Shows lyrics for the song that is playing, line by line (word by word when the lyrics carry word timing). For a song on this PC, a lyrics file with the same name beside it (`Song.lrc` for `Song.flac`) is used first. |
 | **Sleep timer** | Stops playback by itself when you fall asleep. |
 | **Tray controls** | Playback controls from the system tray. |
 | **Themes** | Ink (the default), Frost, OLED black and more. **Match system** follows your light or dark mode, **Customize...** edits a theme's colours, and **Export** and **Import a theme** let you share them. Find them under **Settings** (the gear icon, top right) -> **Appearance**. |

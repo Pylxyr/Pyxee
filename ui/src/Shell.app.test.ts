@@ -80,6 +80,40 @@ describe('lyrics', () => {
     await waitFor(() => expect(current()).toBe('Neon Harbor, line 2'));
   });
 
+  it('lights up each word of the current line as it is sung when the lyrics carry word timing', async () => {
+    mock.lyricsFor.set(DEMO_TRACKS[0]!.key, {
+      kind: 'synced',
+      lines: [
+        {
+          timeMs: 2_000,
+          text: 'Hello big world',
+          words: [
+            { timeMs: 2_000, text: 'Hello ' },
+            { timeMs: 3_000, text: 'big ' },
+            { timeMs: 4_000, text: 'world' },
+          ],
+        },
+        { timeMs: 6_000, text: 'plain next line' },
+      ],
+    });
+    await playing();
+    await lyricsTab();
+    const box = await screen.findByTestId('lyrics');
+    await waitFor(() => expect(within(box).getAllByRole('button').length).toBe(2));
+    const sung = () => [...box.querySelectorAll('.lyric-word')].map((w) => w.getAttribute('data-sung') === 'true');
+    expect(box.querySelector('.lyric-word')).toBeNull(); // before the line: no words drawn apart
+    mock.tick(2_000); // 2.6 s
+    await waitFor(() => expect(sung()).toEqual([true, false, false]));
+    mock.tick(1_000); // 3.6 s
+    await waitFor(() => expect(sung()).toEqual([true, true, false]));
+    mock.tick(1_000); // 4.6 s
+    await waitFor(() => expect(sung()).toEqual([true, true, true]));
+    expect(box.querySelector('[data-current="true"]')?.textContent).toBe('Hello big world');
+    mock.tick(2_000); // 6.6 s: the next line has no word timing, so it is one piece
+    await waitFor(() => expect(box.querySelector('[data-current="true"]')?.textContent).toBe('plain next line'));
+    expect(box.querySelector('.lyric-word')).toBeNull();
+  });
+
   it('is asked for once per song, not on every tab flip or position tick', async () => {
     await playing();
     await lyricsTab();

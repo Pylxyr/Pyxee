@@ -13,6 +13,20 @@ pub struct LyricLineDto {
     #[ts(type = "number")]
     pub time_ms: u64,
     pub text: String,
+    /// The line split into words with the moment each starts, when the lyrics carry word timing (left out otherwise).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub words: Option<Vec<LyricWordDto>>,
+}
+
+/// One word (or syllable) of a line, shown from `time_ms`; its text keeps the space that follows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct LyricWordDto {
+    #[ts(type = "number")]
+    pub time_ms: u64,
+    pub text: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -43,6 +57,15 @@ impl From<Lyrics> for LyricsDto {
                     .map(|l| LyricLineDto {
                         time_ms: l.time_ms,
                         text: l.text,
+                        words: (!l.words.is_empty()).then(|| {
+                            l.words
+                                .into_iter()
+                                .map(|w| LyricWordDto {
+                                    time_ms: w.time_ms,
+                                    text: w.text,
+                                })
+                                .collect()
+                        }),
                     })
                     .collect(),
             },
@@ -216,14 +239,16 @@ mod tests {
 
     #[test]
     fn lyrics_cross_the_boundary_with_their_kind() {
-        let dto: LyricsDto = Lyrics::Synced(vec![pyxee_lyrics::Line {
-            time_ms: 5,
-            text: "la".into(),
-        }])
-        .into();
+        let dto: LyricsDto = Lyrics::Synced(vec![pyxee_lyrics::Line::plain(5, "la")]).into();
         assert_eq!(
             serde_json::to_value(&dto).unwrap(),
             serde_json::json!({"kind":"synced","lines":[{"timeMs":5,"text":"la"}]})
+        );
+        let timed: LyricsDto =
+            Lyrics::Synced(pyxee_lyrics::parse_lrc("[00:01.00]<00:01.00>a <00:02.00>b")).into();
+        assert_eq!(
+            serde_json::to_value(&timed).unwrap(),
+            serde_json::json!({"kind":"synced","lines":[{"timeMs":1000,"text":"a b","words":[{"timeMs":1000,"text":"a "},{"timeMs":2000,"text":"b"}]}]})
         );
         assert_eq!(
             serde_json::to_value(LyricsDto::from(Lyrics::None)).unwrap(),

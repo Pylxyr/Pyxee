@@ -1,11 +1,26 @@
 import { describe, expect, it } from 'vitest';
-import { currentLine, sleepLabel } from './lyrics';
+import { currentLine, currentWord, sleepLabel } from './lyrics';
 
 const lines = [
   { timeMs: 1000, text: 'a' },
   { timeMs: 5000, text: 'b' },
   { timeMs: 9000, text: 'c' },
 ];
+
+describe('currentWord', () => {
+  const words = [
+    { timeMs: 1000, text: 'a ' },
+    { timeMs: 2000, text: 'b ' },
+    { timeMs: 3000, text: 'c' },
+  ];
+  it('is the last word that has started, -1 before the first and for a line without word timing', () => {
+    expect(currentWord(words, 999)).toBe(-1);
+    expect(currentWord(words, 1000)).toBe(0);
+    expect(currentWord(words, 2500)).toBe(1);
+    expect(currentWord(words, 9999)).toBe(2);
+    expect(currentWord([], 5000)).toBe(-1);
+  });
+});
 
 describe('currentLine', () => {
   it('is the last line that has started, and -1 before the first', () => {

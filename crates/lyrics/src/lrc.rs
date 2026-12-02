@@ -1,8 +1,9 @@
-use crate::Line;
+use crate::{Line, Word};
 
 /// Parses LRC text. Understands `[mm:ss.xx]`, `[mm:ss.xxx]`, `[mm:ss]` and `[m:ss:xx]`, several timestamps in front
 /// of one line, the `[offset:±ms]` tag (positive = lyrics come earlier, per the LRC convention), and ignores other
-/// tags (`[ar:..]`, `[ti:..]`) and enhanced per-word `<mm:ss.xx>` marks. The result is sorted by time.
+/// tags (`[ar:..]`, `[ti:..]`). Enhanced per-word `<mm:ss.xx>` marks are removed from the text and, on a line with
+/// one timestamp and at least two timed words, kept as `Line::words`. The result is sorted by time.
 #[must_use]
 pub fn parse_lrc(text: &str) -> Vec<Line> {
     let mut offset: i64 = 0;
@@ -25,16 +26,19 @@ pub fn parse_lrc(text: &str) -> Vec<Line> {
         if stamps.is_empty() {
             continue;
         }
-        let words = strip_word_marks(rest);
+        let several = stamps.len() > 1;
         for ms in stamps {
             // Saturating: the text comes from a web service, and a huge timestamp or offset must not wrap around.
             let t = i64::try_from(ms)
                 .unwrap_or(i64::MAX)
                 .saturating_sub(offset)
                 .max(0) as u64;
+            // Word times belong to one place in the song: a line repeated by several stamps keeps its text only.
+            let (text, words) = split_words(rest, t, offset);
             out.push(Line {
                 time_ms: t,
-                text: words.clone(),
+                text,
+                words: if several { Vec::new() } else { words },
             });
         }
     }
@@ -73,34 +77,133 @@ fn timestamp_ms(tag: &str) -> Option<u64> {
     min.checked_mul(60_000)?.checked_add(sec * 1000 + frac_ms)
 }
 
-/// Removes enhanced-LRC word marks such as `<00:12.34>` and squeezes the spaces they leave.
-fn strip_word_marks(s: &str) -> String {
+/// Lyrics from the text of a lyrics file: timed lines when it has timestamps, else the words alone, else nothing.
+#[must_use]
+pub fn from_text(text: &str) -> crate::Lyrics {
+    let lines = parse_lrc(text);
+    if !lines.is_empty() {
+        return crate::Lyrics::Synced(lines);
+    }
+    let plain = text.trim();
+    if plain.is_empty() {
+        crate::Lyrics::None
+    } else {
+        crate::Lyrics::Plain(plain.to_string())
+    }
+}
+
+/// The most words one line may be split into (more is not a song line; its words are then not timed).
+const MAX_WORDS: usize = 256;
+
+/// Squeezes runs of whitespace to one space, keeping whether there was any at the start and at the end.
+fn tidy(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
-    let mut chars = s.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c == '<' {
-            let mut mark = String::new();
-            let mut closed = false;
-            for n in chars.by_ref() {
-                if n == '>' {
-                    closed = true;
-                    break;
-                }
-                mark.push(n);
-            }
-            if closed && timestamp_ms(&mark).is_some() {
-                continue;
-            }
-            out.push('<');
-            out.push_str(&mark);
-            if closed {
-                out.push('>');
-            }
+    let mut space = false;
+    for c in s.chars() {
+        if c.is_whitespace() {
+            space = true;
         } else {
+            if space {
+                out.push(' ');
+            }
+            space = false;
             out.push(c);
         }
     }
-    out.split_whitespace().collect::<Vec<_>>().join(" ")
+    if space {
+        out.push(' ');
+    }
+    out
+}
+
+/// Splits the text of a lyric line at its enhanced-LRC word marks (`<00:12.34>`). Gives the line's text without the
+/// marks and, when at least two words carry a time and the times never go backwards, the words with their times
+/// (`line_ms` for text before the first mark). `offset` is the `[offset:]` tag, applied as for line times.
+fn split_words(s: &str, line_ms: u64, offset: i64) -> (String, Vec<Word>) {
+    let mut segments: Vec<(Option<u64>, String)> = vec![(None, String::new())];
+    let mut chars = s.chars();
+    while let Some(c) = chars.next() {
+        if c != '<' {
+            if let Some((_, t)) = segments.last_mut() {
+                t.push(c);
+            }
+            continue;
+        }
+        let mut mark = String::new();
+        let mut closed = false;
+        for n in chars.by_ref() {
+            if n == '>' {
+                closed = true;
+                break;
+            }
+            mark.push(n);
+        }
+        if closed && let Some(ms) = timestamp_ms(&mark) {
+            segments.push((Some(ms), String::new()));
+            continue;
+        }
+        if let Some((_, t)) = segments.last_mut() {
+            t.push('<');
+            t.push_str(&mark);
+            if closed {
+                t.push('>');
+            }
+        }
+    }
+    let text = tidy(&segments.iter().map(|(_, t)| t.as_str()).collect::<String>())
+        .trim()
+        .to_string();
+    if segments.len() < 2 {
+        return (text, Vec::new());
+    }
+    let shifted = |ms: u64| {
+        i64::try_from(ms)
+            .unwrap_or(i64::MAX)
+            .saturating_sub(offset)
+            .max(0) as u64
+    };
+    let mut words: Vec<Word> = Vec::new();
+    for (at, raw) in &segments {
+        let piece = tidy(raw);
+        if piece.trim().is_empty() {
+            // Only spaces: they belong to the word before.
+            if !piece.is_empty()
+                && let Some(last) = words.last_mut()
+                && !last.text.ends_with(' ')
+            {
+                last.text.push(' ');
+            }
+            continue;
+        }
+        let piece = match words.last() {
+            Some(prev) if prev.text.ends_with(' ') => piece.trim_start().to_string(),
+            _ => piece,
+        };
+        words.push(Word {
+            time_ms: at.map_or(line_ms, shifted),
+            text: piece,
+        });
+    }
+    if let Some(first) = words.first_mut() {
+        first.text = first.text.trim_start().to_string();
+    }
+    if let Some(last) = words.last_mut() {
+        last.text = last.text.trim_end().to_string();
+    }
+    let ordered = words.windows(2).all(|w| w[0].time_ms <= w[1].time_ms);
+    if words.len() < 2 || words.len() > MAX_WORDS || !ordered {
+        return (text, Vec::new());
+    }
+    (text, words)
+}
+
+/// Index of the word being sung in `line` at `pos_ms` (the last one that has started); `None` before the first word or
+/// when the line has no word timing.
+#[must_use]
+pub fn current_word(line: &Line, pos_ms: u64) -> Option<usize> {
+    line.words
+        .partition_point(|w| w.time_ms <= pos_ms)
+        .checked_sub(1)
 }
 
 /// Index of the line being sung at `pos_ms`: the last line whose time has passed; `None` before the first line.

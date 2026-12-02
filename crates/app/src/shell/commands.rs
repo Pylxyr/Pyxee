@@ -92,6 +92,18 @@ pub async fn lyrics_get(
     duration_ms: Option<u64>,
 ) -> LyricsDto {
     let shell = app.state::<ShellState>();
+    // A song on this PC may have its own lyrics file beside it (`Song.lrc`): that is the listener's own copy, so it comes
+    // first, needs no network and is read again each time (it may be edited while Pyxee runs).
+    if let Some(pyxee_sources::key::TrackKey::File(path)) = pyxee_sources::key::parse(&key) {
+        let path = std::path::PathBuf::from(path);
+        let own = tauri::async_runtime::spawn_blocking(move || {
+            pyxee_sources::local::read_lyrics_file(&path)
+        })
+        .await;
+        if let Ok(Some(text)) = own {
+            return pyxee_lyrics::from_text(&text).into();
+        }
+    }
     if let Some(hit) = shell.lyrics.lock().ok().and_then(|c| c.get(&key).cloned()) {
         return hit.into();
     }

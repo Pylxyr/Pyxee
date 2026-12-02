@@ -193,16 +193,7 @@ mod tests {
     }
 
     fn synced() -> Lyrics {
-        Lyrics::Synced(vec![
-            Line {
-                time_ms: 1000,
-                text: "first".into(),
-            },
-            Line {
-                time_ms: 2500,
-                text: String::new(),
-            },
-        ])
+        Lyrics::Synced(vec![Line::plain(1000, "first"), Line::plain(2500, "")])
     }
 
     #[test]

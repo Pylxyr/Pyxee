@@ -27,7 +27,7 @@ bottom; from 1440 px a **lane** (the queue) sits beside the page.
 - **Narrow**: page, then the dock (a one-line player with the seek line along its top edge), then the bottom bar. The search
   box and Settings are at the top of the page.
 Page margins grow at 1600 and 1920 px, and Now Playing has no width cap (a bigger cover and a wider queue column at 1280 and 1536 px).
-Click the cover (deck or dock) to open Now Playing (Up next / Lyrics / Related). Under its seek bar a small chip names the codec and bitrate of the stream that is playing (`Opus · 139 kbps`); the app reports it once the stream has opened (`stream-quality`, from what the source resolved), and no chip is shown until then. The same four destinations (`lib/destinations.ts`)
+Click the cover (deck or dock) to open Now Playing (Up next / Lyrics / Related). The Lyrics tab follows the song line by line; a line whose lyrics carry word timing (enhanced LRC, `<mm:ss.xx>` before each word) lights up word by word (`lyrics.words`, one timer for the next word or line, whichever is first). LRCLIB only gives line timing, so word timing comes from a lyrics file beside a song on this PC (`Song.lrc` next to `Song.flac`, UTF-8, at most 512 KiB, read before the network is asked). Under its seek bar a small chip names the codec and bitrate of the stream that is playing (`Opus · 139 kbps`); the app reports it once the stream has opened (`stream-quality`, from what the source resolved), and no chip is shown until then. The same four destinations (`lib/destinations.ts`)
 feed the dock and the bottom bar (`Navigation.svelte`, `layout="rail" | "bar"`).
 
 **The window frame is the system's.** The main window has the normal title bar and borders of the desktop (and a shadow); the page draws

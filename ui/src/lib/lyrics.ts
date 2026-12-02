@@ -1,4 +1,5 @@
 import type { LyricLineDto } from './bindings/LyricLineDto';
+import type { LyricWordDto } from './bindings/LyricWordDto';
 import type { SleepStatusDto } from './bindings/SleepStatusDto';
 
 /** Index of the line being sung at `positionMs` (the last one that has started); -1 before the first line. */
@@ -8,6 +9,18 @@ export function currentLine(lines: readonly LyricLineDto[], positionMs: number):
   while (lo < hi) {
     const mid = (lo + hi) >> 1;
     if (lines[mid]!.timeMs <= positionMs) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo - 1;
+}
+
+/** Index of the word being sung in a line that has word timing (the last one that has started); -1 before the first. */
+export function currentWord(words: readonly LyricWordDto[], positionMs: number): number {
+  let lo = 0;
+  let hi = words.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (words[mid]!.timeMs <= positionMs) lo = mid + 1;
     else hi = mid;
   }
   return lo - 1;

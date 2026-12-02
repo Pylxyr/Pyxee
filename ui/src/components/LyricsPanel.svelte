@@ -1,7 +1,7 @@
 <script lang="ts">
   import { player, STALE_AFTER_MS } from '$lib/player.svelte';
   import { lyricsStore } from '$lib/lyrics.svelte';
-  import { currentLine } from '$lib/lyrics';
+  import { currentLine, currentWord } from '$lib/lyrics';
   import { prefersReducedMotion } from '$lib/motion';
 
   let { active }: { active: boolean } = $props();
@@ -18,21 +18,29 @@
   // The line being sung. The position arrives once a second, so between reports the next change is timed here: one
   // timer, set for the moment the next line starts (nothing runs in between, and nothing while paused).
   let index = $state(-1);
+  // The word being sung in that line when the lyrics carry word timing (-1: none yet, or no word timing).
+  let wordIndex = $state(-1);
   let due = $state(0);
   $effect(() => {
     due;
     if (lyrics?.kind !== 'synced') {
       index = -1;
+      wordIndex = -1;
       return;
     }
     void player.positionMs; // a new report re-aligns the clock
     const now = player.estimatedPositionMs();
     const lines = lyrics.lines;
     index = currentLine(lines, now);
+    const words = lines[index]?.words;
+    wordIndex = words?.length ? currentWord(words, now) : -1;
+    // The next change is the next line or, inside a line with word timing, the next word: whichever comes first.
+    const nextWord = words?.[wordIndex + 1];
     const next = lines[index + 1];
+    const at = Math.min(next?.timeMs ?? Infinity, nextWord?.timeMs ?? Infinity);
     // Reports have stopped (the window was asleep): wait for the next one instead of timing off an old clock.
-    if (!player.isPlaying || !next || player.positionAgeMs() >= STALE_AFTER_MS) return;
-    const timer = setTimeout(() => due++, Math.max(0, next.timeMs - now));
+    if (!player.isPlaying || at === Infinity || player.positionAgeMs() >= STALE_AFTER_MS) return;
+    const timer = setTimeout(() => due++, Math.max(0, at - now));
     return () => clearTimeout(timer);
   });
 
@@ -74,7 +82,7 @@
             style="--d:{index < 0 ? 0 : Math.min(Math.abs(i - index), 4)}"
             data-current={i === index}
             onclick={() => player.seek(line.timeMs)}
-          >{line.text || '♪'}</button>
+          >{#if i === index && line.words?.length}{#each line.words as w, wi (wi)}<span class="lyric-word {wi <= wordIndex ? 'text-fg' : 'text-muted'}" data-sung={wi <= wordIndex}>{w.text}</span>{/each}{:else}{line.text || '♪'}{/if}</button>
         </li>
       {/each}
     </ol>

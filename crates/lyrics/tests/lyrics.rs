@@ -1,17 +1,12 @@
 use pyxee_lyrics::{
-    Candidate, Line, Lyrics, Query, clean_artist, clean_title, current_index, fetch, from_lrclib,
-    parse_lrc, pick_best,
+    Candidate, Line, Lyrics, Query, Word, clean_artist, clean_title, current_index, fetch,
+    from_lrclib, parse_lrc, pick_best,
 };
 use std::io::{Read, Write};
 use std::net::TcpListener;
 
 fn lines(ts: &[(u64, &str)]) -> Vec<Line> {
-    ts.iter()
-        .map(|(t, s)| Line {
-            time_ms: *t,
-            text: (*s).to_string(),
-        })
-        .collect()
+    ts.iter().map(|(t, s)| Line::plain(*t, s)).collect()
 }
 
 #[test]
@@ -328,4 +323,111 @@ fn the_cooldown_stops_asking_a_service_that_refused_and_ignores_harmless_errors(
     let mut u = Cooldown::default();
     u.record(&LyricsError::Unavailable(500), 0);
     assert!(b.remaining_secs(0) > u.remaining_secs(0));
+}
+
+// ---- word timing (enhanced LRC) ------------------------------------------------------------------------------
+
+fn words(line: &Line) -> Vec<(u64, &str)> {
+    line.words
+        .iter()
+        .map(|w| (w.time_ms, w.text.as_str()))
+        .collect()
+}
+
+#[test]
+fn a_line_with_word_marks_keeps_each_word_and_the_moment_it_starts() {
+    let l = parse_lrc("[00:10.00]<00:10.00>Hello <00:10.50>big  <00:11.25>world");
+    assert_eq!(l.len(), 1);
+    assert_eq!(l[0].text, "Hello big world");
+    assert_eq!(
+        words(&l[0]),
+        vec![(10_000, "Hello "), (10_500, "big "), (11_250, "world")]
+    );
+    let joined: String = l[0].words.iter().map(|w| w.text.as_str()).collect();
+    assert_eq!(joined, l[0].text, "the words joined are the line");
+}
+
+#[test]
+fn text_before_the_first_mark_starts_with_the_line_and_syllables_without_spaces_stay_joined() {
+    let l = parse_lrc("[00:05.00]Oh <00:05.40>hap<00:05.80>py <00:06.20>day");
+    assert_eq!(l[0].text, "Oh happy day");
+    assert_eq!(
+        words(&l[0]),
+        vec![
+            (5_000, "Oh "),
+            (5_400, "hap"),
+            (5_800, "py "),
+            (6_200, "day")
+        ]
+    );
+}
+
+#[test]
+fn words_follow_the_offset_tag_like_the_lines_do() {
+    let l = parse_lrc("[offset:500]\n[00:10.00]<00:10.00>a <00:11.00>b");
+    assert_eq!(l[0].time_ms, 9_500);
+    assert_eq!(words(&l[0]), vec![(9_500, "a "), (10_500, "b")]);
+}
+
+#[test]
+fn word_timing_is_dropped_when_it_cannot_be_trusted_but_the_text_stays() {
+    // One timed word is no more than the line itself.
+    let one = parse_lrc("[00:01.00]<00:01.00>Alone");
+    assert_eq!(one[0].text, "Alone");
+    assert_eq!(one[0].words, Vec::<Word>::new());
+    // Times that go backwards.
+    let back = parse_lrc("[00:01.00]<00:03.00>a <00:02.00>b");
+    assert_eq!(back[0].text, "a b");
+    assert_eq!(back[0].words, Vec::<Word>::new());
+    // A line repeated by several stamps has no single place for its words.
+    let twice = parse_lrc("[00:01.00][00:30.00]<00:01.00>a <00:01.50>b");
+    assert_eq!(twice.len(), 2);
+    assert!(twice.iter().all(|l| l.words.is_empty() && l.text == "a b"));
+    // Too many to be a lyric line.
+    let many = "<00:01.00>w ".repeat(300);
+    let big = parse_lrc(&format!("[00:00.00]{many}"));
+    assert_eq!(big[0].words, Vec::<Word>::new());
+    // A mark-like text that is not a time stays text.
+    let angle = parse_lrc("[00:01.00]a <3 b");
+    assert_eq!(angle[0].text, "a <3 b");
+}
+
+#[test]
+fn lines_without_marks_are_unchanged_and_serialise_without_a_words_entry() {
+    let l = parse_lrc("[00:01.00]plain line");
+    assert_eq!(l, vec![Line::plain(1_000, "plain line")]);
+    let json = serde_json::to_string(&l[0]).unwrap();
+    assert_eq!(json, r#"{"time_ms":1000,"text":"plain line"}"#);
+    let back: Line = serde_json::from_str(&json).unwrap();
+    assert_eq!(back, l[0]);
+    let timed = parse_lrc("[00:01.00]<00:01.00>a <00:02.00>b");
+    let back: Line = serde_json::from_str(&serde_json::to_string(&timed[0]).unwrap()).unwrap();
+    assert_eq!(
+        back, timed[0],
+        "lyrics kept on disk with word timing read back whole"
+    );
+}
+
+#[test]
+fn the_text_of_a_lyrics_file_becomes_timed_lines_plain_words_or_nothing() {
+    use pyxee_lyrics::from_text;
+    assert!(
+        matches!(from_text("[00:01.00]<00:01.00>a <00:02.00>b"), Lyrics::Synced(l) if l[0].words.len() == 2)
+    );
+    assert_eq!(
+        from_text("just words\nmore words"),
+        Lyrics::Plain("just words\nmore words".into())
+    );
+    assert_eq!(from_text("  \n "), Lyrics::None);
+}
+
+#[test]
+fn the_word_being_sung_is_the_last_one_that_has_started() {
+    use pyxee_lyrics::current_word;
+    let l = &parse_lrc("[00:10.00]<00:10.00>a <00:11.00>b <00:12.00>c")[0];
+    assert_eq!(current_word(l, 9_999), None);
+    assert_eq!(current_word(l, 10_000), Some(0));
+    assert_eq!(current_word(l, 11_500), Some(1));
+    assert_eq!(current_word(l, 99_000), Some(2));
+    assert_eq!(current_word(&Line::plain(0, "x"), 5), None);
 }
