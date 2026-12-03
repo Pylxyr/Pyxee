@@ -19,7 +19,8 @@
 use crate::ytmusic::parse_switch;
 use crate::{SourceError, StreamInfo, StreamMeta};
 use serde_json::{Value, json};
-use std::time::Duration;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 use ureq::http::header::{CONTENT_TYPE, COOKIE, RANGE, USER_AGENT};
 
 pub const ENDPOINT: &str = "https://www.youtube.com/youtubei/v1/player?prettyPrint=false";
@@ -48,21 +49,50 @@ pub fn direct_streams_allowed_from_env() -> bool {
 }
 
 /// Who the request says is asking.
-struct Client {
-    name: &'static str,
-    version: &'static str,
+#[derive(Debug)]
+pub struct Client {
+    /// What the setting [`CLIENTS_VAR`] and the probe tool call it: unique, upper case, no spaces.
+    pub key: &'static str,
+    /// `clientName` in the request.
+    pub name: &'static str,
+    pub version: &'static str,
     /// `X-YouTube-Client-Name`.
-    id: &'static str,
-    device_make: &'static str,
-    device_model: &'static str,
-    os_name: &'static str,
-    os_version: &'static str,
-    /// Also sent when the stream is fetched: the media host checks it.
-    user_agent: &'static str,
+    pub id: &'static str,
+    /// Also sent when the stream is fetched: the media host checks it. Empty parts are left out of the request.
+    pub user_agent: &'static str,
+    pub os_name: &'static str,
+    pub os_version: &'static str,
+    pub device_make: &'static str,
+    pub device_model: &'static str,
+    pub android_sdk: &'static str,
+    /// Asked at `music.youtube.com` instead of `www.youtube.com`.
+    pub music_host: bool,
+    /// Tried when a song is played. The clients left out (the web and TV ones) answer with addresses that need the
+    /// player's JavaScript or a proof-of-origin token; they are only asked by the probe tool, to see whether that
+    /// has changed.
+    pub ladder: bool,
 }
+
+const EMPTY: Client = Client {
+    key: "",
+    name: "",
+    version: "",
+    id: "",
+    user_agent: "",
+    os_name: "",
+    os_version: "",
+    device_make: "",
+    device_model: "",
+    android_sdk: "",
+    music_host: false,
+    ladder: true,
+};
+
+const UA_WEB: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36";
 
 /// yt-dlp's `visionos` client.
 const VISIONOS: Client = Client {
+    key: "VISIONOS",
     name: "VISIONOS",
     version: "1.02",
     id: "101",
@@ -71,24 +101,319 @@ const VISIONOS: Client = Client {
     os_name: "visionOS",
     os_version: "26.5.23O471",
     user_agent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
+    ..EMPTY
 };
 
+/// Every client the app and the probe know, in the order the app tries them. The first is the one that answers
+/// anonymously with plain addresses; the others follow `YumaPlayer`'s fallback list (its `YouTubeClient.kt`), each of
+/// which is a guess until the probe tool (`probeclients`) has shown it still answers.
+pub const CLIENTS: &[Client] = &[
+    VISIONOS,
+    Client {
+        key: "IOS",
+        name: "IOS",
+        version: "19.29.1",
+        id: "5",
+        device_make: "Apple",
+        device_model: "iPhone16,2",
+        os_name: "iOS",
+        os_version: "17.5.1.21F90",
+        user_agent: "com.google.ios.youtube/19.29.1 (iPhone16,2; U; CPU iOS 17_5_1 like Mac OS X;)",
+        ..EMPTY
+    },
+    Client {
+        key: "ANDROID",
+        name: "ANDROID",
+        version: "21.10.38",
+        id: "3",
+        device_make: "Google",
+        device_model: "Pixel 9 Pro",
+        os_name: "Android",
+        os_version: "15",
+        android_sdk: "35",
+        user_agent: "com.google.android.youtube/21.10.38 (Linux; U; Android 15; en_US; Pixel 9 Pro; Build/AP4A.250205.002; Cronet/132.0.6834.79) gzip",
+        ..EMPTY
+    },
+    Client {
+        key: "ANDROID_MUSIC",
+        name: "ANDROID_MUSIC",
+        version: "7.27.52",
+        id: "21",
+        device_make: "Google",
+        device_model: "Pixel 9 Pro",
+        os_name: "Android",
+        os_version: "15",
+        android_sdk: "35",
+        user_agent: "com.google.android.apps.youtube.music/7.27.52 (Linux; U; Android 15; en_US; Pixel 9 Pro; Build/AP4A.250205.002; Cronet/132.0.6834.79) gzip",
+        music_host: true,
+        ..EMPTY
+    },
+    Client {
+        key: "IOS_MUSIC",
+        name: "IOS_MUSIC",
+        version: "7.27.0",
+        id: "26",
+        device_make: "Apple",
+        device_model: "iPhone16,2",
+        os_name: "iOS",
+        os_version: "17.5.1.21F90",
+        user_agent: "com.google.ios.youtubemusic/7.27.0 (iPhone16,2; U; CPU iOS 17_5_1 like Mac OS X;)",
+        music_host: true,
+        ..EMPTY
+    },
+    Client {
+        key: "ANDROID_VR_1_61_48",
+        name: "ANDROID_VR",
+        version: "1.61.48",
+        id: "28",
+        device_make: "Oculus",
+        device_model: "Quest 3",
+        os_name: "Android",
+        os_version: "12",
+        android_sdk: "32",
+        user_agent: "com.google.android.apps.youtube.vr.oculus/1.61.48 (Linux; U; Android 12; en_US; Quest 3; Build/SQ3A.220605.009.A1; Cronet/132.0.6808.3)",
+        ..EMPTY
+    },
+    Client {
+        key: "ANDROID_VR_1_37",
+        name: "ANDROID_VR",
+        version: "1.37",
+        id: "28",
+        device_make: "Oculus",
+        device_model: "Quest 3",
+        os_name: "Android",
+        os_version: "12",
+        android_sdk: "32",
+        user_agent: "com.google.android.apps.youtube.vr.oculus/1.37 (Linux; U; Android 12; en_US; Quest 3; Build/SQ3A.220605.009.A1; Cronet/107.0.5284.2)",
+        ..EMPTY
+    },
+    Client {
+        key: "ANDROID_VR_1_43_32",
+        name: "ANDROID_VR",
+        version: "1.43.32",
+        id: "28",
+        device_make: "Oculus",
+        device_model: "Quest 3",
+        os_name: "Android",
+        os_version: "12",
+        android_sdk: "32",
+        user_agent: "com.google.android.apps.youtube.vr.oculus/1.43.32 (Linux; U; Android 12; en_US; Quest 3; Build/SQ3A.220605.009.A1; Cronet/107.0.5284.2)",
+        ..EMPTY
+    },
+    Client {
+        key: "ANDROID_CREATOR",
+        name: "ANDROID_CREATOR",
+        version: "23.47.101",
+        id: "14",
+        device_make: "Google",
+        device_model: "Pixel 9 Pro Fold",
+        os_name: "Android",
+        os_version: "15",
+        android_sdk: "35",
+        user_agent: "com.google.android.apps.youtube.creator/23.47.101 (Linux; U; Android 15; en_US; Pixel 9 Pro Fold; Build/AP3A.241005.015.A2; Cronet/132.0.6779.0)",
+        ..EMPTY
+    },
+    Client {
+        key: "ANDROID_TESTSUITE",
+        name: "ANDROID_TESTSUITE",
+        version: "1.9",
+        id: "30",
+        device_make: "Google",
+        device_model: "Pixel 9 Pro",
+        os_name: "Android",
+        os_version: "15",
+        android_sdk: "35",
+        user_agent: "com.google.android.youtube/1.9 (Linux; U; Android 15; en_US; Pixel 9 Pro; Build/AP4A.250205.002) gzip",
+        ..EMPTY
+    },
+    Client {
+        key: "ANDROID_UNPLUGGED",
+        name: "ANDROID_UNPLUGGED",
+        version: "8.49.0",
+        id: "29",
+        device_make: "Google",
+        device_model: "Pixel 9 Pro",
+        os_name: "Android",
+        os_version: "15",
+        android_sdk: "35",
+        user_agent: "com.google.android.apps.youtube.unplugged/8.49.0 (Linux; U; Android 15; en_US; Pixel 9 Pro; Build/AP4A.250205.002; Cronet/132.0.6834.79) gzip",
+        ..EMPTY
+    },
+    Client {
+        key: "IPADOS",
+        name: "IOS",
+        version: "19.22.3",
+        id: "5",
+        device_make: "Apple",
+        device_model: "iPad7,6",
+        os_name: "iPadOS",
+        os_version: "17.7.10.21H450",
+        user_agent: "com.google.ios.youtube/19.22.3 (iPad7,6; U; CPU iPadOS 17_7_10 like Mac OS X; en-US)",
+        ..EMPTY
+    },
+    Client {
+        key: "VISIONOS_0_1",
+        name: "VISIONOS",
+        version: "0.1",
+        id: "101",
+        device_make: "Apple",
+        device_model: "RealityDevice14,1",
+        os_name: "visionOS",
+        os_version: "1.3.21O771",
+        user_agent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15",
+        ..EMPTY
+    },
+    // The clients below are not tried when a song plays; see `Client::ladder`.
+    Client {
+        key: "WEB",
+        name: "WEB",
+        version: "2.20260708.00.00",
+        id: "1",
+        user_agent: UA_WEB,
+        ladder: false,
+        ..EMPTY
+    },
+    Client {
+        key: "WEB_REMIX",
+        name: "WEB_REMIX",
+        version: "1.20260213.01.00",
+        id: "67",
+        user_agent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0",
+        music_host: true,
+        ladder: false,
+        ..EMPTY
+    },
+    Client {
+        key: "WEB_CREATOR",
+        name: "WEB_CREATOR",
+        version: "1.20260114.00.00",
+        id: "62",
+        user_agent: UA_WEB,
+        ladder: false,
+        ..EMPTY
+    },
+    Client {
+        key: "TVHTML5",
+        name: "TVHTML5",
+        version: "7.20260114.00.00",
+        id: "7",
+        user_agent: "Mozilla/5.0(SMART-TV; Linux; Tizen 4.0.0.2) AppleWebkit/605.1.15 (KHTML, like Gecko) SamsungBrowser/9.2 TV Safari/605.1.15",
+        ladder: false,
+        ..EMPTY
+    },
+    Client {
+        key: "TVHTML5_SIMPLY_EMBEDDED_PLAYER",
+        name: "TVHTML5_SIMPLY_EMBEDDED_PLAYER",
+        version: "2.0",
+        id: "85",
+        user_agent: "Mozilla/5.0 (PlayStation; PlayStation 4/12.02) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.4 Safari/605.1.15",
+        ladder: false,
+        ..EMPTY
+    },
+];
+
+/// The ask at `music.youtube.com`, for the clients that are the music app's.
+pub const MUSIC_ENDPOINT: &str = "https://music.youtube.com/youtubei/v1/player?prettyPrint=false";
+/// The setting (environment variable) that narrows the clients tried when a song plays to the ones it lists, in the
+/// order given: `VISIONOS,IOS`. The probe tool prints the line to use. Empty or unset: every client of the ladder.
+pub const CLIENTS_VAR: &str = "PYXEE_STREAM_CLIENTS";
+/// Clients tried for one song before it is left to yt-dlp: every refusal is another request `YouTube` sees.
+const MAX_TRIES: usize = 3;
+/// A client that was refused is not asked again for this long.
+const COOLDOWN: Duration = Duration::from_mins(30);
+
+/// The clients [`CLIENTS_VAR`] names, in its order; the whole ladder when it is empty. Unknown names are logged and
+/// skipped, and a list with no known name is the whole ladder.
 #[must_use]
-pub fn request_body(id: &str) -> String {
-    let c = &VISIONOS;
-    json!({
-        "context": {
-            "client": {
-                "clientName": c.name,
-                "clientVersion": c.version,
-                "deviceMake": c.device_make,
-                "deviceModel": c.device_model,
-                "osName": c.os_name,
-                "osVersion": c.os_version,
-                "userAgent": c.user_agent,
-                "hl": "en",
+pub fn ladder_from(setting: Option<&str>) -> Vec<&'static Client> {
+    let all = || CLIENTS.iter().filter(|c| c.ladder).collect::<Vec<_>>();
+    let Some(list) = setting.map(str::trim).filter(|v| !v.is_empty()) else {
+        return all();
+    };
+    let named: Vec<&'static Client> = list
+        .split(',')
+        .map(str::trim)
+        .filter(|k| !k.is_empty())
+        .filter_map(|k| {
+            let found = CLIENTS.iter().find(|c| c.key.eq_ignore_ascii_case(k));
+            if found.is_none() {
+                log::warn!("{CLIENTS_VAR}: no client called {k:?}; skipped");
             }
-        },
+            found
+        })
+        .collect();
+    if named.is_empty() { all() } else { named }
+}
+
+/// What the app remembers between songs: the client that last gave a stream, and when each refused one may be
+/// asked again.
+#[derive(Default)]
+struct Memory {
+    last_good: Option<&'static str>,
+    cooling: Vec<(&'static str, Instant)>,
+}
+
+impl Memory {
+    /// `key` gave a stream.
+    fn served(&mut self, key: &'static str) {
+        self.last_good = Some(key);
+    }
+
+    /// `key` was refused: it rests until `until`, and is no longer the one tried first.
+    fn refused(&mut self, key: &'static str, until: Instant) {
+        self.cooling.retain(|(k, _)| *k != key);
+        self.cooling.push((key, until));
+        if self.last_good == Some(key) {
+            self.last_good = None;
+        }
+    }
+}
+
+fn memory() -> &'static Mutex<Memory> {
+    static M: OnceLock<Mutex<Memory>> = OnceLock::new();
+    M.get_or_init(|| Mutex::new(Memory::default()))
+}
+
+/// The clients to try for one song: the one that worked last first, then the ladder in order, without the ones
+/// still cooling down, at most [`MAX_TRIES`].
+fn plan(
+    ladder: &[&'static Client],
+    last_good: Option<&str>,
+    cooling: &[(&'static str, Instant)],
+    now: Instant,
+) -> Vec<&'static Client> {
+    let cold = |c: &&&'static Client| !cooling.iter().any(|(k, until)| *k == c.key && *until > now);
+    let first = ladder.iter().find(|c| Some(c.key) == last_good);
+    first
+        .into_iter()
+        .chain(ladder.iter().filter(|c| Some(c.key) != last_good))
+        .filter(cold)
+        .take(MAX_TRIES)
+        .copied()
+        .collect()
+}
+
+#[must_use]
+pub fn request_body_as(c: &Client, id: &str) -> String {
+    let mut client = json!({
+        "clientName": c.name,
+        "clientVersion": c.version,
+        "userAgent": c.user_agent,
+        "hl": "en",
+    });
+    for (key, value) in [
+        ("deviceMake", c.device_make),
+        ("deviceModel", c.device_model),
+        ("osName", c.os_name),
+        ("osVersion", c.os_version),
+        ("androidSdkVersion", c.android_sdk),
+    ] {
+        if !value.is_empty() {
+            client[key] = json!(value);
+        }
+    }
+    json!({
+        "context": { "client": client },
         "videoId": id,
         "contentCheckOk": true,
         "racyCheckOk": true,
@@ -96,21 +421,36 @@ pub fn request_body(id: &str) -> String {
     .to_string()
 }
 
-/// One POST to the `player` endpoint, answered with the body text.
-fn post(endpoint: &str, id: &str) -> Result<String, SourceError> {
-    let body = request_body(id);
+#[must_use]
+pub fn request_body(id: &str) -> String {
+    request_body_as(&VISIONOS, id)
+}
+
+/// Where `c` is asked, given the endpoint the source was built with (the real one, or a test server's).
+fn endpoint_for<'a>(c: &Client, endpoint: &'a str) -> &'a str {
+    if c.music_host && endpoint == ENDPOINT {
+        MUSIC_ENDPOINT
+    } else {
+        endpoint
+    }
+}
+
+/// One POST to the `player` endpoint as `c`, answered with the body text.
+pub fn post_as(c: &Client, endpoint: &str, id: &str) -> Result<String, SourceError> {
+    let body = request_body_as(c, id);
     // A question, not an action: a connection the server closed while it sat idle is simply tried again.
     let agent = crate::net::agent();
+    let url = endpoint_for(c, endpoint);
     let answer = pyxee_net::retry_stale(|| {
         agent
-            .post(endpoint)
+            .post(url)
             .config()
             .timeout_global(Some(TIMEOUT))
             .build()
-            .header(USER_AGENT, VISIONOS.user_agent)
+            .header(USER_AGENT, c.user_agent)
             .header(CONTENT_TYPE, "application/json")
-            .header("X-YouTube-Client-Name", VISIONOS.id)
-            .header("X-YouTube-Client-Version", VISIONOS.version)
+            .header("X-YouTube-Client-Name", c.id)
+            .header("X-YouTube-Client-Version", c.version)
             // The consent cookie the website sets once its banner is answered.
             .header(COOKIE, "SOCS=CAI")
             .send(&body)
@@ -160,13 +500,31 @@ struct Pick<'a> {
     ext: &'static str,
     acodec: &'static str,
     kbps: f64,
+    /// The size of the stream in bytes, when the answer says.
+    bytes: Option<u64>,
+}
+
+/// A number the answer gives as a string (`"213"`) or as a number.
+fn number_of(v: &Value, key: &str) -> Option<u64> {
+    let n = v.get(key)?;
+    n.as_u64().or_else(|| n.as_str()?.trim().parse().ok())
+}
+
+/// Whether the format is the short preview of a song (a clip of at most 90 seconds, or a tenth less than the whole)
+/// that `YouTube` serves when the full stream is withheld, such as for a premium-only song. The song's length is
+/// `length_ms`; a format that does not say how long it is, or a short song, is never taken for a preview.
+fn is_preview(format: &Value, length_ms: Option<u64>) -> bool {
+    let (Some(approx), Some(whole)) = (number_of(format, "approxDurationMs"), length_ms) else {
+        return false;
+    };
+    whole >= 90_000 && (1..=(whole * 9 / 10).min(90_000)).contains(&approx)
 }
 
 /// What `ytdlp::FORMAT_SELECTOR` asks for, over the answer's `adaptiveFormats`: Opus in `WebM`, else AAC-LC in M4A,
 /// stereo or mono, the best bitrate of the best kind. Formats without a plain `url` (a `signatureCipher` needs the
 /// player's JavaScript), the loudness-boosted copies and the dubbed audio tracks are left out. Anything else the build
 /// could decode is not offered by `YouTube` in practice, and yt-dlp is there if it ever is.
-fn choose(formats: &[Value]) -> Option<Pick<'_>> {
+fn choose(formats: &[Value], length_ms: Option<u64>) -> Option<Pick<'_>> {
     let mut picks: Vec<Pick<'_>> = formats
         .iter()
         .filter_map(|f| {
@@ -185,6 +543,9 @@ fn choose(formats: &[Value]) -> Option<Pick<'_>> {
             {
                 return None;
             }
+            if is_preview(f, length_ms) {
+                return None;
+            }
             let bits = f
                 .get("averageBitrate")
                 .or_else(|| f.get("bitrate"))
@@ -196,6 +557,7 @@ fn choose(formats: &[Value]) -> Option<Pick<'_>> {
                 ext,
                 acodec,
                 kbps: bits / 1000.0,
+                bytes: number_of(f, "contentLength"),
             })
         })
         .collect();
@@ -214,9 +576,10 @@ fn refusal(status: &Value) -> String {
     crate::scrub(reason)
 }
 
-/// Reads a `player` answer for the video `id`: the best stream the decoder plays, and what the answer says about the
-/// song. A video that is not playable, or has no plain address to offer, is an error the caller answers with yt-dlp.
-pub fn parse_player(body: &str, id: &str) -> Result<StreamInfo, SourceError> {
+/// Reads a `player` answer for the video `id`, asked as `client`: the best stream the decoder plays, and what the
+/// answer says about the song. A video that is not playable, or has no plain address to offer, is an error the caller
+/// answers with the next client, or yt-dlp.
+pub fn parse_player_as(client: &Client, body: &str, id: &str) -> Result<StreamInfo, SourceError> {
     let v: Value = serde_json::from_str(body).map_err(|e| SourceError::Parse(e.to_string()))?;
     let status = v.get("playabilityStatus").unwrap_or(&Value::Null);
     if status.get("status").and_then(Value::as_str) != Some("OK") {
@@ -233,7 +596,14 @@ pub fn parse_player(body: &str, id: &str) -> Result<StreamInfo, SourceError> {
         .pointer("/streamingData/adaptiveFormats")
         .and_then(Value::as_array)
         .map_or(&[][..], Vec::as_slice);
-    let pick = choose(formats)
+    let duration_secs = details
+        .get("lengthSeconds")
+        .and_then(Value::as_str)
+        .and_then(|s| s.parse::<f64>().ok())
+        .filter(|d| *d > 0.0);
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let length_ms = duration_secs.map(|d| (d * 1000.0) as u64);
+    let pick = choose(formats, length_ms)
         .ok_or_else(|| SourceError::Failed("no plain audio stream in the answer".into()))?;
     if !is_media_url(pick.url) {
         return Err(SourceError::Failed(
@@ -246,17 +616,12 @@ pub fn parse_player(body: &str, id: &str) -> Result<StreamInfo, SourceError> {
         .map(|a| a.strip_suffix(" - Topic").unwrap_or(a).trim())
         .filter(|a| !a.is_empty())
         .map(str::to_string);
-    let duration_secs = details
-        .get("lengthSeconds")
-        .and_then(Value::as_str)
-        .and_then(|s| s.parse::<f64>().ok())
-        .filter(|d| *d > 0.0);
     Ok(StreamInfo {
         url: pick.url.to_string(),
         ext: pick.ext.to_string(),
         acodec: Some(pick.acodec.to_string()),
         abr_kbps: Some(pick.kbps).filter(|k| *k > 0.0),
-        headers: vec![("User-Agent".to_string(), VISIONOS.user_agent.to_string())],
+        headers: vec![("User-Agent".to_string(), client.user_agent.to_string())],
         meta: StreamMeta {
             title: None,
             artist,
@@ -265,25 +630,38 @@ pub fn parse_player(body: &str, id: &str) -> Result<StreamInfo, SourceError> {
                 details.get("thumbnail").unwrap_or(&Value::Null),
                 Some(id),
             ),
+            loudness_db: loudness_of(&v),
         },
     })
 }
 
-/// Asks the media host for the first byte of `stream`, which is what opening it does. An address the host refuses
-/// (this client's URLs need something this network does not have, or the answer was stale) must not be handed to the
-/// player: it would fail there, where yt-dlp can no longer be asked. Refused here, the caller asks yt-dlp instead.
-fn probe(stream: &StreamInfo) -> Result<(), SourceError> {
+/// [`parse_player_as`] for the first client.
+pub fn parse_player(body: &str, id: &str) -> Result<StreamInfo, SourceError> {
+    parse_player_as(&VISIONOS, body, id)
+}
+
+/// How much louder than the reference level `YouTube` says the song is (`playerConfig.audioConfig.loudnessDb`; a
+/// negative number is a quiet song). Not every client reports it.
+fn loudness_of(answer: &Value) -> Option<f64> {
+    answer
+        .pointer("/playerConfig/audioConfig/loudnessDb")
+        .and_then(Value::as_f64)
+        .filter(|d| d.is_finite() && d.abs() <= 60.0)
+}
+
+/// One ranged GET of `url` with `headers`: whether the media host hands out those bytes.
+fn range_get(url: &str, headers: &[(String, String)], range: &str) -> Result<(), SourceError> {
     let agent = crate::net::agent();
     let answer = pyxee_net::retry_stale(|| {
         let mut req = agent
-            .get(&stream.url)
+            .get(url)
             .config()
             .timeout_global(Some(TIMEOUT))
             .build();
-        for (k, v) in &stream.headers {
+        for (k, v) in headers {
             req = req.header(k.as_str(), v.as_str());
         }
-        req.header(RANGE, "bytes=0-0").call()
+        req.header(RANGE, range).call()
     });
     match answer {
         Ok(_) => Ok(()),
@@ -295,11 +673,274 @@ fn probe(stream: &StreamInfo) -> Result<(), SourceError> {
     }
 }
 
-/// The audio stream of the video `id`, asked of `endpoint` (see [`ENDPOINT`]) and checked to be fetchable.
-pub fn fetch_stream(endpoint: &str, id: &str) -> Result<StreamInfo, SourceError> {
-    let stream = parse_player(&post(endpoint, id)?, id)?;
+/// Asks the media host for the first byte of `stream`, which is what opening it does. An address the host refuses
+/// (this client's URLs need something this network does not have, or the answer was stale) must not be handed to the
+/// player: it would fail there, where yt-dlp can no longer be asked. Refused here, the caller asks yt-dlp instead.
+fn probe(stream: &StreamInfo) -> Result<(), SourceError> {
+    range_get(&stream.url, &stream.headers, "bytes=0-0")
+}
+
+/// How a client fared for one video, as the probe tool reports it. The stream address is kept private: it carries a
+/// signature and is never printed.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Diagnosis {
+    pub client: &'static str,
+    /// What the `player` request came to: `HTTP 200`, `HTTP 403`, `rate limited`, `offline`.
+    pub answer: String,
+    /// `OK`, or the status and reason the answer refused with.
+    pub playability: Option<String>,
+    /// Audio formats the answer offers with a plain address, and those that need the player's cipher.
+    pub audio_plain: usize,
+    pub audio_ciphered: usize,
+    /// The format Pyxee would play: `webm/opus 135 kbps`.
+    pub pick: Option<String>,
+    pub length_secs: Option<f64>,
+    /// The longest `approxDurationMs` any audio format claims, in milliseconds.
+    pub approx_ms: Option<u64>,
+    /// Every format Pyxee could play is the short clip `YouTube` serves instead of a withheld song.
+    pub preview: bool,
+    pub loudness_db: Option<f64>,
+    /// The media host's answer to the first byte of the stream, and to one from the middle of it.
+    pub first_byte: Option<String>,
+    pub mid_stream: Option<String>,
+    pub millis: u128,
+    url: Option<String>,
+    bytes: Option<u64>,
+}
+
+/// The verdict on one client.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Verdict {
+    /// A stream that opens at both ends: use it.
+    Pass,
+    /// A stream that opens at the start but is refused in the middle (or could not be tried there): a song may stop.
+    Partial,
+    /// No stream.
+    Fail,
+}
+
+impl Diagnosis {
+    #[must_use]
+    pub fn verdict(&self) -> Verdict {
+        let ok = |t: &Option<String>| t.as_deref().is_some_and(|t| t.starts_with("ok"));
+        match (ok(&self.first_byte), ok(&self.mid_stream)) {
+            (true, true) => Verdict::Pass,
+            (true, false) => Verdict::Partial,
+            _ => Verdict::Fail,
+        }
+    }
+
+    /// Why a client that failed did, in a few words.
+    #[must_use]
+    pub fn why(&self) -> String {
+        if self.answer != "HTTP 200" {
+            return self.answer.clone();
+        }
+        match self.playability.as_deref() {
+            Some("OK") | None => {}
+            Some(p) => return p.to_string(),
+        }
+        if self.preview {
+            return "only the short preview".into();
+        }
+        if self.pick.is_none() {
+            return if self.audio_ciphered > 0 && self.audio_plain == 0 {
+                "formats need the cipher".into()
+            } else {
+                "no playable audio format".into()
+            };
+        }
+        self.first_byte
+            .iter()
+            .chain(self.mid_stream.iter())
+            .find(|t| !t.starts_with("ok"))
+            .cloned()
+            .unwrap_or_default()
+    }
+}
+
+/// Reads one `player` answer as the probe tool reports it: what it offers and what Pyxee would take from it. It
+/// touches no network.
+#[must_use]
+pub fn analyse(client: &Client, body: &str, id: &str) -> Diagnosis {
+    let mut d = Diagnosis {
+        client: client.key,
+        answer: "HTTP 200".into(),
+        ..Diagnosis::default()
+    };
+    let Ok(v) = serde_json::from_str::<Value>(body) else {
+        d.playability = Some("the answer is not JSON".into());
+        return d;
+    };
+    let status = v.get("playabilityStatus").unwrap_or(&Value::Null);
+    let state = status.get("status").and_then(Value::as_str).unwrap_or("?");
+    d.playability = Some(if state == "OK" {
+        "OK".into()
+    } else {
+        format!("{state}: {}", refusal(status))
+    });
+    let details = v.get("videoDetails").unwrap_or(&Value::Null);
+    d.length_secs = details
+        .get("lengthSeconds")
+        .and_then(Value::as_str)
+        .and_then(|s| s.parse::<f64>().ok())
+        .filter(|l| *l > 0.0);
+    d.loudness_db = loudness_of(&v);
+    let formats = v
+        .pointer("/streamingData/adaptiveFormats")
+        .and_then(Value::as_array)
+        .map_or(&[][..], Vec::as_slice);
+    let audio: Vec<&Value> = formats
+        .iter()
+        .filter(|f| {
+            f.get("mimeType")
+                .and_then(Value::as_str)
+                .is_some_and(|m| m.starts_with("audio/"))
+        })
+        .collect();
+    d.audio_plain = audio.iter().filter(|f| f.get("url").is_some()).count();
+    d.audio_ciphered = audio
+        .iter()
+        .filter(|f| f.get("url").is_none() && f.get("signatureCipher").is_some())
+        .count();
+    d.approx_ms = audio
+        .iter()
+        .filter_map(|f| number_of(f, "approxDurationMs"))
+        .max();
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let length_ms = d.length_secs.map(|l| (l * 1000.0) as u64);
+    let candidates = choose(formats, None);
+    let pick = choose(formats, length_ms);
+    d.preview =
+        pick.is_none() && candidates.is_some() && formats.iter().any(|f| is_preview(f, length_ms));
+    if state == "OK"
+        && details.get("videoId").and_then(Value::as_str) == Some(id)
+        && let Some(p) = pick
+        && is_media_url(p.url)
+    {
+        d.pick = Some(format!(
+            "{}/{} {:.0} kbps",
+            p.ext,
+            p.acodec.split('.').next().unwrap_or(p.acodec),
+            p.kbps
+        ));
+        d.url = Some(p.url.to_string());
+        d.bytes = p.bytes;
+    }
+    d
+}
+
+/// Asks as `client` for the video `id` and tries the stream it gives, at its start and in its middle. One request
+/// for the answer and two for the bytes: the probe tool's whole cost per client and song.
+#[must_use]
+pub fn diagnose(client: &Client, id: &str) -> Diagnosis {
+    let started = Instant::now();
+    let mut d = match post_as(client, ENDPOINT, id) {
+        Ok(body) => analyse(client, &body, id),
+        Err(e) => Diagnosis {
+            client: client.key,
+            answer: match e {
+                SourceError::RateLimited => "rate limited".into(),
+                SourceError::Offline => "offline".into(),
+                other => crate::scrub(&other.to_string()),
+            },
+            ..Diagnosis::default()
+        },
+    };
+    if let Some(url) = d.url.clone() {
+        let headers = [("User-Agent".to_string(), client.user_agent.to_string())];
+        let say = |r: Result<(), SourceError>| match r {
+            Ok(()) => "ok".to_string(),
+            Err(SourceError::RateLimited) => "rate limited".to_string(),
+            Err(SourceError::Offline) => "offline".to_string(),
+            Err(e) => crate::scrub(&e.to_string()),
+        };
+        d.first_byte = Some(say(range_get(&url, &headers, "bytes=0-0")));
+        d.mid_stream = Some(match d.bytes {
+            Some(n) if n > 2 => {
+                let at = n / 2;
+                say(range_get(&url, &headers, &format!("bytes={at}-{at}")))
+            }
+            _ => "skipped (the answer gives no size)".into(),
+        });
+    }
+    d.millis = started.elapsed().as_millis();
+    d
+}
+
+/// The audio stream of the video `id`, asked of `endpoint` (see [`ENDPOINT`]) as `client` and checked to be
+/// fetchable.
+pub fn fetch_stream_as(
+    client: &Client,
+    endpoint: &str,
+    id: &str,
+) -> Result<StreamInfo, SourceError> {
+    let stream = parse_player_as(client, &post_as(client, endpoint, id)?, id)?;
     probe(&stream)?;
     Ok(stream)
+}
+
+/// The audio stream of the video `id`: the clients of the ladder in turn (see [`plan`]) until one gives a stream the
+/// media host hands out. A rate limit or being offline ends it at once (every other client would meet it too); any
+/// other failure is this client's, which then rests for a while.
+pub fn fetch_stream(endpoint: &str, id: &str) -> Result<StreamInfo, SourceError> {
+    fetch_stream_from(
+        &ladder_from(std::env::var(CLIENTS_VAR).ok().as_deref()),
+        endpoint,
+        id,
+    )
+}
+
+fn fetch_stream_from(
+    ladder: &[&'static Client],
+    endpoint: &str,
+    id: &str,
+) -> Result<StreamInfo, SourceError> {
+    // What is learned about the clients is about YouTube; a test server's answers are its own.
+    let local = Mutex::new(Memory::default());
+    let memory = if endpoint == ENDPOINT {
+        memory()
+    } else {
+        &local
+    };
+    let lock = || {
+        memory
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    };
+    let tries = {
+        let m = lock();
+        plan(ladder, m.last_good, &m.cooling, Instant::now())
+    };
+    let mut last = SourceError::Failed("no client to ask".into());
+    // Whether some client got an answer: being offline is then one request's bad luck, not the state of the network.
+    let mut answered = false;
+    for client in tries {
+        match fetch_stream_as(client, endpoint, id) {
+            Ok(stream) => {
+                lock().served(client.key);
+                return Ok(stream);
+            }
+            Err(e @ SourceError::RateLimited) => return Err(e),
+            Err(SourceError::Offline) if !answered => return Err(SourceError::Offline),
+            // An error after an answer was had: the answer's error is the one to report.
+            Err(SourceError::Offline) => {}
+            Err(e) => {
+                answered = true;
+                log::info!(
+                    "resolve: {} gave no stream ({})",
+                    client.key,
+                    crate::scrub(&e.to_string())
+                );
+                // A video that is unavailable is unavailable to every client: that says nothing about this one.
+                if !matches!(e, SourceError::Unavailable(_)) {
+                    lock().refused(client.key, Instant::now() + COOLDOWN);
+                }
+                last = e;
+            }
+        }
+    }
+    Err(last)
 }
 
 #[cfg(test)]
@@ -509,7 +1150,7 @@ mod tests {
     #[test]
     fn asking_sends_the_client_headers_and_tells_http_failures_apart() {
         let (url, request) = testserver::once(200, "<html>");
-        assert!(matches!(post(&url, ID), Ok(b) if b == "<html>"));
+        assert!(matches!(post_as(&VISIONOS, &url, ID), Ok(b) if b == "<html>"));
         let sent = request.recv_timeout(Duration::from_secs(5)).unwrap();
         let low = sent.to_lowercase();
         assert!(sent.starts_with("POST /youtubei/v1/search"), "{sent}");
@@ -519,14 +1160,17 @@ mod tests {
         assert!(low.contains("socs=cai") && sent.contains(ID), "{sent}");
 
         let (url, _) = testserver::once(429, "{}");
-        assert_eq!(post(&url, ID), Err(SourceError::RateLimited));
+        assert_eq!(post_as(&VISIONOS, &url, ID), Err(SourceError::RateLimited));
         let (url, _) = testserver::once(403, "{}");
-        assert!(matches!(post(&url, ID), Err(SourceError::Failed(_))));
+        assert!(matches!(
+            post_as(&VISIONOS, &url, ID),
+            Err(SourceError::Failed(_))
+        ));
         let gone = {
             let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
             format!("http://{}/", l.local_addr().unwrap())
         };
-        assert_eq!(post(&gone, ID), Err(SourceError::Offline));
+        assert_eq!(post_as(&VISIONOS, &gone, ID), Err(SourceError::Offline));
     }
 
     #[test]
@@ -563,5 +1207,252 @@ mod tests {
         for off in ["0", "off", "FALSE", " no "] {
             assert!(!direct_streams_allowed(Some(off)), "{off}");
         }
+    }
+
+    fn client(key: &str) -> &'static Client {
+        CLIENTS.iter().find(|c| c.key == key).unwrap()
+    }
+
+    #[test]
+    fn the_table_has_every_client_once_with_what_a_request_needs() {
+        assert_eq!(CLIENTS.len(), 18);
+        let mut keys: Vec<&str> = CLIENTS.iter().map(|c| c.key).collect();
+        keys.sort_unstable();
+        keys.dedup();
+        assert_eq!(keys.len(), CLIENTS.len(), "a key is used twice");
+        for c in CLIENTS {
+            assert!(
+                !c.name.is_empty() && !c.version.is_empty() && !c.id.is_empty(),
+                "{}",
+                c.key
+            );
+            assert!(c.user_agent.len() > 10, "{}", c.key);
+        }
+        // The first client of the ladder is the one that was used before the ladder existed.
+        assert_eq!(CLIENTS[0].key, VISIONOS.key);
+        assert!(
+            CLIENTS
+                .iter()
+                .filter(|c| !c.ladder)
+                .all(|c| c.key.starts_with("WEB") || c.key.starts_with("TVHTML5"))
+        );
+    }
+
+    #[test]
+    fn a_request_names_its_client_and_leaves_out_what_it_does_not_have() {
+        let body: Value = serde_json::from_str(&request_body_as(client("IOS"), ID)).unwrap();
+        let c = &body["context"]["client"];
+        assert_eq!(c["clientName"], "IOS");
+        assert_eq!(c["osName"], "iOS");
+        assert!(c.get("androidSdkVersion").is_none());
+        let body: Value =
+            serde_json::from_str(&request_body_as(client("ANDROID_MUSIC"), ID)).unwrap();
+        assert_eq!(body["context"]["client"]["clientName"], "ANDROID_MUSIC");
+        let body: Value = serde_json::from_str(&request_body_as(client("WEB"), ID)).unwrap();
+        assert!(body["context"]["client"].get("deviceModel").is_none());
+        assert_eq!(body["videoId"], ID);
+    }
+
+    #[test]
+    fn the_music_clients_ask_the_music_host_and_only_for_the_player_endpoint() {
+        assert_eq!(endpoint_for(client("IOS_MUSIC"), ENDPOINT), MUSIC_ENDPOINT);
+        assert_eq!(endpoint_for(client("IOS"), ENDPOINT), ENDPOINT);
+        // A test server (or any other endpoint) is asked as given.
+        assert_eq!(
+            endpoint_for(client("IOS_MUSIC"), "http://127.0.0.1:1/"),
+            "http://127.0.0.1:1/"
+        );
+    }
+
+    #[test]
+    fn another_client_is_asked_with_its_own_headers_and_its_user_agent_goes_to_the_player() {
+        let c = client("IOS");
+        let (url, request) = testserver::once(200, "{}");
+        post_as(c, &url, ID).unwrap();
+        let low = request
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap()
+            .to_lowercase();
+        assert!(
+            low.contains(&format!("x-youtube-client-name: {}", c.id)),
+            "{low}"
+        );
+        assert!(
+            low.contains(&format!("user-agent: {}", c.user_agent.to_lowercase())),
+            "{low}"
+        );
+        let s = parse_player_as(c, &answer(vec![opus(251, 135)]), ID).unwrap();
+        assert_eq!(s.headers[0].1, c.user_agent);
+    }
+
+    #[test]
+    fn the_ladder_follows_the_setting_and_falls_back_to_all_of_it() {
+        let all = ladder_from(None);
+        assert_eq!(all.len(), CLIENTS.iter().filter(|c| c.ladder).count());
+        assert!(all.iter().all(|c| c.ladder));
+        assert_eq!(ladder_from(Some("  ")).len(), all.len());
+        let keys = |l: Vec<&Client>| l.iter().map(|c| c.key).collect::<Vec<_>>();
+        assert_eq!(
+            keys(ladder_from(Some("ios, visionos"))),
+            ["IOS", "VISIONOS"]
+        );
+        assert_eq!(keys(ladder_from(Some("nope,IOS"))), ["IOS"]);
+        // A client outside the default ladder can be asked for by name.
+        assert_eq!(keys(ladder_from(Some("WEB"))), ["WEB"]);
+        assert_eq!(ladder_from(Some("nope,also-nope")).len(), all.len());
+    }
+
+    #[test]
+    fn the_plan_puts_the_last_good_client_first_skips_resting_ones_and_stops_at_three() {
+        let ladder = ladder_from(None);
+        let now = Instant::now();
+        let later = now + Duration::from_secs(60);
+        let keys = |p: Vec<&Client>| p.iter().map(|c| c.key).collect::<Vec<_>>();
+        let fresh = keys(plan(&ladder, None, &[], now));
+        assert_eq!(fresh.len(), MAX_TRIES);
+        assert_eq!(fresh[0], ladder[0].key);
+        let good = ladder[4].key;
+        let p = keys(plan(&ladder, Some(good), &[], now));
+        assert_eq!(p[0], good);
+        assert_eq!(p.len(), MAX_TRIES);
+        assert!(!p[1..].contains(&good));
+        let resting = [(ladder[0].key, later), (ladder[1].key, later)];
+        assert_eq!(keys(plan(&ladder, None, &resting, now))[0], ladder[2].key);
+        // A rest that is over no longer counts.
+        let over = [(
+            ladder[0].key,
+            now.checked_sub(Duration::from_secs(1)).unwrap(),
+        )];
+        assert_eq!(keys(plan(&ladder, None, &over, now))[0], ladder[0].key);
+        // A resting last-good client is not tried first either.
+        let p = keys(plan(
+            &ladder,
+            Some(ladder[0].key),
+            &[(ladder[0].key, later)],
+            now,
+        ));
+        assert_eq!(p[0], ladder[1].key);
+    }
+
+    #[test]
+    fn a_refused_client_rests_and_loses_its_place_and_a_served_one_gets_it() {
+        let mut m = Memory::default();
+        let until = Instant::now() + COOLDOWN;
+        m.served("IOS");
+        assert_eq!(m.last_good, Some("IOS"));
+        m.refused("IOS", until);
+        assert_eq!(m.last_good, None);
+        m.refused("IOS", until);
+        assert_eq!(m.cooling.len(), 1, "one entry per client");
+        m.served("ANDROID");
+        m.refused("IOS", until);
+        assert_eq!(m.last_good, Some("ANDROID"));
+    }
+
+    fn with_approx(ms: &str) -> Value {
+        audio(
+            251,
+            "audio/webm; codecs=\"opus\"",
+            135,
+            &json!({ "approxDurationMs": ms }),
+        )
+    }
+
+    #[test]
+    fn a_short_clip_of_a_long_song_is_a_preview_and_is_not_played() {
+        // 213 s song: 30 s and 90 s clips are previews, the whole song and a slightly short one are not.
+        for clip in ["30000", "89999", "90000"] {
+            assert!(is_preview(&with_approx(clip), Some(213_000)), "{clip}");
+            assert!(
+                parse_player(&answer(vec![with_approx(clip)]), ID).is_err(),
+                "{clip}"
+            );
+        }
+        for whole in ["213000", "205000", "191701"] {
+            assert!(!is_preview(&with_approx(whole), Some(213_000)), "{whole}");
+            assert!(
+                parse_player(&answer(vec![with_approx(whole)]), ID).is_ok(),
+                "{whole}"
+            );
+        }
+        // Without a length on either side nothing is judged; a song under 90 s is never a preview.
+        assert!(!is_preview(&with_approx("30000"), None));
+        assert!(!is_preview(&opus(251, 135), Some(213_000)));
+        assert!(!is_preview(&with_approx("30000"), Some(60_000)));
+        // Another format of the same answer that is whole is still played.
+        let s = parse_player(&answer(vec![with_approx("30000"), aac(140, 129)]), ID).unwrap();
+        assert!(s.url.contains("itag=140"), "{}", s.url);
+    }
+
+    #[test]
+    fn the_loudness_the_answer_reports_is_kept_when_it_is_believable() {
+        let with = |db: Value| {
+            let mut a: Value = serde_json::from_str(&answer(vec![opus(251, 135)])).unwrap();
+            a["playerConfig"] = json!({ "audioConfig": { "loudnessDb": db } });
+            a.to_string()
+        };
+        let db = |body: String| parse_player(&body, ID).unwrap().meta.loudness_db;
+        assert_eq!(db(with(json!(-6.9))), Some(-6.9));
+        assert_eq!(db(with(json!(1.5))), Some(1.5));
+        assert_eq!(db(with(json!(900.0))), None);
+        assert_eq!(db(with(json!("loud"))), None);
+        assert_eq!(db(answer(vec![opus(251, 135)])), None);
+    }
+
+    #[test]
+    fn the_diagnosis_counts_formats_and_says_why_a_client_failed() {
+        let c = client("IOS");
+        let mut ciphered = opus(251, 135);
+        ciphered.as_object_mut().unwrap().remove("url");
+        ciphered["signatureCipher"] = json!("s=x&url=https%3A%2F%2Fy");
+        let d = analyse(c, &answer(vec![ciphered.clone(), aac(140, 129)]), ID);
+        assert_eq!((d.audio_plain, d.audio_ciphered), (1, 1));
+        assert_eq!(d.pick.as_deref(), Some("m4a/mp4a 129 kbps"));
+        assert_eq!(d.length_secs, Some(213.0));
+        assert_eq!(d.playability.as_deref(), Some("OK"));
+        // Nothing was tried yet: not a pass.
+        assert_eq!(d.verdict(), Verdict::Fail);
+
+        assert_eq!(
+            analyse(c, &answer(vec![ciphered]), ID).why(),
+            "formats need the cipher"
+        );
+
+        let d = analyse(c, &answer(vec![with_approx("30000")]), ID);
+        assert!(d.preview && d.pick.is_none());
+        assert_eq!(d.approx_ms, Some(30_000));
+        assert_eq!(d.why(), "only the short preview");
+
+        let body =
+            json!({ "playabilityStatus": { "status": "LOGIN_REQUIRED", "reason": "Sign in" } })
+                .to_string();
+        assert_eq!(analyse(c, &body, ID).why(), "LOGIN_REQUIRED: Sign in");
+        assert!(analyse(c, "<html>", ID).playability.is_some());
+        assert_eq!(
+            analyse(c, &answer(vec![opus(251, 135)]), "zzz12345678").pick,
+            None
+        );
+    }
+
+    #[test]
+    fn the_verdict_needs_both_ends_of_the_stream() {
+        let refused = "the media host refused the stream address (HTTP 403)";
+        let with = |a: &str, b: &str| Diagnosis {
+            first_byte: Some(a.into()),
+            mid_stream: Some(b.into()),
+            pick: Some("webm/opus 135 kbps".into()),
+            answer: "HTTP 200".into(),
+            ..Diagnosis::default()
+        };
+        assert_eq!(with("ok", "ok").verdict(), Verdict::Pass);
+        assert_eq!(with("ok", refused).verdict(), Verdict::Partial);
+        assert_eq!(with("ok", refused).why(), refused);
+        assert_eq!(with("offline", "ok").verdict(), Verdict::Fail);
+        assert_eq!(Diagnosis::default().verdict(), Verdict::Fail);
+        let no_answer = Diagnosis {
+            answer: "offline".into(),
+            ..Diagnosis::default()
+        };
+        assert_eq!(no_answer.why(), "offline");
     }
 }

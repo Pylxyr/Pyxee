@@ -17,9 +17,15 @@
 ## How playback works now
 1. `StartTrack` flushes the pipeline, resolves the stream (URLs cached 15 minutes), opens it and queues it.
    libav (a minimal static FFmpeg linked into the app; no ffmpeg process) is the only decoder. The stream address comes
-   from YouTube's own `player` endpoint first (`innertube.rs`: one request in this process, as the `VISIONOS` client,
-   which needs no JavaScript runtime and no proof-of-origin token; the address is checked with a one-byte request before
-   it is used) and from yt-dlp when that gives nothing (any failure except a rate limit or being offline).
+   from YouTube's own `player` endpoint first (`innertube.rs`: one request in this process, which needs no JavaScript
+   runtime and no proof-of-origin token; the address is checked with a one-byte request before it is used) and from
+   yt-dlp when that gives nothing (any failure except a rate limit or being offline). Which client the request is made
+   as is a table of 18 (`innertube::CLIENTS`); the 13 that can answer anonymously with plain addresses form a ladder:
+   the client that worked last is asked first, then the rest in order, at most three per song, and one that was refused
+   rests for 30 minutes. A format that is only the short preview of a long song (`approxDurationMs` of at most 90 s
+   and below nine tenths of the song) is never picked. The answer's `loudnessDb` is kept in the stream's metadata.
+   `PYXEE_STREAM_CLIENTS` narrows the ladder (`VISIONOS,IOS`). To see which clients answer on a given network, run
+   `cargo run --release -p pyxee-spike --bin probeclients` and read `probe-report.md` (see `development.md`).
    `PYXEE_DIRECT_STREAMS=0` (developer builds) leaves it to yt-dlp alone. Both ask for Opus in WebM first and AAC-LC in
    M4A second; a stream it cannot read fails with the format named in the log and the song is skipped (see "In-process
    libav" below). The player request goes through the same gate as yt-dlp runs (below). Autoplay works the same way: the songs that follow a song are asked of YouTube Music's own `next` endpoint (its radio) first and of yt-dlp's mix when that fails or lists nothing (`PYXEE_YTMUSIC_DIRECT=0` leaves it to yt-dlp).
@@ -69,6 +75,17 @@ The slider (0-100) is sent to the engine at start-up and on every change (`set_v
 gain of percent squared (50% is -12 dB, which sounds like "half as loud") and ramps from the previous gain across each buffer,
 so changing it never clicks. While nothing is playing the gain simply follows the setting, so a quiet setting never blips loudly
 at the start of the next track (this bug was caught by a test). Muting keeps tracks advancing and announced; only the sound stops.
+
+## SponsorBlock
+Off by default (**Settings -> Playback**; `ShellSettings::sponsorblock` in `shell.json`: on/off, categories, optional server). For a
+`yt:` song the app asks the SponsorBlock server for its marked ranges by hash prefix (`pyxee_sources::sponsorblock`: the first 4 hex
+digits of the video id's SHA-256, the chosen categories, the `skip` action only; the answer is filtered to the exact video, to
+the categories asked for, and to ranges timed on a video as long as the song, then sorted and merged). The lookup runs on its own
+thread when the song is started or prefetched (`SponsorBlock::want`, in `crates/app/src/sponsor.rs`), is kept for the last 96
+songs, and is not repeated for a minute after a failure; a change of settings drops what was found. The engine checks the heard
+position on every poll (100 ms mid-song) and steps over a range with an in-place seek (`Skipper`): once per range, 120 ms before
+it would be heard, not again after a seek by the listener (a seek into a range plays it through; nothing is stepped over for
+1.5 s after any seek), and to the next song when the range runs to within 0.5 s of the end. Songs from the PC are never looked up.
 
 ## Equalizer
 Ten peaking filters (one octave wide, centres 31 Hz to 16 kHz, RBJ cookbook biquads in `f64`) plus a preamp, in

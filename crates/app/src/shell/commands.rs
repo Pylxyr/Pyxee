@@ -5,14 +5,14 @@
 
 use super::dto::{
     AudioDeviceDto, AudioDevicesDto, EqDto, LyricsDto, ShellSettingsDto, SleepSettingDto,
-    SleepStateDto, SleepStatusDto,
+    SleepStateDto, SleepStatusDto, SponsorBlockDto,
 };
 use super::{ShellState, UiPrefsState, flyout, mini, sleep};
 use crate::audio_cache::AudioCache;
 use crate::state::{AppState, now_ms};
 use pyxee_audio::output::{DeviceIdent, list_outputs};
 use pyxee_lyrics::{LRCLIB, Lyrics, Query, fetch};
-use pyxee_shell::settings::{EqSettings, OUTPUT_DEVICE_ID_MAX};
+use pyxee_shell::settings::{EqSettings, OUTPUT_DEVICE_ID_MAX, SponsorBlockSettings};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -347,6 +347,48 @@ pub fn eq_set(app: AppHandle, eq: EqDto, save: bool) -> Result<EqDto, String> {
         shell.save_settings();
     }
     Ok(EqDto::from(&eq))
+}
+
+#[tauri::command]
+pub fn sponsorblock_get(app: AppHandle) -> SponsorBlockDto {
+    let shell = app.state::<ShellState>();
+    let settings = shell
+        .settings
+        .lock()
+        .map(|s| SponsorBlockDto::from(&s.sponsorblock));
+    settings.unwrap_or_else(|_| SponsorBlockDto::from(&SponsorBlockSettings::default()))
+}
+
+/// Sets `SponsorBlock`: the categories are cleaned up and a server address that is not plain `https` is refused, so
+/// what is saved is what is used. Takes effect at the next look at the song that plays.
+#[tauri::command]
+pub fn sponsorblock_set(
+    app: AppHandle,
+    settings: SponsorBlockDto,
+) -> Result<SponsorBlockDto, String> {
+    let api_url = pyxee_sources::sponsorblock::normalize_api_url(&settings.api_url)
+        .ok_or("The server address must start with https:// and have no login, query or #.")?;
+    let saved = SponsorBlockSettings {
+        enabled: settings.enabled,
+        categories: pyxee_sources::sponsorblock::sanitize_categories(&settings.categories),
+        // The public server is kept as "empty", so a later default change is followed.
+        api_url: if api_url == pyxee_sources::sponsorblock::DEFAULT_API {
+            String::new()
+        } else {
+            api_url
+        },
+    };
+    app.state::<crate::state::AppState>()
+        .sponsorblock
+        .configure(saved.enabled, &saved.categories, &saved.api_url);
+    let shell = app.state::<ShellState>();
+    shell
+        .settings
+        .lock()
+        .map_err(|_| "Settings are unavailable.".to_string())?
+        .sponsorblock = saved.clone();
+    shell.save_settings();
+    Ok(SponsorBlockDto::from(&saved))
 }
 
 #[tauri::command]

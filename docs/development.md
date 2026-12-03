@@ -33,6 +33,7 @@ your own copy instead, set `PYXEE_YTDLP` to its path, or put `yt-dlp.exe` next t
 | `PYXEE_COOKIES` | Path to a Netscape-format `cookies.txt`. A logged-in session is much less likely to get HTTP 429 or "sign in to confirm you're not a bot". yt-dlp may rewrite this file. A path that is not an existing file is ignored (with a warning). |
 | `PYXEE_COOKIES_FROM_BROWSER` | yt-dlp's `BROWSER[+KEYRING][:PROFILE][::CONTAINER]`, e.g. `firefox`. Ignored if `PYXEE_COOKIES` is usable. Chromium browsers on Windows often lock their cookie store; an exported `cookies.txt` is more reliable. |
 | `PYXEE_DIRECT_STREAMS` | `0`/`off`: every song's stream address is found by yt-dlp alone. Unset (the default): Pyxee asks YouTube's own `player` endpoint first and uses yt-dlp only when that gives nothing (see `engine.md`). |
+| `PYXEE_STREAM_CLIENTS` | Comma list of client names (`VISIONOS,IOS,ANDROID_MUSIC`, any case) that narrows which `player` clients are tried for a song and in what order. Unset or empty: the whole ladder. A name that is not in `innertube::CLIENTS` is logged and skipped. `probeclients` prints the line that fits a network. |
 | `PYXEE_LOG` | `error`, `warn`, `info`, `debug`, `trace`. Unset (the default) or `off`: logging is off, no log file or folder is made and Settings has no Diagnostics section. A panic still writes `logs/last-panic.txt`. |
 | `PYXEE_DISCORD_CLIENT_ID` | Build time only: the Discord application ID (17 to 20 digits) baked into the build, which turns on Rich Presence ("Listening to Pyxee" with the current song). Unset: the feature is off. Not read at run time. See `shell.md`. |
 | `PYXEE_LASTFM_API_KEY`, `PYXEE_LASTFM_API_SECRET` | Build time only: the Last.fm API account's key and shared secret (32 hex characters each, from <https://www.last.fm/api/account/create>) baked into the build, which makes Settings > "Scrobble what I play to Last.fm" work. Both unset: the toggle only says scrobbling is not available. Set both or neither. Not read at run time; never logged. |
@@ -159,3 +160,18 @@ skips the whole-program step. The Linux package (`packaging/arch/PKGBUILD`) uses
 with symbols stripped) with `RUSTFLAGS="-C target-cpu=<_march>"`, and builds FFmpeg with `PYXEE_FF_MARCH=<_march>` (see
 `scripts/build-ffmpeg.sh`). The installer sets no `target-cpu`: it has to run on any x86-64 PC.
 `tauri build` on Linux does not work yet: `tauri.conf.json` lists only the `nsis` bundle.
+
+## Probing the stream clients
+
+YouTube changes which of its app clients it serves without notice. `probeclients` asks as every client in
+`innertube::CLIENTS` for two songs and tries the stream each one picks, at its first byte and at one from its middle:
+
+```
+cargo run --release -p pyxee-spike --bin probeclients
+cargo run --release -p pyxee-spike --bin probeclients -- --id <video id> --only IOS,VISIONOS --out report.md
+```
+
+It makes 3 requests per client and song (about 110 for the defaults) one second apart, and writes a Markdown report
+(default `probe-report.md`) with a PASS / PARTIAL / FAIL verdict per client, why the others failed (cipher needed, only
+the preview, 403 from the media host, ...), whether `loudnessDb` was reported, and the `PYXEE_STREAM_CLIENTS` line to
+use. No stream address, cookie or IP address is written. Exit code 1 if no client passes.

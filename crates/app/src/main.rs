@@ -23,6 +23,7 @@ mod runner;
 mod session;
 mod shell;
 mod sim;
+mod sponsor;
 mod state;
 mod tools;
 mod updater;
@@ -256,6 +257,7 @@ fn main() {
                 volume: pyxee_audio::pipeline::Volume::default(),
                 crossfade: pyxee_audio::pipeline::Crossfade::default(),
                 eq: pyxee_audio::eq::EqControl::default(),
+                sponsorblock: sponsor::SponsorBlock::default(),
                 library: Mutex::new(library),
                 source,
                 player: Mutex::new(player),
@@ -395,6 +397,8 @@ fn main() {
             shell::commands::ui_prefs_set,
             shell::commands::eq_get,
             shell::commands::eq_set,
+            shell::commands::sponsorblock_get,
+            shell::commands::sponsorblock_set,
             shell::commands::flyout_hide,
             shell::commands::flyout_open_main,
             shell::commands::mini_toggle,

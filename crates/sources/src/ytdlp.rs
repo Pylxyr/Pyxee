@@ -952,6 +952,7 @@ impl MusicSource for YtDlpSource {
                 artist: r.artist,
                 duration_secs: r.duration_secs,
                 thumbnail: r.thumbnail,
+                loudness_db: None,
             },
         })
     }

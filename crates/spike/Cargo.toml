@@ -18,6 +18,10 @@ path = "src/main.rs"
 name = "livecheck"
 path = "src/bin/livecheck.rs"
 
+[[bin]]
+name = "probeclients"
+path = "src/bin/probeclients.rs"
+
 [dependencies]
 pyxee-audio.workspace = true
 pyxee-sources.workspace = true

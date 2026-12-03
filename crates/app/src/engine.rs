@@ -6,6 +6,7 @@
 //! channel tagged with a generation, so results for a track the user already skipped are dropped.
 
 use crate::audio_cache::AudioCache;
+use crate::sponsor::SponsorBlock;
 use pyxee_audio::AudioError;
 use pyxee_audio::decode::{LibavSource, SampleSource};
 use pyxee_audio::eq::EqControl;
@@ -13,6 +14,7 @@ use pyxee_audio::gapless::{FailKind, PreparedTrack};
 use pyxee_audio::http::{CompletionHook, HttpRangeSource};
 use pyxee_audio::pipeline::{Consumer, Crossfade, PipeEvent, Pipeline, Volume};
 use pyxee_core::{Command, Effect, EngineEvent, EntryId, Failure, Heard, Track, TrackDetails};
+use pyxee_sources::sponsorblock::Skipper;
 use pyxee_sources::{MusicSource, SourceError, StreamInfo, StreamMeta, TrackInfo};
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -33,6 +35,8 @@ const POLL_IDLE: Duration = Duration::from_millis(250);
 const BUSY_AFTER_COMMAND: Duration = Duration::from_secs(2);
 /// A song this close to its end is watched closely: the next one becomes audible, and the UI hears of it, at once.
 const NEAR_END_MS: u64 = 4_000;
+/// A part to step over that ends this close to the end of the song takes the player to the next song instead.
+const END_JOIN_MS: u64 = 500;
 
 /// Where the engine reports to. The app forwards these to the `Player`.
 pub trait Host: Send + Sync + 'static {
@@ -208,6 +212,15 @@ pub struct Engine {
     stalled_since: Option<(EntryId, Instant)>,
     /// Polling stays quick until then (set by every command).
     busy_until: Instant,
+    /// The parts of a song that are stepped over (`None`: there is no such thing, as in most tests).
+    sponsor: Option<SponsorBlock>,
+    skipper: Skipper,
+    /// The settings of `sponsor` as last looked at: a change sends the lookup for the song that plays again.
+    sponsor_seen: u64,
+    /// The song `skipper` is following.
+    skip_id: Option<EntryId>,
+    /// Where `skipper`'s clock starts.
+    started: Instant,
 }
 
 impl Engine {
@@ -256,7 +269,17 @@ impl Engine {
             seen_underruns: 0,
             stalled_since: None,
             busy_until: Instant::now(),
+            sponsor: None,
+            skipper: Skipper::default(),
+            sponsor_seen: 0,
+            skip_id: None,
+            started: Instant::now(),
         }
+    }
+
+    /// Turns on stepping over the parts of a song that are not the song (see `sponsor`).
+    pub fn set_sponsorblock(&mut self, sponsor: SponsorBlock) {
+        self.sponsor = Some(sponsor);
     }
 
     /// Hand this to the output device.
@@ -396,6 +419,7 @@ impl Engine {
             }
             Effect::Prefetch { id, track } => {
                 log::info!("prefetch: \"{}\" ({})", track.title, track.key);
+                self.want_ranges(&track);
                 self.prefetch_req = Some((id, track.key.clone()));
                 self.known.insert(id, track.clone());
                 self.spawn_prefetch(id, track.key);
@@ -432,28 +456,8 @@ impl Engine {
                 self.paused = false;
             }
             Effect::Seek { ms } => {
-                // Jump inside the song that is playing now. Its "audible again" is not a new track.
-                if let Some((id, track)) = self.current.clone() {
-                    log::info!("seek: \"{}\" ({}) to {} ms", track.title, track.key, ms);
-                    if self.pipeline.seek_in_place(id, ms) {
-                        // The song stays open: nothing is resolved, opened or downloaded again, the connection and
-                        // everything already downloaded are reused, and a song queued behind it stays queued.
-                        self.suppress_heard = false;
-                        self.skip_audible_for = Some(id);
-                        self.offsets.insert(id, ms);
-                        self.audible.remove(&id);
-                        self.stalled_since = None;
-                    } else {
-                        // Not possible (the song is not the one in the pipeline any more, its source cannot seek
-                        // in place, or the producer is waiting on the network): open it again at the offset.
-                        self.start(id, &track, ms, true);
-                        if let Some((pid, pkey)) = self.prefetch_req.clone() {
-                            self.spawn_prefetch(pid, pkey);
-                        }
-                    }
-                } else {
-                    log::warn!("seek to {ms} ms ignored: no song is playing");
-                }
+                self.note_listener_seek(ms);
+                self.seek_now(ms);
             }
             Effect::NeedRadio { seed, count } => {
                 let (source, tx) = (Arc::clone(&self.source), self.work_tx.clone());
@@ -464,6 +468,32 @@ impl Engine {
                 });
             }
             Effect::Persist => {}
+        }
+    }
+
+    /// Moves inside the song that is playing to `ms`.
+    fn seek_now(&mut self, ms: u64) {
+        // Jump inside the song that is playing now. Its "audible again" is not a new track.
+        if let Some((id, track)) = self.current.clone() {
+            log::info!("seek: \"{}\" ({}) to {} ms", track.title, track.key, ms);
+            if self.pipeline.seek_in_place(id, ms) {
+                // The song stays open: nothing is resolved, opened or downloaded again, the connection and
+                // everything already downloaded are reused, and a song queued behind it stays queued.
+                self.suppress_heard = false;
+                self.skip_audible_for = Some(id);
+                self.offsets.insert(id, ms);
+                self.audible.remove(&id);
+                self.stalled_since = None;
+            } else {
+                // Not possible (the song is not the one in the pipeline any more, its source cannot seek
+                // in place, or the producer is waiting on the network): open it again at the offset.
+                self.start(id, &track, ms, true);
+                if let Some((pid, pkey)) = self.prefetch_req.clone() {
+                    self.spawn_prefetch(pid, pkey);
+                }
+            }
+        } else {
+            log::warn!("seek to {ms} ms ignored: no song is playing");
         }
     }
 
@@ -489,6 +519,7 @@ impl Engine {
         self.prefetched = None;
         self.known.insert(id, track.clone());
         self.current = Some((id, track.clone()));
+        self.want_ranges(track);
         if !is_seek {
             self.prefetch_req = None;
         }
@@ -534,6 +565,7 @@ impl Engine {
         self.prefetch_req = None;
         self.known.insert(id, track.clone());
         self.current = Some((id, track.clone()));
+        self.want_ranges(track);
         true
     }
 
@@ -908,6 +940,74 @@ impl Engine {
             .engine_event(EngineEvent::Position { id, ms: total });
     }
 
+    /// Asks for the parts of `track` that are not the song, so they are known by the time they are reached.
+    fn want_ranges(&self, track: &Track) {
+        if let Some(sb) = &self.sponsor {
+            sb.want(&track.key, track.duration_ms);
+        }
+    }
+
+    fn clock_ms(&self) -> u64 {
+        u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX)
+    }
+
+    /// The listener moved within the song: a part that holds the new position is played through, not stepped over.
+    fn note_listener_seek(&mut self, to_ms: u64) {
+        let Some(sb) = &self.sponsor else {
+            return;
+        };
+        let Some((id, track)) = &self.current else {
+            return;
+        };
+        if self.skip_id != Some(*id) {
+            self.skip_id = Some(*id);
+            self.skipper.reset();
+        }
+        let segments = sb.segments(&track.key).unwrap_or_default();
+        self.skipper.user_seek(&segments, to_ms, self.clock_ms());
+    }
+
+    /// Steps over the part of the song at `at_ms` (what is heard of `id`) if it is one that is not the song: a jump
+    /// to its end, or to the next song when the part runs to the end of this one.
+    fn skip_if_due(&mut self, id: EntryId, at_ms: u64) {
+        let Some(sb) = self.sponsor.clone() else {
+            return;
+        };
+        if self.paused || self.suppress_heard {
+            return;
+        }
+        let Some(track) = self.known.get(&id) else {
+            return;
+        };
+        let (key, length) = (track.key.clone(), track.duration_ms);
+        let version = sb.version();
+        if version != self.sponsor_seen {
+            self.sponsor_seen = version;
+            sb.want(&key, length);
+        }
+        if self.skip_id != Some(id) {
+            self.skip_id = Some(id);
+            self.skipper.reset();
+        }
+        let Some(segments) = sb.segments(&key) else {
+            return;
+        };
+        let Some(to) = self.skipper.check(&segments, at_ms, self.clock_ms()) else {
+            return;
+        };
+        log::info!(
+            "sponsorblock: {} {} ms -> {} ms",
+            self.describe(id),
+            at_ms,
+            to
+        );
+        if length.is_some_and(|total| to + END_JOIN_MS >= total) {
+            self.host.command(Command::Next);
+        } else {
+            self.seek_now(to);
+        }
+    }
+
     fn tick(&mut self) {
         let now = Instant::now();
         let underruns = self.pipeline.underruns();
@@ -925,6 +1025,7 @@ impl Engine {
                 self.stalled_since = None;
                 self.host.engine_event(EngineEvent::Recovered { id: sid });
             }
+            self.skip_if_due(id, self.offsets.get(&id).copied().unwrap_or(0) + ms);
             self.report_position_if_new_second();
         }
         if underruns != self.seen_underruns {

@@ -12,6 +12,7 @@ import type { TrackDto } from './bindings/TrackDto';
 import type { WindowInfoDto } from './bindings/WindowInfoDto';
 import type { LyricsDto } from './bindings/LyricsDto';
 import type { EqDto } from './bindings/EqDto';
+import type { SponsorBlockDto } from './bindings/SponsorBlockDto';
 import type { ShellSettingsDto } from './bindings/ShellSettingsDto';
 import type { SleepSettingDto } from './bindings/SleepSettingDto';
 import type { SleepStateDto } from './bindings/SleepStateDto';
@@ -303,6 +304,16 @@ export class MockBackend extends MockLibrary implements Backend {
     this.eqCalls.push({ eq: { ...eq, gains: [...eq.gains] }, save });
     this.eq = { ...eq, gains: [...eq.gains] };
     return { ...this.eq, gains: [...this.eq.gains] };
+  }
+  sponsorBlock: SponsorBlockDto = { enabled: false, categories: ['music_offtopic', 'sponsor', 'selfpromo', 'interaction'], apiUrl: '' };
+  /** Every `sponsorBlockSet` call. */
+  sponsorBlockCalls: SponsorBlockDto[] = [];
+  async sponsorBlockGet() { return { ...this.sponsorBlock, categories: [...this.sponsorBlock.categories] }; }
+  async sponsorBlockSet(s: SponsorBlockDto) {
+    if (s.apiUrl && !/^https:\/\/[^\s?#@]+$/i.test(s.apiUrl.trim())) throw 'The server address must start with https:// and have no login, query or #.';
+    this.sponsorBlockCalls.push({ ...s, categories: [...s.categories] });
+    this.sponsorBlock = { ...s, apiUrl: s.apiUrl.trim().replace(/\/+$/, ''), categories: [...s.categories] };
+    return { ...this.sponsorBlock, categories: [...this.sponsorBlock.categories] };
   }
   trayCalls: string[] = [];
   async flyoutHide() { this.trayCalls.push('flyoutHide'); }

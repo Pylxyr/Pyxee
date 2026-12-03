@@ -1049,6 +1049,7 @@ fn the_streams_own_metadata_fills_in_artist_length_and_cover_in_the_queue() {
                     artist: Some("Lowtide".into()),
                     duration_secs: Some(2.0),
                     thumbnail: Some("https://big/cover.jpg".into()),
+                    loudness_db: None,
                 },
                 ..Default::default()
             })
@@ -1729,5 +1730,115 @@ fn a_song_that_failed_to_load_does_not_keep_the_quick_poll_going_while_idle() {
         r.engine.poll_interval(),
         Duration::from_millis(250),
         "nothing is being waited for after the failure"
+    );
+}
+
+/// A rig whose engine steps over the given parts of `a_44k.wav` (2 s long), as if `SponsorBlock` had found them.
+fn rig_with_ranges(enabled: bool, ranges: &[(u64, u64)]) -> (Rig, Track) {
+    use crate::sponsor::SponsorBlock;
+    use pyxee_sources::sponsorblock::Segment;
+    let mut r = Rig::new(TestSource::local());
+    let track = file_track("a_44k.wav");
+    let sb = SponsorBlock::default();
+    sb.configure(enabled, &["sponsor".to_string()], "");
+    sb.preload(
+        &track.key,
+        ranges
+            .iter()
+            .map(|&(a, b)| Segment {
+                start_ms: a,
+                end_ms: b,
+            })
+            .collect(),
+    );
+    r.engine.set_sponsorblock(sb);
+    r.cmd(Command::SetAutoplay(false));
+    (r, track)
+}
+
+fn heard_seconds(r: &Rig) -> f64 {
+    r.samples.len() as f64 / 2.0 / 48_000.0
+}
+
+#[test]
+fn a_part_that_is_not_the_song_is_stepped_over() {
+    let (mut r, track) = rig_with_ranges(true, &[(300, 1000)]);
+    r.cmd(Command::PlayTracks {
+        tracks: vec![track],
+        start: 0,
+    });
+    assert!(r.run_until(10, |r| r.snapshot().transport == Transport::Idle));
+    let heard = heard_seconds(&r);
+    assert!(
+        (1.0..1.5).contains(&heard),
+        "about 0.2 s, then the last second: heard {heard} s of 2 s"
+    );
+}
+
+#[test]
+fn nothing_is_stepped_over_while_it_is_off() {
+    let (mut r, track) = rig_with_ranges(false, &[(500, 1500)]);
+    r.cmd(Command::PlayTracks {
+        tracks: vec![track],
+        start: 0,
+    });
+    assert!(r.run_until(10, |r| r.snapshot().transport == Transport::Idle));
+    assert!(heard_seconds(&r) > 1.9, "heard {} s", heard_seconds(&r));
+}
+
+#[test]
+fn a_seek_into_a_part_plays_it_instead_of_stepping_over_it() {
+    let (mut r, track) = rig_with_ranges(true, &[(500, 1500)]);
+    r.cmd(Command::PlayTracks {
+        tracks: vec![track],
+        start: 0,
+    });
+    assert!(r.run_until(10, |r| r.snapshot().audible.is_some()));
+    // Paused, nothing is stepped over: the listener moves into the part and plays on from there.
+    r.cmd(Command::Pause);
+    r.run_for(50);
+    r.cmd(Command::Seek(700));
+    r.run_for(50);
+    r.cmd(Command::Resume);
+    let before = r.samples.len();
+    assert!(r.run_until(10, |r| r.snapshot().transport == Transport::Idle));
+    let after = (r.samples.len() - before) as f64 / 2.0 / 48_000.0;
+    assert!(
+        (1.2..1.45).contains(&after),
+        "1.3 s remain after 0.7 s and none of them is stepped over: {after} s"
+    );
+}
+
+#[test]
+fn a_part_that_runs_to_the_end_goes_on_to_the_next_song() {
+    use crate::sponsor::SponsorBlock;
+    use pyxee_sources::sponsorblock::Segment;
+    let mut r = Rig::new(TestSource::local());
+    let (a, b) = (file_track("a_44k.wav"), file_track("b_48k.wav"));
+    let sb = SponsorBlock::default();
+    sb.configure(true, &["sponsor".to_string()], "");
+    sb.preload(
+        &a.key,
+        vec![Segment {
+            start_ms: 1200,
+            end_ms: 2000,
+        }],
+    );
+    r.engine.set_sponsorblock(sb);
+    r.cmd(Command::SetAutoplay(false));
+    r.cmd(Command::PlayTracks {
+        tracks: vec![a, b],
+        start: 0,
+    });
+    assert!(r.run_until(10, |r| r.snapshot().transport == Transport::Idle));
+    let ids = r.entry_ids();
+    assert!(
+        r.audible_log.contains(&Some(ids[1])),
+        "the second song played"
+    );
+    let heard = heard_seconds(&r);
+    assert!(
+        (2.9..3.6).contains(&heard),
+        "1.1 s of the first and all 2 s of the second: heard {heard} s"
     );
 }

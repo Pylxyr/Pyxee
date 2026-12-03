@@ -9,6 +9,7 @@ pub mod key;
 pub mod local;
 mod net;
 mod scrub;
+pub mod sponsorblock;
 pub mod suggest;
 pub mod ytdlp;
 pub mod ytmusic;
@@ -187,6 +188,8 @@ pub struct StreamMeta {
     pub artist: Option<String>,
     pub duration_secs: Option<f64>,
     pub thumbnail: Option<String>,
+    /// How far from `YouTube`'s reference level the song is mastered (negative: quieter), when the answer says.
+    pub loudness_db: Option<f64>,
 }
 
 pub trait MusicSource: Send + Sync {

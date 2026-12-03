@@ -1,7 +1,7 @@
 //! UI-facing types for the shell features (generated TypeScript lives in `ui/src/lib/bindings`).
 
 use pyxee_lyrics::Lyrics;
-use pyxee_shell::settings::{EqSettings, ShellSettings};
+use pyxee_shell::settings::{EqSettings, ShellSettings, SponsorBlockSettings};
 use pyxee_shell::sleep::{SleepSetting, SleepStatus};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -207,6 +207,26 @@ impl From<EqDto> for EqSettings {
             gains: d.gains,
         }
         .sanitized()
+    }
+}
+
+/// `SponsorBlock`: on or off, the categories stepped over and the server (empty: the public one).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SponsorBlockDto {
+    pub enabled: bool,
+    pub categories: Vec<String>,
+    pub api_url: String,
+}
+
+impl From<&SponsorBlockSettings> for SponsorBlockDto {
+    fn from(s: &SponsorBlockSettings) -> Self {
+        Self {
+            enabled: s.enabled,
+            categories: s.categories.clone(),
+            api_url: s.api_url.clone(),
+        }
     }
 }
 

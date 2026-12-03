@@ -175,9 +175,21 @@ fn apply_saved_equalizer(app: &AppHandle) {
     }
 }
 
+/// `SponsorBlock` as it was saved, handed to the audio side before the first song plays.
+fn apply_saved_sponsorblock(app: &AppHandle) {
+    let shell = app.state::<ShellState>();
+    let saved = shell.settings.lock().ok().map(|s| s.sponsorblock.clone());
+    if let Some(sb) = saved {
+        app.state::<crate::state::AppState>()
+            .sponsorblock
+            .configure(sb.enabled, &sb.categories, &sb.api_url);
+    }
+}
+
 /// Called once from `setup`, after `AppState` is managed.
 pub fn init(app: &AppHandle, args: &[String]) {
     apply_saved_equalizer(app);
+    apply_saved_sponsorblock(app);
     let cli = parse_args(args);
     let hide_to_tray = cli.autostart
         && app

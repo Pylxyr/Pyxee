@@ -16,6 +16,7 @@
   import { relatedStore } from '$lib/related.svelte';
   import { sleep } from '$lib/sleep.svelte';
   import { eq } from '$lib/eq.svelte';
+  import { sponsorBlock } from '$lib/sponsorblock.svelte';
   import { shellSettings } from '$lib/shell.svelte';
   import { updates } from '$lib/updates.svelte';
   import { hasOwnWindow, tauriWindowControls, type WindowControls } from '$lib/windowControls';
@@ -84,6 +85,7 @@
       void initPlatform(backend);
       void shellSettings.init(backend);
       void eq.init(backend);
+      void sponsorBlock.init(backend);
       // With "Check for updates on startup" on (Settings -> Updates; off by default), look for a newer Pyxee once, now;
       // the changelog opens by itself if there is one. Nothing is sent to GitHub otherwise.
       void updates.init(backend).catch(() => {}).then(() => {

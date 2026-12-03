@@ -69,6 +69,8 @@ export const noShell = {
   sleepExtend: async () => {},
   sleepGet: async () => ({ status: null }),
   onSleep: async () => () => {},
+  sponsorBlockGet: async () => ({ enabled: false, categories: ['music_offtopic', 'sponsor', 'selfpromo', 'interaction'], apiUrl: '' }),
+  sponsorBlockSet: async (s: { enabled: boolean; categories: string[]; apiUrl: string }) => s,
   eqGet: async () => ({ enabled: false, preamp: 0, gains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] }),
   eqSet: async (eq: { enabled: boolean; preamp: number; gains: number[] }) => eq,
   shellGet: async () => ({ closeToTray: false, startWithWindows: false, toastOnChange: false, trayControls: false, flyoutOnClick: true, discordPresence: false, lastfmScrobbling: false, checkPrereleases: false }),

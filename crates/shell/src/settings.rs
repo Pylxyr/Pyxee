@@ -49,6 +49,30 @@ impl EqSettings {
     }
 }
 
+/// `SponsorBlock` (Settings, Playback): stepping over the parts of a song that are not the song. Off until turned on,
+/// because the server learns that a video was played (4 hex digits of its id's hash, never the id).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct SponsorBlockSettings {
+    pub enabled: bool,
+    /// The categories to step over (the API's own names; unknown ones are dropped when they are used).
+    pub categories: Vec<String>,
+    /// A server other than the public one; empty is the public one. Must be `https`.
+    pub api_url: String,
+}
+
+impl Default for SponsorBlockSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            categories: ["music_offtopic", "sponsor", "selfpromo", "interaction"]
+                .map(String::from)
+                .to_vec(),
+            api_url: String::new(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct ShellSettings {
@@ -81,6 +105,8 @@ pub struct ShellSettings {
     pub check_prereleases: bool,
     /// The equalizer (Settings, Sound).
     pub eq: EqSettings,
+    /// `SponsorBlock` (Settings, Playback).
+    pub sponsorblock: SponsorBlockSettings,
     /// The output device the listener chose (the system's own id for it). `None` follows the system default. It stays
     /// on this computer and is only ever compared with the ids of the devices that are connected.
     pub output_device: Option<String>,
@@ -103,6 +129,7 @@ impl Default for ShellSettings {
             mini_bounds: None,
             check_prereleases: false,
             eq: EqSettings::default(),
+            sponsorblock: SponsorBlockSettings::default(),
             output_device: None,
         }
     }
@@ -251,6 +278,34 @@ mod tests {
         };
         save(&p, &s).unwrap();
         assert!(load(&p).settings.check_prereleases);
+    }
+
+    #[test]
+    fn sponsorblock_is_off_by_default_also_for_an_older_file_and_is_saved_with_its_choices() {
+        let d = SponsorBlockSettings::default();
+        assert!(!d.enabled && d.api_url.is_empty());
+        assert_eq!(
+            d.categories,
+            ["music_offtopic", "sponsor", "selfpromo", "interaction"]
+        );
+        let p = dir("sponsorblock").join("shell.json");
+        std::fs::write(&p, r#"{"closeToTray": true}"#).unwrap();
+        assert_eq!(load(&p).settings.sponsorblock, d);
+        let s = ShellSettings {
+            sponsorblock: SponsorBlockSettings {
+                enabled: true,
+                categories: vec!["intro".into()],
+                api_url: "https://sb.example.org".into(),
+            },
+            ..Default::default()
+        };
+        save(&p, &s).unwrap();
+        assert_eq!(load(&p).settings.sponsorblock, s.sponsorblock);
+        // A file that names only some of the fields keeps the defaults for the rest.
+        std::fs::write(&p, r#"{"sponsorblock": {"enabled": true}}"#).unwrap();
+        let l = load(&p).settings.sponsorblock;
+        assert!(l.enabled);
+        assert_eq!(l.categories, d.categories);
     }
 
     #[test]

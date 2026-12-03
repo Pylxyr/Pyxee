@@ -17,6 +17,7 @@ import type { YtdlpUpdateDto } from './bindings/YtdlpUpdateDto';
 import type { UpdateProgressDto } from './bindings/UpdateProgressDto';
 import type { LyricsDto } from './bindings/LyricsDto';
 import type { EqDto } from './bindings/EqDto';
+import type { SponsorBlockDto } from './bindings/SponsorBlockDto';
 import type { ShellSettingsDto } from './bindings/ShellSettingsDto';
 import type { SleepSettingDto } from './bindings/SleepSettingDto';
 import type { SleepStateDto } from './bindings/SleepStateDto';
@@ -163,6 +164,9 @@ export interface Backend extends LibraryBackend {
   audioDeviceSet(id: string | null): Promise<AudioDevicesDto>;
   /** Signs out of Last.fm: forgets the saved sign-in, deletes the scrobbles still waiting and turns scrobbling off. Resolves to what is now in effect. */
   lastfmClear(): Promise<ShellSettingsDto>;
+  sponsorBlockGet(): Promise<SponsorBlockDto>;
+  /** Sets SponsorBlock. Rejects a server address that is not plain https. Resolves to what was saved (categories cleaned up). */
+  sponsorBlockSet(settings: SponsorBlockDto): Promise<SponsorBlockDto>;
   eqGet(): Promise<EqDto>;
   /** Sets the equalizer. `save` is false while a slider is being dragged: the engine follows, the file is not written. */
   eqSet(eq: EqDto, save: boolean): Promise<EqDto>;
@@ -285,6 +289,8 @@ export async function tauriBackend(): Promise<Backend> {
     sleepExtend: (minutes) => invoke<void>('sleep_extend', { minutes }),
     sleepGet: () => invoke<SleepStateDto>('sleep_get'),
     onSleep: async (cb) => listen<SleepStateDto>(SLEEP_EVENT, (e) => cb(e.payload)),
+    sponsorBlockGet: () => invoke<SponsorBlockDto>('sponsorblock_get'),
+    sponsorBlockSet: (settings) => invoke<SponsorBlockDto>('sponsorblock_set', { settings }),
     eqGet: () => invoke<EqDto>('eq_get'),
     eqSet: (eq, save) => invoke<EqDto>('eq_set', { eq, save }),
     shellGet: () => invoke<ShellSettingsDto>('shell_get'),

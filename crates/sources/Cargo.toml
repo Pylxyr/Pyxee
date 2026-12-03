@@ -18,6 +18,7 @@ thiserror.workspace = true
 # native-certs: trust the OS certificate store (antivirus HTTPS scanning, corporate proxies)
 pyxee-net.workspace = true
 ureq.workspace = true
+sha2.workspace = true
 lofty = "0.25.5"
 
 [lints]

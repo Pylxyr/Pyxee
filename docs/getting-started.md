@@ -7,13 +7,16 @@
 | Where in Settings | What you find there |
 |---|---|
 | **Appearance** | Themes, colour taken from the album art, and the interface size. |
-| **Windows** (called **System** on Linux) | Keep playing in the tray, start with your computer, song-change notifications, tray controls, **Discord** and **Last.fm**. |
+| **Layout** | Corners, surfaces, panels and the home page. |
+| **Playback** | Output device, crossfade, the equalizer and **SponsorBlock** (skip the parts of a video that are not the song; off by default). |
+| **Windows** (called **System** on Linux) | Keep playing in the tray, start with your computer, song-change notifications, tray controls and the sleep timer. |
+| **Connections** | **Discord** and **Last.fm**. |
 | **Updates** | Check for a new version of Pyxee and update yt-dlp. |
 | **Diagnostics** | Open the log folder. Only shown while logging is turned on. |
 
 **Library** -> **Offline** keeps the songs you play on this PC, so they play again without the network. It is **off until you pick a size** (from 64 MB up to 4 GB); the songs played longest ago are removed first when it is full.
 
-Discord and Last.fm are optional and **off until you switch them on**. Both only work in builds that include the matching application ID or key, which the official releases do. See [What leaves your computer](privacy.md).
+Discord, Last.fm and SponsorBlock are optional and **off until you switch them on**. Both only work in builds that include the matching application ID or key, which the official releases do. See [What leaves your computer](privacy.md).
 
 Your library, queue and the updated yt-dlp are kept in Pyxee's data folder: see [Where Pyxee keeps its files](data-folder.md).
 

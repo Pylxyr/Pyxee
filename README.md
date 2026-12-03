@@ -30,6 +30,7 @@ A gapless music player for Windows and Linux that plays music found online and t
 | **Gapless playback** | Queue songs up and let them play, one into the next. |
 | **Crossfade** | Optional: one song fades out as the next fades in (**Settings** -> **Playback**, 2 to 12 seconds). Off by default. |
 | **Equalizer** | Ten bands from 31 Hz to 16 kHz, a preamp and a few presets (**Settings** -> **Playback**). Off by default. |
+| **SponsorBlock** | Steps over the parts of a YouTube video that are not the song (talking, sponsor reads, subscribe reminders), as marked by the [SponsorBlock](https://sponsor.ajay.app) community. Pick the categories in **Settings** -> **Playback**. Off by default. |
 | **Your own music** | Play the music on your PC: **Library** -> **On this device**, add your music folders. Pyxee reads the tags of MP3, FLAC, Ogg, Opus, M4A, AAC and WAV files. |
 | **Home** | Brings back what you were just playing and what you play most. |
 | **Library** | Keeps your likes, playlists and listening history on your own computer. |
@@ -75,7 +76,7 @@ The full guide covers installing, updating and troubleshooting, step by step for
 ## Using Pyxee
 
 - **[Getting started](docs/getting-started.md):** searching, the queue, what is in **Settings**, and how updates work.
-- **[What leaves your computer](docs/privacy.md):** what Pyxee sends to YouTube, lrclib.net, GitHub, Last.fm and Discord, and when. Pyxee never signs in to YouTube, and Discord and Last.fm are off until you turn them on.
+- **[What leaves your computer](docs/privacy.md):** what Pyxee sends to YouTube, lrclib.net, GitHub, SponsorBlock, Last.fm and Discord, and when. Pyxee never signs in to YouTube, and Discord, Last.fm and SponsorBlock are off until you turn them on.
 - **[If something goes wrong](docs/troubleshooting.md):** "too many requests" or "sign in to confirm you're not a bot", a song that misbehaves, and the "JavaScript runtime" warning. Most "it stopped finding songs" problems are fixed by **Settings** -> **Updates**.
 - Still stuck? [Open an issue](https://github.com/Pylxyr/Pyxee/issues).
 
@@ -89,6 +90,7 @@ The full guide covers installing, updating and troubleshooting, step by step for
 - [Pyxee on Linux](docs/linux.md): installing, updating and troubleshooting on Linux, and what is different from Windows.
 - [Where Pyxee keeps its files](docs/data-folder.md): the data folder, the log and the updated yt-dlp.
 - [Security policy](SECURITY.md): how to report a security problem, and which versions get fixes.
+- [Credits](docs/credits.md): the projects Pyxee builds on and learns from.
 
 **Building and changing Pyxee**
 
@@ -110,5 +112,7 @@ The full guide covers installing, updating and troubleshooting, step by step for
 Pyxee is MIT licensed (see [`LICENSE`](LICENSE)). It uses FFmpeg libraries under the LGPLv2.1 and bundles yt-dlp as a separate program (its Windows build is GPLv3+). The full notices ship with the installer and every release.
 
 Built with [Rust](https://www.rust-lang.org/), [Tauri 2](https://tauri.app/), [Svelte](https://svelte.dev/), [TypeScript](https://www.typescriptlang.org/) and [Tailwind CSS](https://tailwindcss.com/).
+
+More in [Credits](docs/credits.md).
 
 Questions and bugs: [open an issue](https://github.com/Pylxyr/Pyxee/issues). Security problems: see [SECURITY.md](SECURITY.md).

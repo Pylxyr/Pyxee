@@ -15,6 +15,7 @@
   import Icon from './Icon.svelte';
   import IconButton from './IconButton.svelte';
   import EqSection from './EqSection.svelte';
+  import SponsorBlockSection from './SponsorBlockSection.svelte';
   import OutputDevice from './OutputDevice.svelte';
   import LookSection from './LookSection.svelte';
   import Segmented from './Segmented.svelte';
@@ -44,7 +45,7 @@
   const TABS: { id: SettingsTab; label: string; icon: string; blurb: string }[] = [
     { id: 'appearance', label: 'Appearance', icon: 'palette', blurb: 'Theme, colors and size' },
     { id: 'layout', label: 'Layout', icon: 'layout', blurb: 'Corners, surfaces, panels and the home page' },
-    { id: 'playback', label: 'Playback', icon: 'music', blurb: 'Output device, crossfade and the equalizer' },
+    { id: 'playback', label: 'Playback', icon: 'music', blurb: 'Output device, crossfade, equalizer and SponsorBlock' },
     { id: 'system', label: platform.os === 'windows' ? 'Windows' : 'System', icon: 'monitor', blurb: 'Tray, notifications and sleep timer' },
     { id: 'connections', label: 'Connections', icon: 'plug', blurb: 'Discord and Last.fm' },
     { id: 'updates', label: 'Updates', icon: 'refresh', blurb: 'Pyxee and its tools' },
@@ -150,6 +151,7 @@
             <OutputDevice />
           </section>
           <EqSection />
+          <SponsorBlockSection />
         {:else if tab.id === 'system'}
           <section class="settings-section" aria-label={tab.label}>
             <Toggle
