@@ -25,7 +25,7 @@
    most three per song, and one that was refused rests for 30 minutes. The others are probe-only: the probe saw HTTP 400
    (`IOS`, `IPADOS`, `ANDROID_CREATOR`), answers with no audio addresses (`ANDROID`), or a demand to sign in or to reload
    the page (the music, web and TV clients). Requests go out as a visitor: the id YouTube gives every browser
-   (`music.youtube.com/sw.js_data`, kept six hours) is in the request's context and in `X-Goog-Visitor-Id`. When YouTube
+   (`music.youtube.com/sw.js_data`, else YouTube's `visitor_id` page, else the one named in YouTube's own first answer; kept six hours) is in the request's context and in `X-Goog-Visitor-Id`. When YouTube
    answers "Sign in to confirm you're not a bot" the ladder stops (every client is told the same), the visitor id is
    replaced once and the client asked again, and then yt-dlp takes over. A format that is only the short preview of a long song (`approxDurationMs` of at most 90 s
    and below nine tenths of the song) is never picked. The answer's `loudnessDb` is kept in the stream's metadata.

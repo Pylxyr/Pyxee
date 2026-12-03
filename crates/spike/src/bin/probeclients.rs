@@ -13,7 +13,7 @@
 
 use anyhow::{Context, Result, bail};
 use pyxee_sources::innertube::{
-    CLIENTS, Client, Diagnosis, Verdict, diagnose, use_visitor_data, visitor_data,
+    CLIENTS, Client, Diagnosis, Verdict, diagnose, use_visitor_data, visitor_data, visitor_status,
 };
 use std::fmt::Write as _;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -143,17 +143,9 @@ fn main() -> Result<()> {
     );
 
     use_visitor_data(args.visitor);
-    let has_visitor = args.visitor && visitor_data().is_some();
-    println!(
-        "Visitor id: {}",
-        if has_visitor {
-            "yes"
-        } else if args.visitor {
-            "could not be fetched"
-        } else {
-            "off (--no-visitor)"
-        }
-    );
+    let _ = visitor_data();
+    let at_start = visitor_status();
+    println!("Visitor id: {at_start}");
     let mut results: Vec<(&Client, Vec<Diagnosis>)> = Vec::new();
     for c in &clients {
         let mut runs = Vec::new();
@@ -179,19 +171,14 @@ fn main() -> Result<()> {
     let _ = writeln!(md, "# Pyxee stream client probe\n");
     let _ = writeln!(
         md,
-        "- When: {}\n- Pyxee: {}\n- System: {} {}\n- Songs: {}\n- Visitor id: {}\n",
+        "- When: {}\n- Pyxee: {}\n- System: {} {}\n- Songs: {}\n- Visitor id: at the start {}; at the end {}\n",
         now_utc(),
         env!("CARGO_PKG_VERSION"),
         std::env::consts::OS,
         std::env::consts::ARCH,
         args.ids.join(", "),
-        if has_visitor {
-            "used"
-        } else if args.visitor {
-            "could not be fetched, so none was sent"
-        } else {
-            "off (--no-visitor)"
-        }
+        at_start,
+        visitor_status()
     );
     let _ = writeln!(
         md,

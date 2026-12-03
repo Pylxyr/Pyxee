@@ -450,6 +450,12 @@ const VISITOR_TTL: Duration = Duration::from_hours(6);
 
 static VISITOR: Mutex<Option<(String, Instant)>> = Mutex::new(None);
 static VISITOR_OFF: AtomicBool = AtomicBool::new(false);
+/// Why the last attempt to get a visitor id failed, and when (so a failing page is not asked again for every request).
+static VISITOR_FAILED: Mutex<Option<(String, Instant)>> = Mutex::new(None);
+/// How long after a failed attempt the next one waits.
+const VISITOR_RETRY: Duration = Duration::from_secs(60);
+/// The other page that hands out a visitor id, asked when the first one gives none.
+const VISITOR_ID_URL: &str = "https://www.youtube.com/youtubei/v1/visitor_id?prettyPrint=false";
 
 /// Turns asking as a visitor off or on (on at start). The probe tool compares the two.
 pub fn use_visitor_data(on: bool) {
@@ -461,6 +467,64 @@ pub fn forget_visitor_data() {
     *VISITOR
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+    *VISITOR_FAILED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+}
+
+/// A line for the probe report: whether a visitor id is in use, and if not, why.
+#[must_use]
+pub fn visitor_status() -> String {
+    if VISITOR_OFF.load(Ordering::SeqCst) {
+        return "off".into();
+    }
+    if VISITOR
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .is_some()
+    {
+        return "used".into();
+    }
+    VISITOR_FAILED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .as_ref()
+        .map_or_else(
+            || "not asked for yet".into(),
+            |(why, _)| format!("none ({why})"),
+        )
+}
+
+/// Keeps the visitor id `YouTube` names in one of its own answers (`responseContext.visitorData`) when none is held:
+/// every answer carries one, so a request that went out without an id still gives the next an identity.
+fn note_visitor_in(answer: &str) {
+    if VISITOR_OFF.load(Ordering::SeqCst) {
+        return;
+    }
+    let Some(v) = visitor_in_answer(answer) else {
+        return;
+    };
+    let mut kept = VISITOR
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if kept.is_none() {
+        *kept = Some((v, Instant::now()));
+    }
+}
+
+/// The value of the first `"visitorData":"..."` in an answer that looks like a visitor id.
+fn visitor_in_answer(answer: &str) -> Option<String> {
+    const KEY: &str = "\"visitorData\":\"";
+    let start = answer.find(KEY)? + KEY.len();
+    let id = &answer[start..answer[start..].find('"').map(|n| start + n)?];
+    is_visitor_id(id).then(|| id.to_string())
+}
+
+fn is_visitor_id(s: &str) -> bool {
+    (s.starts_with("Cgt") || s.starts_with("Cgs"))
+        && (11..=300).contains(&s.len())
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'%' | b'='))
 }
 
 /// The visitor id of this session: the identity `YouTube` expects with every request, which an anonymous app that sends
@@ -479,16 +543,71 @@ pub fn visitor_data() -> Option<String> {
     {
         return Some(v.clone());
     }
-    match fetch_visitor(VISITOR_URL) {
+    let mut failed = VISITOR_FAILED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if failed
+        .as_ref()
+        .is_some_and(|(_, at)| at.elapsed() < VISITOR_RETRY)
+    {
+        return None;
+    }
+    match fetch_visitor(VISITOR_URL).or_else(|first| {
+        fetch_visitor_id(VISITOR_ID_URL)
+            .map_err(|second| SourceError::Failed(format!("{first}; then {second}")))
+    }) {
         Ok(v) => {
+            *failed = None;
             *kept = Some((v.clone(), Instant::now()));
             Some(v)
         }
         Err(e) => {
-            log::info!("visitor data: none ({})", crate::scrub(&e.to_string()));
+            let why = crate::scrub(&e.to_string());
+            log::info!("visitor data: none ({why})");
+            *failed = Some((why, Instant::now()));
             None
         }
     }
+}
+
+/// A visitor id from the `visitor_id` endpoint: a `WEB` context in, `responseContext.visitorData` out.
+fn fetch_visitor_id(url: &str) -> Result<String, SourceError> {
+    let web = CLIENTS
+        .iter()
+        .find(|c| c.key == "WEB")
+        .unwrap_or(&CLIENTS[0]);
+    let body = serde_json::json!({"context": {"client": {
+        "clientName": web.name, "clientVersion": web.version, "hl": "en", "gl": "US",
+    }}})
+    .to_string();
+    let agent = crate::net::agent();
+    let answer = pyxee_net::retry_stale(|| {
+        agent
+            .post(url)
+            .config()
+            .timeout_global(Some(TIMEOUT))
+            .http_status_as_error(false)
+            .build()
+            .header(USER_AGENT, UA_WEB)
+            .header(CONTENT_TYPE, "application/json")
+            .header(COOKIE, "SOCS=CAI")
+            .send(&body)
+    });
+    let mut r = answer.map_err(|_| SourceError::Offline)?;
+    let code = r.status().as_u16();
+    let text = r
+        .body_mut()
+        .with_config()
+        .limit(crate::net::MAX_ANSWER_BYTES)
+        .read_to_string()
+        .map_err(|e| SourceError::Failed(e.to_string()))?;
+    if !(200..300).contains(&code) {
+        return Err(SourceError::Failed(format!(
+            "visitor id endpoint failed (HTTP {code})"
+        )));
+    }
+    visitor_in_answer(&text)
+        .ok_or_else(|| SourceError::Parse("no visitor data in the visitor id answer".into()))
 }
 
 fn fetch_visitor(url: &str) -> Result<String, SourceError> {
@@ -518,22 +637,21 @@ fn fetch_visitor(url: &str) -> Result<String, SourceError> {
     parse_visitor(&body).ok_or_else(|| SourceError::Parse("no visitor data in the answer".into()))
 }
 
-/// The visitor id in a `sw.js_data` answer: a `)]}'` guard line, then JSON whose first entry holds a list in which the
-/// id is the string that starts `Cgt` or `Cgs`.
+/// The visitor id in a `sw.js_data` answer: a `)]}'` guard line, then JSON somewhere in which the id is a string that
+/// starts `Cgt` or `Cgs`. Where it sits has changed before, so every string is looked at.
 fn parse_visitor(body: &str) -> Option<String> {
     let json = body.trim_start().strip_prefix(")]}'")?;
     let v: Value = serde_json::from_str(json.trim_start()).ok()?;
-    v.pointer("/0/2")?
-        .as_array()?
-        .iter()
-        .filter_map(Value::as_str)
-        .find(|s| {
-            (s.starts_with("Cgt") || s.starts_with("Cgs"))
-                && (11..=300).contains(&s.len())
-                && s.bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'%' | b'='))
-        })
-        .map(str::to_string)
+    find_visitor(&v)
+}
+
+fn find_visitor(v: &Value) -> Option<String> {
+    match v {
+        Value::String(s) => is_visitor_id(s).then(|| s.clone()),
+        Value::Array(items) => items.iter().find_map(find_visitor),
+        Value::Object(map) => map.values().find_map(find_visitor),
+        _ => None,
+    }
 }
 
 /// Where `c` is asked, given the endpoint the source was built with (the real one, or a test server's).
@@ -581,6 +699,9 @@ pub fn post_raw(c: &Client, endpoint: &str, id: &str) -> Result<(u16, String), S
                 .limit(crate::net::MAX_ANSWER_BYTES)
                 .read_to_string()
                 .map_err(|e| SourceError::Failed(e.to_string()))?;
+            if endpoint == ENDPOINT {
+                note_visitor_in(&text);
+            }
             Ok((status, text))
         }
         Err(_) => Err(SourceError::Offline),
@@ -1670,11 +1791,33 @@ mod tests {
             "[[null,null,[\"CgtYWJjZGVmZ2hpag\"]]]",
             ")]}'\n[[null,null,[\"nothing\"]]]",
             ")]}'\n[[null,null,[\"Cgt bad id with spaces\"]]]",
+            ")]}'\n[[null,null,[\"Cgt\"]]]",
             ")]}'\n{}",
             ")]}'\nnot json",
         ] {
             assert_eq!(parse_visitor(bad), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn the_visitor_id_is_found_wherever_the_data_keeps_it() {
+        let moved = ")]}'\n\n[[\"yt.sw.adr\",\"::1\",\"agent\",{\"k\":[\"x\",\"CgtYWJjZGVmZ2hpag%3D%3D\"]}]]";
+        assert_eq!(
+            parse_visitor(moved).as_deref(),
+            Some("CgtYWJjZGVmZ2hpag%3D%3D")
+        );
+    }
+
+    #[test]
+    fn an_answer_names_a_visitor_id_that_can_be_kept() {
+        let a = r#"{"responseContext":{"visitorData":"CgtYWJjZGVmZ2hpag%3D%3D","x":1}}"#;
+        assert_eq!(
+            visitor_in_answer(a).as_deref(),
+            Some("CgtYWJjZGVmZ2hpag%3D%3D")
+        );
+        assert_eq!(visitor_in_answer(r#"{"visitorData":"nope"}"#), None);
+        assert_eq!(visitor_in_answer("{}"), None);
+        assert_eq!(visitor_in_answer(r#"{"visitorData":"Cgt"#), None);
     }
 
     #[test]
