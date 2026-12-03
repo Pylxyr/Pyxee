@@ -82,6 +82,8 @@ pub struct PreparedTrack {
     /// How long the song is, if the caller knows (milliseconds), and where in it this track was opened.
     duration_ms: Option<u64>,
     start_ms: u64,
+    /// What this song is turned down by (volume levelling); `None` plays it as it is.
+    gain: Option<f32>,
 }
 
 fn append_stereo(input: &[f32], channels: usize, out: &mut Vec<f32>) {
@@ -112,6 +114,7 @@ impl PreparedTrack {
             scratch: Vec::new(),
             duration_ms: None,
             start_ms: 0,
+            gain: None,
         };
         let target = out_rate as usize * CHANNELS / PREFILL_DIVISOR;
         while !t.src_done && t.pending.len() < target {
@@ -131,6 +134,13 @@ impl PreparedTrack {
     pub fn set_duration_hint(&mut self, duration_ms: Option<u64>, start_ms: u64) {
         self.duration_ms = duration_ms.filter(|d| *d > 0);
         self.start_ms = start_ms;
+    }
+
+    /// Turns this song down to `gain` of its level (0 to 1) wherever it is heard: alone, joined to the next or in a
+    /// crossfade. It never turns a song up, so it cannot make one clip. 1 (or anything that is not a number) leaves the
+    /// song as it is.
+    pub fn set_gain(&mut self, gain: f32) {
+        self.gain = (gain.is_finite() && gain < 1.0).then_some(gain.max(0.0));
     }
 
     /// How many frames this track is expected to produce in all, from the length it was given.
@@ -203,6 +213,11 @@ impl PreparedTrack {
             out[n..n + take].copy_from_slice(&self.pending[self.pos..self.pos + take]);
             self.pos += take;
             n += take;
+        }
+        if let Some(g) = self.gain {
+            for s in &mut out[..n] {
+                *s *= g;
+            }
         }
         self.emitted += (n / CHANNELS) as u64;
         Ok(n)

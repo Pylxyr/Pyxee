@@ -106,6 +106,11 @@
     if (player.ready) void player.setCrossfade(prefs.crossfade);
   });
 
+  // And whether loud songs are turned down to a common level (Settings -> Playback).
+  $effect(() => {
+    if (player.ready) void player.setLeveling(prefs.leveling);
+  });
+
   // The native window (title bar, Mica) follows the chosen theme, not only the Windows setting.
   $effect(() => {
     const wanted = theme.windowTheme;

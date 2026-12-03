@@ -6,6 +6,7 @@
 //! channel tagged with a generation, so results for a track the user already skipped are dropped.
 
 use crate::audio_cache::AudioCache;
+use crate::leveling::Leveling;
 use crate::sponsor::SponsorBlock;
 use pyxee_audio::AudioError;
 use pyxee_audio::decode::{LibavSource, SampleSource};
@@ -221,6 +222,8 @@ pub struct Engine {
     skip_id: Option<EntryId>,
     /// Where `skipper`'s clock starts.
     started: Instant,
+    /// Whether songs are turned down to a common level (see `crate::leveling`).
+    leveling: Leveling,
 }
 
 impl Engine {
@@ -247,6 +250,7 @@ impl Engine {
             work_rx,
             cache: Arc::new(Mutex::new(HashMap::new())),
             audio_cache: None,
+            leveling: Leveling::default(),
             generation: 0,
             live_generation: Arc::new(AtomicU64::new(0)),
             prefetch_token: 0,
@@ -280,6 +284,11 @@ impl Engine {
     /// Turns on stepping over the parts of a song that are not the song (see `sponsor`).
     pub fn set_sponsorblock(&mut self, sponsor: SponsorBlock) {
         self.sponsor = Some(sponsor);
+    }
+
+    /// Follows `leveling` from the next song on (see `leveling`).
+    pub fn set_leveling(&mut self, leveling: Leveling) {
+        self.leveling = leveling;
     }
 
     /// Hand this to the output device.
@@ -602,6 +611,7 @@ impl Engine {
         );
         let (generation, token) = (self.generation, self.prefetch_token);
         let live = Arc::clone(&self.live_generation);
+        let level = self.leveling.is_on();
         thread::spawn(move || {
             let details_tx = tx.clone();
             let on_meta = move |meta: StreamMeta| {
@@ -616,6 +626,7 @@ impl Engine {
                 id,
                 key: &key,
                 start_ms,
+                level,
             };
             let run = || {
                 prepare(
@@ -1154,6 +1165,8 @@ struct PrepareJob<'a> {
     id: EntryId,
     key: &'a str,
     start_ms: u64,
+    /// Turn the song down to the common level, when its loudness is known.
+    level: bool,
 }
 
 fn prepare(
@@ -1165,14 +1178,23 @@ fn prepare(
     cancel: &Arc<AtomicBool>,
     report: &Reports,
 ) -> Result<PreparedTrack, Failure> {
-    let PrepareJob { id, key, start_ms } = *job;
-    let build = |stream: &StreamInfo| -> Result<PreparedTrack, AudioError> {
-        let keep = disk.and_then(|d| d.hook_for(key, &stream.ext));
-        PreparedTrack::new(
+    let PrepareJob {
+        id,
+        key,
+        start_ms,
+        level,
+    } = *job;
+    let build = |stream: &StreamInfo, loudness: Option<f64>| -> Result<PreparedTrack, AudioError> {
+        let keep = disk.and_then(|d| d.hook_for(key, &stream.ext, loudness));
+        let mut track = PreparedTrack::new(
             id.0,
             open_stream(stream, start_ms, cancel, keep.as_ref())?,
             rate,
-        )
+        )?;
+        if let Some(gain) = level.then(|| crate::leveling::gain_for(loudness)).flatten() {
+            track.set_gain(gain);
+        }
+        Ok(track)
     };
     // A song kept from an earlier play needs no network, no address and no yt-dlp.
     if let Some((path, ext)) = disk.and_then(|d| d.lookup(key)) {
@@ -1181,7 +1203,7 @@ fn prepare(
             ext: ext.to_string(),
             ..StreamInfo::default()
         };
-        match build(&kept) {
+        match build(&kept, disk.and_then(|d| d.loudness(key))) {
             Ok(track) => {
                 log::info!("{key}: playing the copy kept on this PC");
                 if let Some(label) = crate::quality::label(&kept) {
@@ -1198,7 +1220,7 @@ fn prepare(
         }
     }
     let stream = resolve_cached(source, cache, key, false).map_err(|e| failure_from_source(&e))?;
-    match build(&stream) {
+    match build(&stream, stream.meta.loudness_db) {
         Ok(track) => {
             remember(cache, key, &stream);
             (report.meta)(stream.meta.clone());
@@ -1214,7 +1236,7 @@ fn prepare(
             forget(cache, key);
             let fresh =
                 resolve_cached(source, cache, key, true).map_err(|e| failure_from_source(&e))?;
-            match build(&fresh) {
+            match build(&fresh, fresh.meta.loudness_db) {
                 Ok(track) => {
                     remember(cache, key, &fresh);
                     (report.meta)(fresh.meta.clone());
@@ -1227,5 +1249,90 @@ fn prepare(
             }
         }
         Err(e) => Err(failure_from_audio(&e)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pyxee_audio::gapless::GaplessSource;
+    use pyxee_sources::{SearchFilter, SearchItem};
+
+    /// A source whose every song is one local fixture, said to be `loudness` dB above the reference.
+    struct Loud(Option<f64>);
+
+    impl MusicSource for Loud {
+        fn search(&self, _q: &str, _f: SearchFilter) -> Result<Vec<SearchItem>, SourceError> {
+            Ok(Vec::new())
+        }
+        fn resolve_stream(&self, _key: &str) -> Result<StreamInfo, SourceError> {
+            Ok(StreamInfo {
+                url: std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("../audio/tests/fixtures/a_44k.wav")
+                    .display()
+                    .to_string(),
+                ext: "wav".into(),
+                meta: StreamMeta {
+                    loudness_db: self.0,
+                    ..StreamMeta::default()
+                },
+                ..StreamInfo::default()
+            })
+        }
+        fn related(&self, _k: &str, _c: usize) -> Result<Vec<TrackInfo>, SourceError> {
+            Ok(Vec::new())
+        }
+        fn suggest(&self, _p: &str) -> Result<Vec<String>, SourceError> {
+            Ok(Vec::new())
+        }
+        fn supported_filters(&self) -> Vec<SearchFilter> {
+            Vec::new()
+        }
+    }
+
+    /// The loudest sample of the first second of the song `Loud(loudness)` opens as.
+    fn peak(loudness: Option<f64>, level: bool, key: &str) -> f32 {
+        let cache: UrlCache = Arc::new(Mutex::new(HashMap::new()));
+        let job = PrepareJob {
+            id: EntryId(1),
+            key,
+            start_ms: 0,
+            level,
+        };
+        let nothing = |_: StreamMeta| {};
+        let none = |_: String| {};
+        let track = prepare(
+            &Loud(loudness),
+            &cache,
+            None,
+            48_000,
+            &job,
+            &Arc::new(AtomicBool::new(false)),
+            &Reports {
+                meta: &nothing,
+                quality: &none,
+            },
+        )
+        .unwrap_or_else(|_| panic!("the fixture opens"));
+        let mut g = GaplessSource::new();
+        g.push(track);
+        let mut out = vec![0f32; 48_000 * 2];
+        assert_eq!(g.fill(&mut out), out.len());
+        out.iter().fold(0.0, |m, s| m.max(s.abs()))
+    }
+
+    #[test]
+    fn a_loud_song_is_opened_turned_down_and_only_when_levelling_is_on() {
+        let plain = peak(None, true, "yt:aaaaaaaaaaa");
+        assert!(plain > 0.01, "the fixture has sound: {plain}");
+        let down = peak(Some(6.0), true, "yt:bbbbbbbbbbb");
+        assert!(
+            (down / plain - 0.501).abs() < 0.01,
+            "6 dB down: {plain} -> {down}"
+        );
+        assert!((peak(Some(6.0), false, "yt:ccccccccccc") - plain).abs() < 1e-6);
+        // At or below the reference, or unknown: untouched.
+        assert!((peak(Some(-4.0), true, "yt:ddddddddddd") - plain).abs() < 1e-6);
+        assert!((peak(Some(0.0), true, "yt:eeeeeeeeeee") - plain).abs() < 1e-6);
     }
 }

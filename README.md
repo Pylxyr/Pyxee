@@ -29,6 +29,7 @@ A gapless music player for Windows and Linux that plays music found online and t
 | **Artist pages** | **Go to artist** (in a song's menu) opens the artist's YouTube Music page: top songs, albums, singles, videos, playlists, similar artists and a biography. Play, Shuffle and Mix (a radio) start with their top songs; an album or single opens a page of its songs. |
 | **Gapless playback** | Queue songs up and let them play, one into the next. |
 | **Crossfade** | Optional: one song fades out as the next fades in (**Settings** -> **Playback**, 2 to 12 seconds). Off by default. |
+| **Even out the volume** | Turns songs that are mastered louder than most down to a common level, so the next song is not suddenly louder (**Settings** -> **Playback**). It never turns a song up. It uses the loudness YouTube states for a song, or the ReplayGain tag of a file on your PC. On by default. |
 | **Equalizer** | Ten bands from 31 Hz to 16 kHz, a preamp and a few presets (**Settings** -> **Playback**). Off by default. |
 | **SponsorBlock** | Steps over the parts of a YouTube video that are not the song (talking, sponsor reads, subscribe reminders), as marked by the [SponsorBlock](https://sponsor.ajay.app) community. Pick the categories in **Settings** -> **Playback**. Off by default. |
 | **Your own music** | Play the music on your PC: **Library** -> **On this device**, add your music folders. Pyxee reads the tags of MP3, FLAC, Ogg, Opus, M4A, AAC and WAV files. |

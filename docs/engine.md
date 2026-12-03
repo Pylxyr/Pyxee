@@ -43,7 +43,16 @@
    longer the one in the pipeline, or the producer is waiting on the network for more than 200 ms) the track is re-opened at the
    offset and the pre-decoded next track is re-queued.
 
-6. Crossfade (off by default; **Settings -> Playback**, 0 to 12 s; `Crossfade` in `crates/audio/src/pipeline.rs`, the mixing in
+6. Volume levelling (on by default; **Settings -> Playback**, **Even out the volume**; `crates/app/src/leveling.rs`).
+   Songs are mastered at very different levels, so a song whose loudness is known and above the reference is turned down
+   by that much (at most 20 dB) as its track is opened (`PreparedTrack::set_gain`, applied where the samples leave the
+   decoder, so gapless joins and crossfades need nothing extra). It never turns a song up, so it cannot clip, and a song
+   whose loudness is unknown plays as it is. The loudness is `loudnessDb` from `YouTube`'s own answer (some clients
+   state it and some do not, see `docs/development.md`; a song that yt-dlp found has none), kept beside a song kept for offline play, or, for a file on this PC, its
+   ReplayGain track gain shifted 4 dB (ReplayGain aims for -18 LUFS, YouTube's reference is -14). The switch is read when a
+   song is opened, so a change is heard from the next song.
+
+7. Crossfade (off by default; **Settings -> Playback**, 0 to 12 s; `Crossfade` in `crates/audio/src/pipeline.rs`, the mixing in
    `GaplessSource::fill_with`). During the last seconds of a song the queued one starts under it and the two are mixed with an
    equal-power curve (cos / sin, so the loudness stays level). The fade needs the exact end of the song, which a stream only
    gives once the decoder has reached it, so the engine tells each track how long its song is (`PreparedTrack::set_duration_hint`)

@@ -375,6 +375,12 @@ pub fn set_volume(state: State<AppState>, percent: u8) {
     state.volume.set_percent(percent);
 }
 
+/// Turns volume levelling on or off. It is applied to each song as it is opened, so it is heard from the next one.
+#[tauri::command]
+pub fn set_leveling(state: State<AppState>, on: bool) {
+    state.leveling.set(on);
+}
+
 /// How many seconds one song fades into the next, 0 (off) to 12. Only songs that follow each other by themselves fade;
 /// a skip, a seek or a stop is always instant. Takes effect from the next song change.
 #[tauri::command]

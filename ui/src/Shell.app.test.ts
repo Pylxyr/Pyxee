@@ -234,6 +234,24 @@ describe('Playback settings', () => {
     await waitFor(() => expect(mock.crossfade).toBe(0));
   });
 
+  it('volume levelling is on by default and the switch reaches the audio engine', async () => {
+    try {
+      localStorage.removeItem('pyxee.leveling');
+    } catch {
+      /* ignore */
+    }
+    prefs.setLeveling(true);
+    const section = await openPlayback();
+    const toggle = within(section).getByLabelText(/Even out the volume/) as HTMLInputElement;
+    expect(toggle.checked).toBe(true);
+    await waitFor(() => expect(mock.leveling).toBe(true));
+    await fireEvent.click(toggle);
+    await waitFor(() => expect(mock.leveling).toBe(false));
+    expect(prefs.leveling).toBe(false);
+    await fireEvent.click(toggle);
+    await waitFor(() => expect(mock.leveling).toBe(true));
+  });
+
   it('only the offered lengths are kept, and a damaged stored value means off', () => {
     prefs.setCrossfade(7);
     expect([6, 8]).toContain(prefs.crossfade);

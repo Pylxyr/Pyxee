@@ -134,6 +134,9 @@ export class MockBackend extends MockLibrary implements Backend {
   /** The last crossfade length the UI asked for (seconds), so tests can check it arrived. */
   crossfade = 0;
   async setCrossfade(seconds: number) { this.crossfade = seconds; }
+  /** The last volume levelling choice the UI sent. */
+  leveling = true;
+  async setLeveling(on: boolean) { this.leveling = on; }
   /** Demo log location, and a count of how many times the folder was opened. */
   logFolderOpens = 0;
   logError: string | null = null;

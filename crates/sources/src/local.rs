@@ -2,7 +2,8 @@
 //! chose (`scan`) with the title, artist, album and length their tags give.
 
 use crate::{
-    MusicSource, SearchFilter, SearchItem, SourceError, StreamInfo, TrackInfo, UNKNOWN_ARTIST,
+    MusicSource, SearchFilter, SearchItem, SourceError, StreamInfo, StreamMeta, TrackInfo,
+    UNKNOWN_ARTIST,
 };
 use lofty::config::ParseOptions;
 use lofty::prelude::*;
@@ -311,6 +312,41 @@ fn read_tags(path: &Path) -> Option<Tags> {
     })
 }
 
+/// `ReplayGain` 2 aims for -18 LUFS and `YouTube`'s reference is -14: a file at `ReplayGain`'s level is this much quieter than
+/// a song at `YouTube`'s, which is the scale [`StreamMeta::loudness_db`] is on.
+const REPLAYGAIN_BELOW_YOUTUBE_DB: f64 = 4.0;
+
+/// The gain in a `ReplayGain` tag (`-6.54 dB`, `+1.2`), when it is a sensible number.
+fn parse_replay_gain(text: &str) -> Option<f64> {
+    let t = text.trim();
+    let t = t
+        .get(..t.len().checked_sub(2)?)
+        .filter(|_| t.to_ascii_lowercase().ends_with("db"))
+        .unwrap_or(t);
+    let db: f64 = t.trim().parse().ok()?;
+    (db.is_finite() && db.abs() <= 40.0).then_some(db)
+}
+
+/// How far above `YouTube`'s reference level the file is, from its `ReplayGain` track gain (the gain that brings it to
+/// `ReplayGain`'s level, so its loudness is the opposite). `None` when the file has no such tag or cannot be read.
+#[must_use]
+pub fn loudness_db(path: &Path) -> Option<f64> {
+    let tagged = std::panic::catch_unwind(|| {
+        Probe::open(path)
+            .ok()?
+            .options(ParseOptions::new().read_cover_art(false))
+            .guess_file_type()
+            .ok()?
+            .read()
+            .ok()
+    })
+    .ok()
+    .flatten()?;
+    let tag = tagged.primary_tag().or_else(|| tagged.first_tag())?;
+    let gain = parse_replay_gain(tag.get_string(ItemKey::ReplayGainTrackGain)?)?;
+    Some(-gain - REPLAYGAIN_BELOW_YOUTUBE_DB)
+}
+
 /// A song from the file at `path`, whose modified time and size are `modified` and `size`. A file whose tags cannot be
 /// read is still a song, titled from its name.
 #[must_use]
@@ -526,6 +562,10 @@ impl MusicSource for LocalSource {
         Ok(StreamInfo {
             url: path.to_string(),
             ext,
+            meta: StreamMeta {
+                loudness_db: loudness_db(Path::new(path)),
+                ..StreamMeta::default()
+            },
             ..Default::default()
         })
     }
@@ -588,6 +628,42 @@ mod tests {
             .unwrap_err();
         assert!(matches!(err, SourceError::Unavailable(m) if m.contains("missing")));
         assert_eq!(track_for(&f).title, "Song One");
+    }
+
+    #[test]
+    fn a_replay_gain_tag_is_read_in_the_forms_taggers_write_it() {
+        for (text, db) in [
+            ("-6.54 dB", -6.54),
+            ("+1.20 dB", 1.2),
+            ("-3", -3.0),
+            ("  -0.5DB ", -0.5),
+            ("2.00 db", 2.0),
+        ] {
+            assert_eq!(parse_replay_gain(text), Some(db), "{text}");
+        }
+        for bad in ["", "dB", "loud", "NaN dB", "inf", "99 dB", "-60 dB"] {
+            assert_eq!(parse_replay_gain(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_file_with_a_replay_gain_tag_reports_how_loud_it_is_and_one_without_reports_nothing() {
+        use lofty::tag::{Tag, TagType};
+        let dir = scratch("replaygain");
+        let plain = dir.join("plain.wav");
+        std::fs::write(&plain, wav(1)).unwrap();
+        assert_eq!(loudness_db(&plain), None);
+        assert_eq!(loudness_db(&dir.join("gone.wav")), None);
+        let tagged = dir.join("tagged.wav");
+        std::fs::write(&tagged, wav(1)).unwrap();
+        let mut tag = Tag::new(TagType::Id3v2);
+        tag.insert_text(ItemKey::ReplayGainTrackGain, "-6.00 dB".into());
+        tag.save_to_path(&tagged, lofty::config::WriteOptions::default())
+            .unwrap();
+        // 6 dB louder than ReplayGain's level is 2 dB louder than YouTube's.
+        assert_eq!(loudness_db(&tagged), Some(2.0));
+        let s = LocalSource.resolve_stream(&key_for(&tagged)).unwrap();
+        assert_eq!(s.meta.loudness_db, Some(2.0));
     }
 
     fn wav(seconds: u32) -> Vec<u8> {

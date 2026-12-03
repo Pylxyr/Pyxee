@@ -201,6 +201,7 @@ fn run_real(app: AppHandle, host: Arc<AppHost>, rx: Receiver<Effect>) {
             app.state::<AppState>().eq.clone(),
         );
         engine.set_sponsorblock(app.state::<AppState>().sponsorblock.clone());
+        engine.set_leveling(app.state::<AppState>().leveling.clone());
         engine.set_audio_cache(Arc::clone(
             &app.state::<Arc<crate::audio_cache::AudioCache>>(),
         ));

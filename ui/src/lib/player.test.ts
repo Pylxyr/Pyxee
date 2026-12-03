@@ -23,6 +23,7 @@ function stub(initial: PlayerStateDto = EMPTY_STATE) {
     windowInfo: async () => ({ backdrop: 'none' }),
     setVolume: async () => {},
     setCrossfade: async () => {},
+    setLeveling: async () => {},
     devCatalog: async () => DEMO_TRACKS,
     search: async () => ({ items: [] }),
     suggest: async () => [],

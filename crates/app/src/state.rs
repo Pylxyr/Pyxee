@@ -25,6 +25,8 @@ pub struct AppState {
     pub volume: pyxee_audio::pipeline::Volume,
     /// Seconds one song fades into the next (0 = off), read by the audio engine.
     pub crossfade: pyxee_audio::pipeline::Crossfade,
+    /// Whether loud songs are turned down to a common level, read by the audio engine.
+    pub leveling: crate::leveling::Leveling,
     /// The equalizer settings, shared with the audio callback (see `pyxee_audio::eq`).
     pub eq: pyxee_audio::eq::EqControl,
     /// Which parts of a song are stepped over, and the ranges found (see `sponsor`), read by the audio engine.

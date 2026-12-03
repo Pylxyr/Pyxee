@@ -4,6 +4,7 @@ import { isUiScale, type UiScale } from './uiscale';
 const KEY = 'pyxee.volume';
 const SCALE_KEY = 'pyxee.uiScale';
 const FADE_KEY = 'pyxee.crossfade';
+const LEVELING_KEY = 'pyxee.leveling';
 const UPDATE_START_KEY = 'pyxee.checkUpdatesAtStart';
 
 /** The crossfade lengths offered (seconds), 0 being off. The audio engine accepts 0 to 12. */
@@ -15,6 +16,15 @@ function loadFade(): number {
     return (CROSSFADE_SECONDS as readonly number[]).includes(v) && localStorage.getItem(FADE_KEY) !== null ? v : 0;
   } catch {
     return 0;
+  }
+}
+
+/** Whether loud songs are turned down to a common level. On unless the person turned it off: it never turns a song up. */
+function loadLeveling(): boolean {
+  try {
+    return localStorage.getItem(LEVELING_KEY) !== 'false';
+  } catch {
+    return true;
   }
 }
 
@@ -55,6 +65,17 @@ class Prefs {
     this.crossfade = Number.isFinite(seconds) ? nearest : 0;
     try {
       localStorage.setItem(FADE_KEY, String(this.crossfade));
+      persist.touch();
+    } catch {
+      /* ignore */
+    }
+  }
+  /** Turn loud songs down to a common level (Settings -> Playback). Pushed to the audio engine; heard from the next song. */
+  leveling = $state(loadLeveling());
+  setLeveling(on: boolean) {
+    this.leveling = on;
+    try {
+      localStorage.setItem(LEVELING_KEY, String(on));
       persist.touch();
     } catch {
       /* ignore */

@@ -11,6 +11,7 @@ mod dto;
 mod engine;
 #[cfg(test)]
 mod engine_tests;
+mod leveling;
 mod library_service;
 mod local_cover;
 mod local_library;
@@ -256,6 +257,7 @@ fn main() {
                 log_error,
                 volume: pyxee_audio::pipeline::Volume::default(),
                 crossfade: pyxee_audio::pipeline::Crossfade::default(),
+                leveling: leveling::Leveling::default(),
                 eq: pyxee_audio::eq::EqControl::default(),
                 sponsorblock: sponsor::SponsorBlock::default(),
                 library: Mutex::new(library),
@@ -373,6 +375,7 @@ fn main() {
             local_library::local_missing,
             commands::set_volume,
             commands::set_crossfade,
+            commands::set_leveling,
             commands::get_log_info,
             commands::perf_enabled,
             commands::seek_mode,

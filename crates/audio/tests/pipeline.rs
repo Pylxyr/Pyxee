@@ -409,6 +409,39 @@ fn volume_scales_exactly_what_the_device_receives() {
 }
 
 #[test]
+fn a_song_is_turned_down_by_its_own_gain_and_never_turned_up() {
+    let (tx, _rx) = channel();
+    let p = Pipeline::new(RATE, tx, Volume::new(100));
+    let c = p.consumer();
+    let mut loud = level_track(1, 1, 0.8);
+    loud.set_gain(0.5);
+    let mut quiet = level_track(2, 1, 0.2);
+    quiet.set_gain(4.0); // asked to turn up: the song stays as it is
+    let mut odd = level_track(3, 1, 0.2);
+    odd.set_gain(f32::NAN);
+    for t in [loud, quiet, odd] {
+        p.push(t);
+    }
+    sleep(Duration::from_millis(300));
+    let mut buf = vec![0f32; RATE as usize * 2];
+    assert_eq!(c.pull(&mut buf, 0), buf.len());
+    assert!(
+        buf[..RATE as usize * 2 - 16]
+            .iter()
+            .all(|s| (s - 0.4).abs() < 1e-5),
+        "0.8 x 0.5 = 0.4, got {:?}",
+        &buf[..4]
+    );
+    let mut rest = vec![0f32; RATE as usize * 4];
+    let got = c.pull(&mut rest, 0);
+    assert!(got > 0);
+    assert!(
+        rest[..got].iter().all(|s| (s - 0.2).abs() < 1e-5),
+        "the next two songs play untouched"
+    );
+}
+
+#[test]
 fn the_fade_multiplier_scales_the_output_without_touching_the_volume_setting() {
     let (tx, _rx) = channel();
     let vol = Volume::new(100);

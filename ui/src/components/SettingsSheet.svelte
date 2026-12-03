@@ -45,7 +45,7 @@
   const TABS: { id: SettingsTab; label: string; icon: string; blurb: string }[] = [
     { id: 'appearance', label: 'Appearance', icon: 'palette', blurb: 'Theme, colors and size' },
     { id: 'layout', label: 'Layout', icon: 'layout', blurb: 'Corners, surfaces, panels and the home page' },
-    { id: 'playback', label: 'Playback', icon: 'music', blurb: 'Output device, crossfade, equalizer and SponsorBlock' },
+    { id: 'playback', label: 'Playback', icon: 'music', blurb: 'Output device, crossfade, volume, equalizer and SponsorBlock' },
     { id: 'system', label: platform.os === 'windows' ? 'Windows' : 'System', icon: 'monitor', blurb: 'Tray, notifications and sleep timer' },
     { id: 'connections', label: 'Connections', icon: 'plug', blurb: 'Discord and Last.fm' },
     { id: 'updates', label: 'Updates', icon: 'refresh', blurb: 'Pyxee and its tools' },
@@ -148,6 +148,12 @@
               </select>
               <span class="mt-1 block">One song fades out while the next fades in. It only happens when a song ends by itself: Next, Previous, seeking and stopping stay instant. A song whose length is unknown plays without it. Off keeps songs joined without a gap.</span>
             </label>
+            <Toggle
+              label="Even out the volume"
+              hint="Turns songs that are mastered louder than most down to a common level, so the next song is not suddenly louder. It never turns a song up. It uses the loudness YouTube states for a song, or the ReplayGain tag of a file on this PC; a song with neither plays as it is. Heard from the next song on."
+              checked={prefs.leveling}
+              onchange={(on) => prefs.setLeveling(on)}
+            />
             <OutputDevice />
           </section>
           <EqSection />

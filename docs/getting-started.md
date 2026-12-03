@@ -8,7 +8,7 @@
 |---|---|
 | **Appearance** | Themes, colour taken from the album art, and the interface size. |
 | **Layout** | Corners, surfaces, panels and the home page. |
-| **Playback** | Output device, crossfade, the equalizer and **SponsorBlock** (skip the parts of a video that are not the song; off by default). |
+| **Playback** | Output device, crossfade, **Even out the volume**, the equalizer and **SponsorBlock** (skip the parts of a video that are not the song; off by default). |
 | **Windows** (called **System** on Linux) | Keep playing in the tray, start with your computer, song-change notifications, tray controls and the sleep timer. |
 | **Connections** | **Discord** and **Last.fm**. |
 | **Updates** | Check for a new version of Pyxee and update yt-dlp. |

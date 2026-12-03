@@ -20,6 +20,8 @@ use tauri::State;
 /// What a song is kept as: what `YouTube` serves for it, which is also all the player has to read.
 const EXTENSIONS: [&str; 2] = ["webm", "m4a"];
 const PART: &str = "part";
+/// A kept song's loudness (see `Leveling`), in a small file of its own beside it: the audio file has no place for it.
+const LOUD: &str = "loud";
 const MIB: u64 = 1024 * 1024;
 /// Numbers the temporary files, see `AudioCache::store`.
 static NEXT_PART: AtomicU64 = AtomicU64::new(0);
@@ -212,6 +214,13 @@ impl AudioCache {
         None
     }
 
+    /// How far above `YouTube`'s reference level the kept song `key` is, when it was known as it was kept.
+    pub fn loudness(&self, key: &str) -> Option<f64> {
+        let path = self.dir.as_ref()?.join(format!("{}.{LOUD}", stem(key)?));
+        let db: f64 = std::fs::read_to_string(path).ok()?.trim().parse().ok()?;
+        db.is_finite().then_some(db)
+    }
+
     /// Forgets the kept file of `key` (it could not be played).
     pub fn remove(&self, key: &str) {
         let (Some(id), Some(dir)) = (stem(key), &self.dir) else {
@@ -220,11 +229,18 @@ impl AudioCache {
         for ext in EXTENSIONS {
             let _ = std::fs::remove_file(dir.join(format!("{id}.{ext}")));
         }
+        let _ = std::fs::remove_file(dir.join(format!("{id}.{LOUD}")));
     }
 
-    /// Keeps the song `key`, whose stream was `ext`, as the chunks put together. Written under a temporary name and
-    /// renamed, so a song is never half there.
+    /// Keeps a song without a loudness.
+    #[cfg(test)]
     pub fn store(&self, key: &str, ext: &str, chunks: &[Arc<Vec<u8>>]) {
+        self.keep(key, ext, chunks, None);
+    }
+
+    /// Keeps the song `key`, whose stream was `ext`, as the chunks put together, with its loudness when it is known.
+    /// Written under a temporary name and renamed, so a song is never half there.
+    fn keep(&self, key: &str, ext: &str, chunks: &[Arc<Vec<u8>>], loudness: Option<f64>) {
         use std::io::Write;
         if !self.enabled() {
             return;
@@ -252,6 +268,15 @@ impl AudioCache {
         match write() {
             Ok(()) => {
                 log::info!("{key}: kept for offline replay ({} KiB)", size / 1024);
+                let sidecar = dir.join(format!("{id}.{LOUD}"));
+                match loudness.filter(|db| db.is_finite()) {
+                    Some(db) => {
+                        let _ = pyxee_shell::atomic::write(&sidecar, format!("{db:.2}").as_bytes());
+                    }
+                    None => {
+                        let _ = std::fs::remove_file(&sidecar);
+                    }
+                }
                 self.evict();
             }
             Err(e) => {
@@ -263,13 +288,18 @@ impl AudioCache {
 
     /// What the range reader calls when a song of `key` (a stream of type `ext`) has been downloaded completely. `None`
     /// when the song cannot or should not be kept.
-    pub fn hook_for(self: &Arc<Self>, key: &str, ext: &str) -> Option<CompletionHook> {
+    pub fn hook_for(
+        self: &Arc<Self>,
+        key: &str,
+        ext: &str,
+        loudness: Option<f64>,
+    ) -> Option<CompletionHook> {
         if !self.enabled() || stem(key).is_none() || extension_of(ext).is_none() {
             return None;
         }
         let (cache, key, ext) = (Arc::clone(self), key.to_string(), ext.to_string());
         Some(Arc::new(move |chunks: &[Arc<Vec<u8>>]| {
-            cache.store(&key, &ext, chunks);
+            cache.keep(&key, &ext, chunks, loudness);
         }))
     }
 
@@ -285,13 +315,15 @@ impl AudioCache {
             }
             if std::fs::remove_file(&path).is_ok() {
                 total = total.saturating_sub(len);
+                let _ = std::fs::remove_file(path.with_extension(LOUD));
             }
         }
     }
 
     pub fn clear(&self) {
         for (path, _, _) in self.files() {
-            let _ = std::fs::remove_file(path);
+            let _ = std::fs::remove_file(&path);
+            let _ = std::fs::remove_file(path.with_extension(LOUD));
         }
         if let Some(store) = &self.lyrics {
             store.clear();
@@ -388,6 +420,30 @@ mod tests {
     }
 
     #[test]
+    fn a_songs_loudness_is_kept_with_it_and_goes_when_it_goes() {
+        let dir = scratch("loudness");
+        let c = cache(&dir, 100);
+        let hook = c.hook_for(A, "webm", Some(3.9)).unwrap();
+        hook(&chunks(2000));
+        assert_eq!(c.loudness(A), Some(3.9));
+        assert_eq!(c.loudness(B), None);
+        // The same song kept again without a loudness forgets the old one.
+        c.keep(A, "webm", &chunks(2000), None);
+        assert_eq!(c.loudness(A), None);
+        c.keep(A, "webm", &chunks(2000), Some(-1.5));
+        assert_eq!(c.loudness(A), Some(-1.5));
+        c.remove(A);
+        assert_eq!(c.loudness(A), None);
+        c.keep(B, "webm", &chunks(2000), Some(1.0));
+        c.clear();
+        assert_eq!(c.loudness(B), None);
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+        // A damaged file is no loudness.
+        std::fs::write(dir.join(format!("{}.loud", &A[3..])), "loud").unwrap();
+        assert_eq!(c.loudness(A), None);
+    }
+
+    #[test]
     fn only_youtube_songs_of_a_playable_kind_are_kept_and_names_cannot_escape_the_folder() {
         let dir = scratch("names");
         let c = cache(&dir, 100);
@@ -397,9 +453,9 @@ mod tests {
         c.store(A, "exe", &chunks(100));
         c.store(A, "mp3", &chunks(100));
         assert_eq!(c.usage().songs, 0);
-        assert!(c.hook_for("file:/x", "webm").is_none());
-        assert!(c.hook_for(A, "exe").is_none());
-        assert!(c.hook_for(A, "m4a").is_some());
+        assert!(c.hook_for("file:/x", "webm", None).is_none());
+        assert!(c.hook_for(A, "exe", None).is_none());
+        assert!(c.hook_for(A, "m4a", None).is_some());
     }
 
     #[test]
@@ -474,7 +530,7 @@ mod tests {
         assert!(!c.enabled());
         c.store(A, "webm", &chunks(100));
         assert!(c.lookup(A).is_none());
-        assert!(c.hook_for(A, "webm").is_none());
+        assert!(c.hook_for(A, "webm", None).is_none());
         assert_eq!(c.usage().songs, 0);
         c.clear();
     }
