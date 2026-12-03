@@ -2,25 +2,31 @@
 //! report of which of them hand out a stream that really plays. `YouTube` changes which clients it serves without notice,
 //! so this is how the table is kept honest: run it, read the verdicts, and send the report back.
 //!
-//!   probeclients [--id <video id>]... [--only KEY,KEY] [--out probe-report.md] [--pause SECONDS]
+//!   probeclients [--id <video id>]... [--only KEY,KEY] [--out probe-report.md] [--pause SECONDS] [--no-visitor]
+//!
+//! Requests are made as a visitor (the id `YouTube` hands every browser) unless `--no-visitor` is given; running both
+//! shows what the visitor id changes.
 //!
 //! Per client and video it makes one request for the answer and two small ranged reads (the first byte and one from
 //! the middle) of the stream it picked. Stream addresses are never printed or written, and neither is any IP address.
 //! Exit code 1 if no client passes.
 
 use anyhow::{Context, Result, bail};
-use pyxee_sources::innertube::{CLIENTS, Client, Diagnosis, Verdict, diagnose};
+use pyxee_sources::innertube::{
+    CLIENTS, Client, Diagnosis, Verdict, diagnose, use_visitor_data, visitor_data,
+};
 use std::fmt::Write as _;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// Two widely available songs: an official video and a "Topic" track.
-const DEFAULT_IDS: [&str; 2] = ["dQw4w9WgXcQ", "zFYEYRcjK2g"];
+const DEFAULT_IDS: [&str; 3] = ["dQw4w9WgXcQ", "zFYEYRcjK2g", "kJQP7kiw5Fk"];
 
 struct Args {
     ids: Vec<String>,
     only: Option<Vec<String>>,
     out: String,
     pause: Duration,
+    visitor: bool,
 }
 
 fn parse_args() -> Result<Args> {
@@ -29,6 +35,7 @@ fn parse_args() -> Result<Args> {
         only: None,
         out: "probe-report.md".into(),
         pause: Duration::from_secs(1),
+        visitor: true,
     };
     let mut it = std::env::args().skip(1);
     while let Some(flag) = it.next() {
@@ -44,6 +51,7 @@ fn parse_args() -> Result<Args> {
                 );
             }
             "--out" => a.out = value()?,
+            "--no-visitor" => a.visitor = false,
             "--pause" => {
                 a.pause = Duration::from_secs_f64(
                     value()?.parse().context("--pause is a number of seconds")?,
@@ -134,6 +142,18 @@ fn main() -> Result<()> {
         clients.len() * args.ids.len() * (args.pause.as_secs() as usize + 2),
     );
 
+    use_visitor_data(args.visitor);
+    let has_visitor = args.visitor && visitor_data().is_some();
+    println!(
+        "Visitor id: {}",
+        if has_visitor {
+            "yes"
+        } else if args.visitor {
+            "could not be fetched"
+        } else {
+            "off (--no-visitor)"
+        }
+    );
     let mut results: Vec<(&Client, Vec<Diagnosis>)> = Vec::new();
     for c in &clients {
         let mut runs = Vec::new();
@@ -159,12 +179,19 @@ fn main() -> Result<()> {
     let _ = writeln!(md, "# Pyxee stream client probe\n");
     let _ = writeln!(
         md,
-        "- When: {}\n- Pyxee: {}\n- System: {} {}\n- Songs: {}\n",
+        "- When: {}\n- Pyxee: {}\n- System: {} {}\n- Songs: {}\n- Visitor id: {}\n",
         now_utc(),
         env!("CARGO_PKG_VERSION"),
         std::env::consts::OS,
         std::env::consts::ARCH,
-        args.ids.join(", ")
+        args.ids.join(", "),
+        if has_visitor {
+            "used"
+        } else if args.visitor {
+            "could not be fetched, so none was sent"
+        } else {
+            "off (--no-visitor)"
+        }
     );
     let _ = writeln!(
         md,
@@ -203,19 +230,44 @@ fn main() -> Result<()> {
 
     let good: Vec<&str> = results
         .iter()
-        .filter(|(c, runs)| c.ladder && overall(runs) == Verdict::Pass)
+        .filter(|(c, runs)| c.ladder && runs.iter().any(|d| d.verdict() == Verdict::Pass))
         .map(|(c, _)| c.key)
         .collect();
+    let _ = writeln!(md, "\n## Songs\n");
+    let _ = writeln!(
+        md,
+        "| Song | Clients that passed | Asked to prove it is not a bot |\n|---|---|---|"
+    );
+    for (i, id) in args.ids.iter().enumerate() {
+        let passed = results
+            .iter()
+            .filter(|(_, r)| r[i].verdict() == Verdict::Pass)
+            .count();
+        let bot = results
+            .iter()
+            .filter(|(_, r)| r[i].why().to_lowercase().contains("not a bot"))
+            .count();
+        let _ = writeln!(
+            md,
+            "| {id} | {passed}/{} | {bot}/{} |",
+            results.len(),
+            results.len()
+        );
+    }
+    let _ = writeln!(
+        md,
+        "\nA song every client was asked to prove it is not a bot for is a question about the song, the network or the visitor id, not about the clients."
+    );
     let _ = writeln!(md, "\n## Recommendation\n");
     if good.is_empty() {
         let _ = writeln!(
             md,
-            "No client of the ladder passed here. Keep yt-dlp installed: it is what plays songs now."
+            "No client of the ladder opened a stream here. Keep yt-dlp installed: it is what plays songs now."
         );
     } else {
         let _ = writeln!(
             md,
-            "Clients of the ladder that passed, in the order Pyxee tries them:\n\n```\nPYXEE_STREAM_CLIENTS={}\n```",
+            "Clients of the ladder that opened a stream for at least one song, in the order Pyxee tries them:\n\n```\nPYXEE_STREAM_CLIENTS={}\n```",
             good.join(",")
         );
     }
@@ -249,17 +301,18 @@ fn main() -> Result<()> {
         let _ = writeln!(md, "### {}\n", c.key);
         let _ = writeln!(
             md,
-            "| Song | Verdict | Request | Playability | Audio plain/cipher | Pick | Length s | approxDurationMs | Preview | loudnessDb | First byte | Middle | ms |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|"
+            "| Song | Verdict | Request | Playability | Audio plain/cipher | Streaming data | Pick | Length s | approxDurationMs | Preview | loudnessDb | First byte | Middle | ms |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"
         );
         for (id, d) in args.ids.iter().zip(runs) {
             let _ = writeln!(
                 md,
-                "| {id} | {} | {} | {} | {}/{} | {} | {} | {} | {} | {} | {} | {} | {} |",
+                "| {id} | {} | {} | {} | {}/{} | {} | {} | {} | {} | {} | {} | {} | {} | {} |",
                 word(d.verdict()),
                 d.answer,
                 cell(d.playability.as_deref()).replace('|', "/"),
                 d.audio_plain,
                 d.audio_ciphered,
+                cell(d.streaming.as_deref()),
                 cell(d.pick.as_deref()),
                 d.length_secs.map_or("-".into(), |l| format!("{l:.0}")),
                 d.approx_ms.map_or("-".into(), |a| a.to_string()),

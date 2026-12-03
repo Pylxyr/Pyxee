@@ -20,9 +20,14 @@
    from YouTube's own `player` endpoint first (`innertube.rs`: one request in this process, which needs no JavaScript
    runtime and no proof-of-origin token; the address is checked with a one-byte request before it is used) and from
    yt-dlp when that gives nothing (any failure except a rate limit or being offline). Which client the request is made
-   as is a table of 18 (`innertube::CLIENTS`); the 13 that can answer anonymously with plain addresses form a ladder:
-   the client that worked last is asked first, then the rest in order, at most three per song, and one that was refused
-   rests for 30 minutes. A format that is only the short preview of a long song (`approxDurationMs` of at most 90 s
+   as is a table of 18 (`innertube::CLIENTS`). The five that opened streams in the first probe (`VISIONOS`, three Android
+   VR versions, `VISIONOS_0_1`) form the ladder: the client that worked last is asked first, then the rest in order, at
+   most three per song, and one that was refused rests for 30 minutes. The others are probe-only: the probe saw HTTP 400
+   (`IOS`, `IPADOS`, `ANDROID_CREATOR`), answers with no audio addresses (`ANDROID`), or a demand to sign in or to reload
+   the page (the music, web and TV clients). Requests go out as a visitor: the id YouTube gives every browser
+   (`music.youtube.com/sw.js_data`, kept six hours) is in the request's context and in `X-Goog-Visitor-Id`. When YouTube
+   answers "Sign in to confirm you're not a bot" the ladder stops (every client is told the same), the visitor id is
+   replaced once and the client asked again, and then yt-dlp takes over. A format that is only the short preview of a long song (`approxDurationMs` of at most 90 s
    and below nine tenths of the song) is never picked. The answer's `loudnessDb` is kept in the stream's metadata.
    `PYXEE_STREAM_CLIENTS` narrows the ladder (`VISIONOS,IOS`). To see which clients answer on a given network, run
    `cargo run --release -p pyxee-spike --bin probeclients` and read `probe-report.md` (see `development.md`).

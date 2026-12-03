@@ -19,6 +19,7 @@
 use crate::ytmusic::parse_switch;
 use crate::{SourceError, StreamInfo, StreamMeta};
 use serde_json::{Value, json};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use ureq::http::header::{CONTENT_TYPE, COOKIE, RANGE, USER_AGENT};
@@ -119,6 +120,7 @@ pub const CLIENTS: &[Client] = &[
         os_name: "iOS",
         os_version: "17.5.1.21F90",
         user_agent: "com.google.ios.youtube/19.29.1 (iPhone16,2; U; CPU iOS 17_5_1 like Mac OS X;)",
+        ladder: false,
         ..EMPTY
     },
     Client {
@@ -132,6 +134,7 @@ pub const CLIENTS: &[Client] = &[
         os_version: "15",
         android_sdk: "35",
         user_agent: "com.google.android.youtube/21.10.38 (Linux; U; Android 15; en_US; Pixel 9 Pro; Build/AP4A.250205.002; Cronet/132.0.6834.79) gzip",
+        ladder: false,
         ..EMPTY
     },
     Client {
@@ -146,7 +149,7 @@ pub const CLIENTS: &[Client] = &[
         android_sdk: "35",
         user_agent: "com.google.android.apps.youtube.music/7.27.52 (Linux; U; Android 15; en_US; Pixel 9 Pro; Build/AP4A.250205.002; Cronet/132.0.6834.79) gzip",
         music_host: true,
-        ..EMPTY
+        ladder: false,
     },
     Client {
         key: "IOS_MUSIC",
@@ -159,6 +162,7 @@ pub const CLIENTS: &[Client] = &[
         os_version: "17.5.1.21F90",
         user_agent: "com.google.ios.youtubemusic/7.27.0 (iPhone16,2; U; CPU iOS 17_5_1 like Mac OS X;)",
         music_host: true,
+        ladder: false,
         ..EMPTY
     },
     Client {
@@ -211,6 +215,7 @@ pub const CLIENTS: &[Client] = &[
         os_version: "15",
         android_sdk: "35",
         user_agent: "com.google.android.apps.youtube.creator/23.47.101 (Linux; U; Android 15; en_US; Pixel 9 Pro Fold; Build/AP3A.241005.015.A2; Cronet/132.0.6779.0)",
+        ladder: false,
         ..EMPTY
     },
     Client {
@@ -224,6 +229,7 @@ pub const CLIENTS: &[Client] = &[
         os_version: "15",
         android_sdk: "35",
         user_agent: "com.google.android.youtube/1.9 (Linux; U; Android 15; en_US; Pixel 9 Pro; Build/AP4A.250205.002) gzip",
+        ladder: false,
         ..EMPTY
     },
     Client {
@@ -237,6 +243,7 @@ pub const CLIENTS: &[Client] = &[
         os_version: "15",
         android_sdk: "35",
         user_agent: "com.google.android.apps.youtube.unplugged/8.49.0 (Linux; U; Android 15; en_US; Pixel 9 Pro; Build/AP4A.250205.002; Cronet/132.0.6834.79) gzip",
+        ladder: false,
         ..EMPTY
     },
     Client {
@@ -249,6 +256,7 @@ pub const CLIENTS: &[Client] = &[
         os_name: "iPadOS",
         os_version: "17.7.10.21H450",
         user_agent: "com.google.ios.youtube/19.22.3 (iPad7,6; U; CPU iPadOS 17_7_10 like Mac OS X; en-US)",
+        ladder: false,
         ..EMPTY
     },
     Client {
@@ -395,6 +403,12 @@ fn plan(
 
 #[must_use]
 pub fn request_body_as(c: &Client, id: &str) -> String {
+    request_body_with(c, id, None)
+}
+
+/// [`request_body_as`] as a visitor: `visitor` is the id `YouTube` gave this browser-less session (see [`visitor_data`]).
+#[must_use]
+pub fn request_body_with(c: &Client, id: &str, visitor: Option<&str>) -> String {
     let mut client = json!({
         "clientName": c.name,
         "clientVersion": c.version,
@@ -412,6 +426,9 @@ pub fn request_body_as(c: &Client, id: &str) -> String {
             client[key] = json!(value);
         }
     }
+    if let Some(v) = visitor {
+        client["visitorData"] = json!(v);
+    }
     json!({
         "context": { "client": client },
         "videoId": id,
@@ -426,6 +443,99 @@ pub fn request_body(id: &str) -> String {
     request_body_as(&VISIONOS, id)
 }
 
+/// The page that hands out a visitor id: the website's service-worker data, which any browser fetches first.
+const VISITOR_URL: &str = "https://music.youtube.com/sw.js_data";
+/// How long a visitor id is kept. A browser keeps its own for months; a few hours is plenty and bounds a bad one.
+const VISITOR_TTL: Duration = Duration::from_hours(6);
+
+static VISITOR: Mutex<Option<(String, Instant)>> = Mutex::new(None);
+static VISITOR_OFF: AtomicBool = AtomicBool::new(false);
+
+/// Turns asking as a visitor off or on (on at start). The probe tool compares the two.
+pub fn use_visitor_data(on: bool) {
+    VISITOR_OFF.store(!on, Ordering::SeqCst);
+}
+
+/// Forgets the visitor id, so the next request gets a new one (after `YouTube` asked this one to prove it is not a bot).
+pub fn forget_visitor_data() {
+    *VISITOR
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+}
+
+/// The visitor id of this session: the identity `YouTube` expects with every request, which an anonymous app that sends
+/// none looks like a script for. Fetched once from [`VISITOR_URL`] and kept for [`VISITOR_TTL`]; `None` when it cannot
+/// be had (the request is then made without it, as before).
+#[must_use]
+pub fn visitor_data() -> Option<String> {
+    if VISITOR_OFF.load(Ordering::SeqCst) {
+        return None;
+    }
+    let mut kept = VISITOR
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some((v, at)) = kept.as_ref()
+        && at.elapsed() < VISITOR_TTL
+    {
+        return Some(v.clone());
+    }
+    match fetch_visitor(VISITOR_URL) {
+        Ok(v) => {
+            *kept = Some((v.clone(), Instant::now()));
+            Some(v)
+        }
+        Err(e) => {
+            log::info!("visitor data: none ({})", crate::scrub(&e.to_string()));
+            None
+        }
+    }
+}
+
+fn fetch_visitor(url: &str) -> Result<String, SourceError> {
+    let agent = crate::net::agent();
+    let answer = pyxee_net::retry_stale(|| {
+        agent
+            .get(url)
+            .config()
+            .timeout_global(Some(TIMEOUT))
+            .build()
+            .header(USER_AGENT, UA_WEB)
+            .header(COOKIE, "SOCS=CAI")
+            .call()
+    });
+    let mut r = answer.map_err(|e| match e {
+        ureq::Error::StatusCode(c) => {
+            SourceError::Failed(format!("visitor data failed (HTTP {c})"))
+        }
+        _ => SourceError::Offline,
+    })?;
+    let body = r
+        .body_mut()
+        .with_config()
+        .limit(crate::net::MAX_ANSWER_BYTES)
+        .read_to_string()
+        .map_err(|e| SourceError::Failed(e.to_string()))?;
+    parse_visitor(&body).ok_or_else(|| SourceError::Parse("no visitor data in the answer".into()))
+}
+
+/// The visitor id in a `sw.js_data` answer: a `)]}'` guard line, then JSON whose first entry holds a list in which the
+/// id is the string that starts `Cgt` or `Cgs`.
+fn parse_visitor(body: &str) -> Option<String> {
+    let json = body.trim_start().strip_prefix(")]}'")?;
+    let v: Value = serde_json::from_str(json.trim_start()).ok()?;
+    v.pointer("/0/2")?
+        .as_array()?
+        .iter()
+        .filter_map(Value::as_str)
+        .find(|s| {
+            (s.starts_with("Cgt") || s.starts_with("Cgs"))
+                && (11..=300).contains(&s.len())
+                && s.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'%' | b'='))
+        })
+        .map(str::to_string)
+}
+
 /// Where `c` is asked, given the endpoint the source was built with (the real one, or a test server's).
 fn endpoint_for<'a>(c: &Client, endpoint: &'a str) -> &'a str {
     if c.music_host && endpoint == ENDPOINT {
@@ -435,39 +545,57 @@ fn endpoint_for<'a>(c: &Client, endpoint: &'a str) -> &'a str {
     }
 }
 
-/// One POST to the `player` endpoint as `c`, answered with the body text.
-pub fn post_as(c: &Client, endpoint: &str, id: &str) -> Result<String, SourceError> {
-    let body = request_body_as(c, id);
+/// What the `player` endpoint answered `c` for the video `id`, whatever the status: the status and the body. `Err` only
+/// when no answer came at all (offline). The probe tool reads error bodies with this; playing goes through [`post_as`].
+pub fn post_raw(c: &Client, endpoint: &str, id: &str) -> Result<(u16, String), SourceError> {
+    // A test server is asked as it is; YouTube is asked as a visitor.
+    let visitor = (endpoint == ENDPOINT).then(visitor_data).flatten();
+    let body = request_body_with(c, id, visitor.as_deref());
     // A question, not an action: a connection the server closed while it sat idle is simply tried again.
     let agent = crate::net::agent();
     let url = endpoint_for(c, endpoint);
     let answer = pyxee_net::retry_stale(|| {
-        agent
+        let mut req = agent
             .post(url)
             .config()
             .timeout_global(Some(TIMEOUT))
+            .http_status_as_error(false)
             .build()
             .header(USER_AGENT, c.user_agent)
             .header(CONTENT_TYPE, "application/json")
             .header("X-YouTube-Client-Name", c.id)
             .header("X-YouTube-Client-Version", c.version)
             // The consent cookie the website sets once its banner is answered.
-            .header(COOKIE, "SOCS=CAI")
-            .send(&body)
+            .header(COOKIE, "SOCS=CAI");
+        if let Some(v) = &visitor {
+            req = req.header("X-Goog-Visitor-Id", v.as_str());
+        }
+        req.send(&body)
     });
     match answer {
-        Ok(mut r) => r
-            .body_mut()
-            .with_config()
-            .limit(crate::net::MAX_ANSWER_BYTES)
-            .read_to_string()
-            .map_err(|e| SourceError::Failed(e.to_string())),
-        // Only a real "slow down" stops the caller from using yt-dlp; any other refusal may be this client alone.
-        Err(ureq::Error::StatusCode(429)) => Err(SourceError::RateLimited),
-        Err(ureq::Error::StatusCode(c)) => Err(SourceError::Failed(format!(
-            "YouTube's player endpoint failed (HTTP {c})"
-        ))),
+        Ok(mut r) => {
+            let status = r.status().as_u16();
+            let text = r
+                .body_mut()
+                .with_config()
+                .limit(crate::net::MAX_ANSWER_BYTES)
+                .read_to_string()
+                .map_err(|e| SourceError::Failed(e.to_string()))?;
+            Ok((status, text))
+        }
         Err(_) => Err(SourceError::Offline),
+    }
+}
+
+/// The body of the `player` endpoint's answer to `c` for the video `id`. Only a real "slow down" stops the caller from
+/// using yt-dlp; any other refusal may be this client alone.
+pub fn post_as(c: &Client, endpoint: &str, id: &str) -> Result<String, SourceError> {
+    match post_raw(c, endpoint, id)? {
+        (200..=299, body) => Ok(body),
+        (429, _) => Err(SourceError::RateLimited),
+        (code, _) => Err(SourceError::Failed(format!(
+            "YouTube's player endpoint failed (HTTP {code})"
+        ))),
     }
 }
 
@@ -574,6 +702,13 @@ fn refusal(status: &Value) -> String {
         .or_else(|| status.get("status").and_then(Value::as_str))
         .unwrap_or("no reason given");
     crate::scrub(reason)
+}
+
+/// Whether the refusal is `YouTube` asking the visitor to prove it is not a bot. That is about the song, the network and
+/// the visitor, not about the client: every other client would be told the same, so asking them is only more requests.
+#[must_use]
+pub fn is_bot_check(e: &SourceError) -> bool {
+    matches!(e, SourceError::Unavailable(r) if r.to_lowercase().contains("not a bot"))
 }
 
 /// Reads a `player` answer for the video `id`, asked as `client`: the best stream the decoder plays, and what the
@@ -700,6 +835,10 @@ pub struct Diagnosis {
     /// Every format Pyxee could play is the short clip `YouTube` serves instead of a withheld song.
     pub preview: bool,
     pub loudness_db: Option<f64>,
+    /// What the answer's `streamingData` holds besides the audio the probe counted: `adaptive 11, muxed 2, SABR`.
+    pub streaming: Option<String>,
+    /// The request was made as a visitor.
+    pub visitor: bool,
     /// The media host's answer to the first byte of the stream, and to one from the middle of it.
     pub first_byte: Option<String>,
     pub mid_stream: Option<String>,
@@ -759,6 +898,36 @@ impl Diagnosis {
     }
 }
 
+/// The parts of `streamingData`, in a few words: what formats there are and whether the address is one the server
+/// builds as the player goes (SABR, which needs a protocol Pyxee does not speak) or a manifest.
+fn streaming_shape(data: Option<&Value>) -> String {
+    let Some(data) = data.filter(|d| d.is_object()) else {
+        return "none".into();
+    };
+    let count = |k: &str| data.get(k).and_then(Value::as_array).map_or(0, Vec::len);
+    let mut parts = vec![
+        format!("adaptive {}", count("adaptiveFormats")),
+        format!("muxed {}", count("formats")),
+    ];
+    for (key, name) in [
+        ("serverAbrStreamingUrl", "SABR"),
+        ("hlsManifestUrl", "HLS"),
+        ("dashManifestUrl", "DASH"),
+    ] {
+        if data.get(key).is_some() {
+            parts.push(name.into());
+        }
+    }
+    parts.join(", ")
+}
+
+/// What `YouTube` says went wrong in an error answer (`{"error":{"code":400,"message":"..."}}`), scrubbed and short.
+fn error_message(body: &str) -> Option<String> {
+    let v: Value = serde_json::from_str(body).ok()?;
+    let m = v.pointer("/error/message")?.as_str()?;
+    Some(crate::scrub(&m.chars().take(120).collect::<String>()))
+}
+
 /// Reads one `player` answer as the probe tool reports it: what it offers and what Pyxee would take from it. It
 /// touches no network.
 #[must_use]
@@ -786,6 +955,7 @@ pub fn analyse(client: &Client, body: &str, id: &str) -> Diagnosis {
         .and_then(|s| s.parse::<f64>().ok())
         .filter(|l| *l > 0.0);
     d.loudness_db = loudness_of(&v);
+    d.streaming = Some(streaming_shape(v.get("streamingData")));
     let formats = v
         .pointer("/streamingData/adaptiveFormats")
         .and_then(Value::as_array)
@@ -835,18 +1005,25 @@ pub fn analyse(client: &Client, body: &str, id: &str) -> Diagnosis {
 #[must_use]
 pub fn diagnose(client: &Client, id: &str) -> Diagnosis {
     let started = Instant::now();
-    let mut d = match post_as(client, ENDPOINT, id) {
-        Ok(body) => analyse(client, &body, id),
-        Err(e) => Diagnosis {
+    let visitor = visitor_data().is_some();
+    let mut d = match post_raw(client, ENDPOINT, id) {
+        Ok((200..=299, body)) => analyse(client, &body, id),
+        Ok((code, body)) => Diagnosis {
             client: client.key,
-            answer: match e {
-                SourceError::RateLimited => "rate limited".into(),
-                SourceError::Offline => "offline".into(),
-                other => crate::scrub(&other.to_string()),
+            answer: match (code, error_message(&body)) {
+                (429, _) => "rate limited".into(),
+                (code, Some(m)) => format!("HTTP {code}: {m}"),
+                (code, None) => format!("HTTP {code}"),
             },
             ..Diagnosis::default()
         },
+        Err(_) => Diagnosis {
+            client: client.key,
+            answer: "offline".into(),
+            ..Diagnosis::default()
+        },
     };
+    d.visitor = visitor;
     if let Some(url) = d.url.clone() {
         let headers = [("User-Agent".to_string(), client.user_agent.to_string())];
         let say = |r: Result<(), SourceError>| match r {
@@ -915,13 +1092,27 @@ fn fetch_stream_from(
     let mut last = SourceError::Failed("no client to ask".into());
     // Whether some client got an answer: being offline is then one request's bad luck, not the state of the network.
     let mut answered = false;
+    // A visitor that was asked to prove it is not a bot is replaced once by a new one before giving up.
+    let mut renewed = endpoint != ENDPOINT;
     for client in tries {
-        match fetch_stream_as(client, endpoint, id) {
+        let found = match fetch_stream_as(client, endpoint, id) {
+            Err(e) if is_bot_check(&e) && !renewed => {
+                renewed = true;
+                forget_visitor_data();
+                fetch_stream_as(client, endpoint, id)
+            }
+            other => other,
+        };
+        match found {
             Ok(stream) => {
                 lock().served(client.key);
                 return Ok(stream);
             }
             Err(e @ SourceError::RateLimited) => return Err(e),
+            Err(e) if is_bot_check(&e) => {
+                log::info!("resolve: YouTube asks for proof that this is not a bot");
+                return Err(e);
+            }
             Err(SourceError::Offline) if !answered => return Err(SourceError::Offline),
             // An error after an answer was had: the answer's error is the one to report.
             Err(SourceError::Offline) => {}
@@ -1230,11 +1421,17 @@ mod tests {
         }
         // The first client of the ladder is the one that was used before the ladder existed.
         assert_eq!(CLIENTS[0].key, VISIONOS.key);
-        assert!(
-            CLIENTS
-                .iter()
-                .filter(|c| !c.ladder)
-                .all(|c| c.key.starts_with("WEB") || c.key.starts_with("TVHTML5"))
+        // The ladder is what the probe found to open streams (see docs/engine.md); the rest are for the probe only.
+        let ladder: Vec<&str> = CLIENTS.iter().filter(|c| c.ladder).map(|c| c.key).collect();
+        assert_eq!(
+            ladder,
+            [
+                "VISIONOS",
+                "ANDROID_VR_1_61_48",
+                "ANDROID_VR_1_37",
+                "ANDROID_VR_1_43_32",
+                "VISIONOS_0_1"
+            ]
         );
     }
 
@@ -1454,5 +1651,101 @@ mod tests {
             ..Diagnosis::default()
         };
         assert_eq!(no_answer.why(), "offline");
+    }
+
+    const SW_JS: &str = ")]}'\n[[null,null,[\"en\",\"US\",\"CgtYWJjZGVmZ2hpag%3D%3D\",\"x\"]]]";
+
+    #[test]
+    fn the_visitor_id_is_found_in_the_service_worker_data() {
+        assert_eq!(
+            parse_visitor(SW_JS).as_deref(),
+            Some("CgtYWJjZGVmZ2hpag%3D%3D")
+        );
+        assert_eq!(
+            parse_visitor(&SW_JS.replace("Cgt", "Cgs")).as_deref(),
+            Some("CgsYWJjZGVmZ2hpag%3D%3D")
+        );
+        for bad in [
+            "",
+            "[[null,null,[\"CgtYWJjZGVmZ2hpag\"]]]",
+            ")]}'\n[[null,null,[\"nothing\"]]]",
+            ")]}'\n[[null,null,[\"Cgt bad id with spaces\"]]]",
+            ")]}'\n{}",
+            ")]}'\nnot json",
+        ] {
+            assert_eq!(parse_visitor(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_visitor_id_is_fetched_from_the_page_that_hands_it_out() {
+        let (url, request) = testserver::once(200, SW_JS);
+        assert_eq!(
+            fetch_visitor(&url).as_deref(),
+            Ok("CgtYWJjZGVmZ2hpag%3D%3D")
+        );
+        let low = request
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap()
+            .to_lowercase();
+        assert!(low.contains("socs=cai"), "{low}");
+        let (url, _) = testserver::once(200, "<html>");
+        assert!(matches!(fetch_visitor(&url), Err(SourceError::Parse(_))));
+        let (url, _) = testserver::once(500, "");
+        assert!(matches!(fetch_visitor(&url), Err(SourceError::Failed(_))));
+    }
+
+    #[test]
+    fn a_visitor_is_named_in_the_request_only_when_there_is_one() {
+        let with: Value =
+            serde_json::from_str(&request_body_with(client("IOS"), ID, Some("CgtABC"))).unwrap();
+        assert_eq!(with["context"]["client"]["visitorData"], "CgtABC");
+        let without: Value = serde_json::from_str(&request_body_as(client("IOS"), ID)).unwrap();
+        assert!(without["context"]["client"].get("visitorData").is_none());
+    }
+
+    #[test]
+    fn a_test_server_is_asked_without_a_visitor() {
+        let (url, request) = testserver::once(200, "{}");
+        post_as(&VISIONOS, &url, ID).unwrap();
+        let sent = request.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(!sent.to_lowercase().contains("x-goog-visitor-id"), "{sent}");
+        assert!(!sent.contains("visitorData"), "{sent}");
+    }
+
+    #[test]
+    fn the_bot_check_is_told_from_other_refusals() {
+        let bot = |r: &str| is_bot_check(&SourceError::Unavailable(r.into()));
+        assert!(bot("Sign in to confirm you\u{2019}re not a bot"));
+        assert!(bot("SIGN IN TO CONFIRM YOU'RE NOT A BOT"));
+        assert!(!bot("Please sign in"));
+        assert!(!bot("This video is not available"));
+        assert!(!is_bot_check(&SourceError::Failed("not a bot".into())));
+        assert!(!is_bot_check(&SourceError::RateLimited));
+    }
+
+    #[test]
+    fn an_error_answer_gives_its_message_and_a_streaming_shape_is_described() {
+        assert_eq!(
+            error_message(r#"{"error":{"code":400,"message":"Precondition check failed.","status":"FAILED_PRECONDITION"}}"#)
+                .as_deref(),
+            Some("Precondition check failed.")
+        );
+        assert_eq!(error_message("<html>"), None);
+        assert_eq!(error_message("{}"), None);
+        assert_eq!(streaming_shape(None), "none");
+        let sabr =
+            json!({ "adaptiveFormats": [{}, {}], "formats": [{}], "serverAbrStreamingUrl": "x" });
+        assert_eq!(streaming_shape(Some(&sabr)), "adaptive 2, muxed 1, SABR");
+        assert_eq!(
+            streaming_shape(Some(&json!({ "hlsManifestUrl": "x" }))),
+            "adaptive 0, muxed 0, HLS"
+        );
+    }
+
+    #[test]
+    fn the_diagnosis_says_what_the_streaming_data_holds() {
+        let d = analyse(client("ANDROID"), &answer(vec![opus(251, 135)]), ID);
+        assert_eq!(d.streaming.as_deref(), Some("adaptive 1, muxed 0"));
     }
 }

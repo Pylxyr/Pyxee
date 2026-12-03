@@ -169,9 +169,13 @@ YouTube changes which of its app clients it serves without notice. `probeclients
 ```
 cargo run --release -p pyxee-spike --bin probeclients
 cargo run --release -p pyxee-spike --bin probeclients -- --id <video id> --only IOS,VISIONOS --out report.md
+cargo run --release -p pyxee-spike --bin probeclients -- --no-visitor --out without-visitor.md
 ```
 
-It makes 3 requests per client and song (about 110 for the defaults) one second apart, and writes a Markdown report
+Requests are made as a visitor (see `engine.md`); `--no-visitor` leaves the visitor id out, so two runs show what it changes.
+
+It makes 3 requests per client and song (about 160 for the defaults) one second apart, and writes a Markdown report
 (default `probe-report.md`) with a PASS / PARTIAL / FAIL verdict per client, why the others failed (cipher needed, only
-the preview, 403 from the media host, ...), whether `loudnessDb` was reported, and the `PYXEE_STREAM_CLIENTS` line to
-use. No stream address, cookie or IP address is written. Exit code 1 if no client passes.
+the preview, 403 from the media host, the error message of an HTTP 400, ...), what each answer's `streamingData` holds (so an
+answer with no addresses shows whether it is SABR), how many songs every client was asked to prove it is not a bot for,
+whether `loudnessDb` was reported, and the `PYXEE_STREAM_CLIENTS` line to use. No stream address, cookie or IP address is written. Exit code 1 if no client passes.
