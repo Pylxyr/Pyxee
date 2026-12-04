@@ -1,0 +1,448 @@
+diff --git a/.gitignore b/.gitignore
+index 877b6fa..1656480 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -11,5 +11,9 @@ crates/app/binaries/*
+ /dist
+ pyxee-check/
+ 
++# reports of `probeclients` (it writes to target/ unless told otherwise)
++probe-report*.md
++*-visitor.md
++
+ # python bytecode from scripts/ and its tests
+ __pycache__/
+diff --git a/crates/sources/src/gate.rs b/crates/sources/src/gate.rs
+index 21dc0ec..b5aed66 100644
+--- a/crates/sources/src/gate.rs
++++ b/crates/sources/src/gate.rs
+@@ -377,6 +377,38 @@ impl Gate {
+         out
+     }
+ 
++    /// Runs `f`, one request that is not a yt-dlp run (a request to `YouTube`'s own endpoints): at once, with no turn,
++    /// no quiet gap and no place in the budget, because it is a single request and nothing like the several a yt-dlp
++    /// run makes. It is still refused during a cooldown, and a rate limit in its answer starts one, so a burst of these
++    /// cannot keep hitting a limit that was just answered.
++    pub fn direct<T>(
++        &self,
++        what: &str,
++        f: impl FnOnce() -> Result<T, SourceError>,
++    ) -> Result<T, SourceError> {
++        if let Some(left) = self.lock().cooling(Instant::now()) {
++            return Err(Self::refuse(what, left));
++        }
++        let out = f();
++        let outcome = match &out {
++            Ok(_) => Outcome::Succeeded,
++            Err(SourceError::RateLimited) => Outcome::RateLimited,
++            Err(SourceError::Forbidden) => Outcome::Forbidden,
++            Err(_) => Outcome::Failed,
++        };
++        let mut st = self.lock();
++        // Not a yt-dlp run: the gap after the last one is not its to move.
++        let last_end = st.last_end;
++        if let Some(pause) = st.finished(Instant::now(), self.cfg, outcome) {
++            log::warn!(
++                "{what} was rate limited ({} in a row): new requests are refused for {pause:?}",
++                st.strikes
++            );
++        }
++        st.last_end = last_end;
++        out
++    }
++
+     fn enter(&self, what: &str) -> Result<Permit<'_>, SourceError> {
+         let queued_at = Instant::now();
+         let mut st = self.lock();
+@@ -460,6 +492,43 @@ mod tests {
+         }
+     }
+ 
++    #[test]
++    fn a_direct_request_takes_no_turn_and_leaves_the_gap_of_yt_dlp_alone() {
++        let g = Gate::new(cfg(300, 0));
++        let started = Instant::now();
++        assert_eq!(g.run("a", || Ok(1)), Ok(1));
++        // Several direct requests at once while the quiet gap after the run is still on: none of them waits.
++        let t = Instant::now();
++        for _ in 0..5 {
++            assert_eq!(g.direct("d", || Ok(2)), Ok(2));
++        }
++        assert!(
++            t.elapsed() < Duration::from_millis(150),
++            "{:?}",
++            t.elapsed()
++        );
++        // The next yt-dlp run still waits out the gap that began when the last one ended.
++        assert_eq!(g.run("b", || Ok(3)), Ok(3));
++        assert!(started.elapsed() >= Duration::from_millis(300));
++    }
++
++    #[test]
++    fn a_rate_limit_answered_to_a_direct_request_starts_a_cooldown_that_refuses_both_kinds() {
++        let g = Gate::new(cfg(0, 60_000));
++        assert_eq!(
++            g.direct("d", || Err::<u8, _>(SourceError::RateLimited)),
++            Err(SourceError::RateLimited)
++        );
++        let ran = AtomicUsize::new(0);
++        let count = || {
++            ran.fetch_add(1, Ordering::SeqCst);
++            Ok(1u8)
++        };
++        assert_eq!(g.direct("d", count), Err(SourceError::RateLimited));
++        assert_eq!(g.run("r", count), Err(SourceError::RateLimited));
++        assert_eq!(ran.load(Ordering::SeqCst), 0, "nothing was started");
++    }
++
+     // ---- the pacing rules, with made-up clocks: no sleeping ---------------------------------
+ 
+     #[test]
+diff --git a/crates/sources/src/innertube.rs b/crates/sources/src/innertube.rs
+index 8b3f094..0911f06 100644
+--- a/crates/sources/src/innertube.rs
++++ b/crates/sources/src/innertube.rs
+@@ -165,6 +165,18 @@ pub const CLIENTS: &[Client] = &[
+         ladder: false,
+         ..EMPTY
+     },
++    Client {
++        key: "VISIONOS_0_1",
++        name: "VISIONOS",
++        version: "0.1",
++        id: "101",
++        device_make: "Apple",
++        device_model: "RealityDevice14,1",
++        os_name: "visionOS",
++        os_version: "1.3.21O771",
++        user_agent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15",
++        ..EMPTY
++    },
+     Client {
+         key: "ANDROID_VR_1_61_48",
+         name: "ANDROID_VR",
+@@ -259,18 +271,6 @@ pub const CLIENTS: &[Client] = &[
+         ladder: false,
+         ..EMPTY
+     },
+-    Client {
+-        key: "VISIONOS_0_1",
+-        name: "VISIONOS",
+-        version: "0.1",
+-        id: "101",
+-        device_make: "Apple",
+-        device_model: "RealityDevice14,1",
+-        os_name: "visionOS",
+-        os_version: "1.3.21O771",
+-        user_agent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15",
+-        ..EMPTY
+-    },
+     // The clients below are not tried when a song plays; see `Client::ladder`.
+     Client {
+         key: "WEB",
+@@ -329,6 +329,19 @@ pub const CLIENTS_VAR: &str = "PYXEE_STREAM_CLIENTS";
+ const MAX_TRIES: usize = 3;
+ /// A client that was refused is not asked again for this long.
+ const COOLDOWN: Duration = Duration::from_mins(30);
++/// The client asked for a song's loudness when the one that gave the stream does not state it: `VISIONOS` does not,
++/// this one does for every song (though it gives no stream a player can open).
++const LOUDNESS_CLIENT: &str = "ANDROID";
++
++/// How far above the reference level the song `id` is, as `LOUDNESS_CLIENT` states it; `None` when it does not.
++fn loudness_from(endpoint: &str, id: &str) -> Option<f64> {
++    let client = CLIENTS.iter().find(|c| c.key == LOUDNESS_CLIENT)?;
++    let (code, body) = post_raw(client, endpoint, id).ok()?;
++    if !(200..300).contains(&code) {
++        return None;
++    }
++    loudness_of(&serde_json::from_str(&body).ok()?)
++}
+ 
+ /// The clients [`CLIENTS_VAR`] names, in its order; the whole ladder when it is empty. Unknown names are logged and
+ /// skipped, and a list with no known name is the whole ladder.
+@@ -1194,6 +1207,7 @@ fn fetch_stream_from(
+     endpoint: &str,
+     id: &str,
+ ) -> Result<StreamInfo, SourceError> {
++    let on_youtube = endpoint == ENDPOINT;
+     // What is learned about the clients is about YouTube; a test server's answers are its own.
+     let local = Mutex::new(Memory::default());
+     let memory = if endpoint == ENDPOINT {
+@@ -1225,8 +1239,11 @@ fn fetch_stream_from(
+             other => other,
+         };
+         match found {
+-            Ok(stream) => {
++            Ok(mut stream) => {
+                 lock().served(client.key);
++                if on_youtube && stream.meta.loudness_db.is_none() {
++                    stream.meta.loudness_db = loudness_from(endpoint, id);
++                }
+                 return Ok(stream);
+             }
+             Err(e @ SourceError::RateLimited) => return Err(e),
+@@ -1548,10 +1565,10 @@ mod tests {
+             ladder,
+             [
+                 "VISIONOS",
++                "VISIONOS_0_1",
+                 "ANDROID_VR_1_61_48",
+                 "ANDROID_VR_1_37",
+                 "ANDROID_VR_1_43_32",
+-                "VISIONOS_0_1"
+             ]
+         );
+     }
+@@ -1856,6 +1873,21 @@ mod tests {
+         assert!(!sent.contains("visitorData"), "{sent}");
+     }
+ 
++    #[test]
++    fn the_loudness_comes_from_the_client_that_states_it() {
++        let (url, request) = testserver::once(
++            200,
++            r#"{"playerConfig":{"audioConfig":{"loudnessDb":3.9}}}"#,
++        );
++        assert_eq!(loudness_from(&url, ID), Some(3.9));
++        let sent = request.recv_timeout(Duration::from_secs(5)).unwrap();
++        assert!(sent.contains("\"clientName\":\"ANDROID\""), "{sent}");
++        for (code, body) in [(200, "{}"), (200, "not json"), (500, "{}"), (429, "{}")] {
++            let (url, _) = testserver::once(code, body);
++            assert_eq!(loudness_from(&url, ID), None, "{code} {body}");
++        }
++    }
++
+     #[test]
+     fn the_bot_check_is_told_from_other_refusals() {
+         let bot = |r: &str| is_bot_check(&SourceError::Unavailable(r.into()));
+diff --git a/crates/sources/src/ytdlp.rs b/crates/sources/src/ytdlp.rs
+index 0c30d08..f5036ce 100644
+--- a/crates/sources/src/ytdlp.rs
++++ b/crates/sources/src/ytdlp.rs
+@@ -389,7 +389,7 @@ impl YtDlpSource {
+         filter: SearchFilter,
+     ) -> Result<Vec<SearchItem>, SourceError> {
+         if let (SearchFilter::Songs, Some(endpoint)) = (filter, &self.music_endpoint) {
+-            match self.gate.run("songs search", || {
++            match self.gate.direct("songs search", || {
+                 ytmusic::fetch_songs(endpoint, query.trim(), RESULTS)
+             }) {
+                 Ok(songs) if !songs.is_empty() => {
+@@ -904,14 +904,17 @@ impl MusicSource for YtDlpSource {
+         Ok(items)
+     }
+ 
+-    /// The player endpoint first (one request made here, checked to be fetchable), yt-dlp when that gives nothing: any
+-    /// failure but a rate limit or being offline, which yt-dlp would meet as well, falls through to it.
++    /// The player endpoint first (one request made here, checked to be fetchable, with no turn in the gate), yt-dlp when
++    /// that gives nothing: any failure but a rate limit or being offline, which yt-dlp would meet as well, falls through
++    /// to it (and its gate).
+     fn resolve_stream(&self, key: &str) -> Result<StreamInfo, SourceError> {
+         let id = video_id(key)?;
+         if let Some(endpoint) = &self.player_endpoint {
++            // One request, nothing like yt-dlp's several: it takes no turn in the gate, so songs open at the speed of the
++            // network, but a cooldown still refuses it.
+             match self
+                 .gate
+-                .run("resolve", || innertube::fetch_stream(endpoint, id))
++                .direct("resolve", || innertube::fetch_stream(endpoint, id))
+             {
+                 Ok(stream) => {
+                     log::info!("resolve: stream from YouTube's player endpoint, no yt-dlp run");
+@@ -964,7 +967,7 @@ impl MusicSource for YtDlpSource {
+         if let Some(endpoint) = &self.next_endpoint {
+             match self
+                 .gate
+-                .run("related", || ytmusic::fetch_radio(endpoint, id, count))
++                .direct("related", || ytmusic::fetch_radio(endpoint, id, count))
+             {
+                 Ok(songs) if !songs.is_empty() => {
+                     log::info!("related: {} songs from YouTube Music's radio", songs.len());
+@@ -1026,7 +1029,7 @@ impl MusicSource for YtDlpSource {
+         };
+         let shelves = self
+             .gate
+-            .run("explore", || ytmusic::fetch_explore(endpoint))?;
++            .direct("explore", || ytmusic::fetch_explore(endpoint))?;
+         log::info!("explore: {} shelves from YouTube Music", shelves.len());
+         Ok(shelves)
+     }
+@@ -1038,7 +1041,7 @@ impl MusicSource for YtDlpSource {
+         };
+         let genres = self
+             .gate
+-            .run("genres", || ytmusic::fetch_genres(endpoint))?;
++            .direct("genres", || ytmusic::fetch_genres(endpoint))?;
+         log::info!("genres: {} from YouTube Music", genres.len());
+         Ok(genres)
+     }
+@@ -1051,7 +1054,7 @@ impl MusicSource for YtDlpSource {
+         ytmusic::check_genre_token(params)?;
+         let shelves = self
+             .gate
+-            .run("genre", || ytmusic::fetch_genre(endpoint, params))?;
++            .direct("genre", || ytmusic::fetch_genre(endpoint, params))?;
+         log::info!("genre: {} shelves from YouTube Music", shelves.len());
+         Ok(shelves)
+     }
+@@ -1063,7 +1066,7 @@ impl MusicSource for YtDlpSource {
+         ytmusic::check_playlist_id(id)?;
+         let tracks = self
+             .gate
+-            .run("playlist", || ytmusic::fetch_playlist(endpoint, id))?;
++            .direct("playlist", || ytmusic::fetch_playlist(endpoint, id))?;
+         log::info!("playlist: {} songs from YouTube Music", tracks.len());
+         Ok(tracks)
+     }
+@@ -1075,7 +1078,7 @@ impl MusicSource for YtDlpSource {
+         ytmusic::check_artist_id(id)?;
+         let page = self
+             .gate
+-            .run("artist", || ytmusic::fetch_artist(endpoint, id))?;
++            .direct("artist", || ytmusic::fetch_artist(endpoint, id))?;
+         log::info!(
+             "artist: {} top songs, {} shelves from YouTube Music",
+             page.top.len(),
+@@ -1090,7 +1093,7 @@ impl MusicSource for YtDlpSource {
+         };
+         let found = self
+             .gate
+-            .run("artist search", || ytmusic::fetch_artist_id(endpoint, name))?;
++            .direct("artist search", || ytmusic::fetch_artist_id(endpoint, name))?;
+         log::info!(
+             "artist search: {}",
+             if found.is_some() { "found" } else { "no match" }
+@@ -2026,7 +2029,7 @@ esac"#,
+         }
+ 
+         #[test]
+-        fn the_player_endpoint_takes_its_turn_in_the_gate_and_a_cooldown_refuses_it() {
++        fn the_player_endpoint_takes_no_turn_in_the_gate_but_a_cooldown_refuses_it() {
+             let (limited, log) = fake(
+                 "player-cooldown",
+                 "echo 'ERROR: HTTP Error 429: Too Many Requests' >&2; exit 1",
+@@ -2165,7 +2168,9 @@ esac"#,
+                 max_cooldown: Duration::ZERO,
+                 ..GateConfig::NONE
+             };
+-            let s = YtDlpSource::new(&limited).with_gate(gate);
++            let s = YtDlpSource::new(&limited)
++                .with_gate(gate)
++                .without_direct_streams();
+             assert_eq!(
+                 s.search("a", SearchFilter::All),
+                 Err(SourceError::RateLimited)
+diff --git a/crates/spike/src/bin/probeclients.rs b/crates/spike/src/bin/probeclients.rs
+index b08c2d6..f41871e 100644
+--- a/crates/spike/src/bin/probeclients.rs
++++ b/crates/spike/src/bin/probeclients.rs
+@@ -2,7 +2,7 @@
+ //! report of which of them hand out a stream that really plays. `YouTube` changes which clients it serves without notice,
+ //! so this is how the table is kept honest: run it, read the verdicts, and send the report back.
+ //!
+-//!   probeclients [--id <video id>]... [--only KEY,KEY] [--out probe-report.md] [--pause SECONDS] [--no-visitor]
++//!   probeclients [--id <video id>]... [--only KEY,KEY] [--out target/probe-report.md] [--pause SECONDS] [--no-visitor]
+ //!
+ //! Requests are made as a visitor (the id `YouTube` hands every browser) unless `--no-visitor` is given; running both
+ //! shows what the visitor id changes.
+@@ -33,7 +33,7 @@ fn parse_args() -> Result<Args> {
+     let mut a = Args {
+         ids: Vec::new(),
+         only: None,
+-        out: "probe-report.md".into(),
++        out: "target/probe-report.md".into(),
+         pause: Duration::from_secs(1),
+         visitor: true,
+     };
+@@ -317,6 +317,12 @@ fn main() -> Result<()> {
+         "No stream address, cookie or IP address is in this report."
+     );
+ 
++    if let Some(dir) = std::path::Path::new(&args.out)
++        .parent()
++        .filter(|d| !d.as_os_str().is_empty())
++    {
++        std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
++    }
+     std::fs::write(&args.out, md).with_context(|| format!("writing {}", args.out))?;
+     println!("\nReport written to {}", args.out);
+     if results
+diff --git a/docs/development.md b/docs/development.md
+index b20a106..ee3a832 100644
+--- a/docs/development.md
++++ b/docs/development.md
+@@ -38,7 +38,7 @@ your own copy instead, set `PYXEE_YTDLP` to its path, or put `yt-dlp.exe` next t
+ | `PYXEE_DISCORD_CLIENT_ID` | Build time only: the Discord application ID (17 to 20 digits) baked into the build, which turns on Rich Presence ("Listening to Pyxee" with the current song). Unset: the feature is off. Not read at run time. See `shell.md`. |
+ | `PYXEE_LASTFM_API_KEY`, `PYXEE_LASTFM_API_SECRET` | Build time only: the Last.fm API account's key and shared secret (32 hex characters each, from <https://www.last.fm/api/account/create>) baked into the build, which makes Settings > "Scrobble what I play to Last.fm" work. Both unset: the toggle only says scrobbling is not available. Set both or neither. Not read at run time; never logged. |
+ 
+-yt-dlp is also paced by the app (one run at a time, 1 s apart (a quarter of a second before something you are waiting for), at most 150 background runs an hour, 2 minutes of refusals after a rate limit, doubling each time it repeats, up to 30 minutes); see `engine.md`.
++yt-dlp runs (not the single direct requests to YouTube's own endpoints) are paced by the app (one run at a time, 1 s apart (a quarter of a second before something you are waiting for), at most 150 background runs an hour, 2 minutes of refusals after a rate limit, doubling each time it repeats, up to 30 minutes); see `engine.md`.
+ 
+ ### yt-dlp and a JavaScript runtime (recommended, not required)
+ Recent yt-dlp prints a warning that YouTube extraction without an external JavaScript runtime is deprecated, and some
+@@ -168,14 +168,14 @@ YouTube changes which of its app clients it serves without notice. `probeclients
+ 
+ ```
+ cargo run --release -p pyxee-spike --bin probeclients
+-cargo run --release -p pyxee-spike --bin probeclients -- --id <video id> --only IOS,VISIONOS --out report.md
+-cargo run --release -p pyxee-spike --bin probeclients -- --no-visitor --out without-visitor.md
++cargo run --release -p pyxee-spike --bin probeclients -- --id <video id> --only IOS,VISIONOS --out target/report.md
++cargo run --release -p pyxee-spike --bin probeclients -- --no-visitor --out target/without-visitor.md
+ ```
+ 
+ Requests are made as a visitor (see `engine.md`); `--no-visitor` leaves the visitor id out, so two runs show what it changes.
+ 
+ It makes 3 requests per client and song (about 160 for the defaults) one second apart, and writes a Markdown report
+-(default `probe-report.md`) with a PASS / PARTIAL / FAIL verdict per client, why the others failed (cipher needed, only
++(default `target/probe-report.md`, a folder git ignores, so a report is never committed by accident) with a PASS / PARTIAL / FAIL verdict per client, why the others failed (cipher needed, only
+ the preview, 403 from the media host, the error message of an HTTP 400, ...), what each answer's `streamingData` holds (so an
+ answer with no addresses shows whether it is SABR), how many songs every client was asked to prove it is not a bot for,
+ whether `loudnessDb` was reported, and the `PYXEE_STREAM_CLIENTS` line to use. No stream address, cookie or IP address is written. Exit code 1 if no client passes.
+diff --git a/docs/engine.md b/docs/engine.md
+index 4c3df21..d974e45 100644
+--- a/docs/engine.md
++++ b/docs/engine.md
+@@ -20,20 +20,24 @@
+    from YouTube's own `player` endpoint first (`innertube.rs`: one request in this process, which needs no JavaScript
+    runtime and no proof-of-origin token; the address is checked with a one-byte request before it is used) and from
+    yt-dlp when that gives nothing (any failure except a rate limit or being offline). Which client the request is made
+-   as is a table of 18 (`innertube::CLIENTS`). The five that opened streams in the first probe (`VISIONOS`, three Android
+-   VR versions, `VISIONOS_0_1`) form the ladder: the client that worked last is asked first, then the rest in order, at
+-   most three per song, and one that was refused rests for 30 minutes. The others are probe-only: the probe saw HTTP 400
++   as is a table of 18 (`innertube::CLIENTS`). The ladder is the five that opened streams in the probe, in this
++   order: `VISIONOS`, `VISIONOS_0_1` (both opened every song tried, once the request was made as a visitor), then three
++   Android VR versions (they opened only a very popular song). The client that worked last is asked first, at most three
++   are asked per song, and one that was refused rests for 30 minutes. The others are probe-only: the probe saw HTTP 400
+    (`IOS`, `IPADOS`, `ANDROID_CREATOR`), answers with no audio addresses (`ANDROID`), or a demand to sign in or to reload
+    the page (the music, web and TV clients). Requests go out as a visitor: the id YouTube gives every browser
+-   (`music.youtube.com/sw.js_data`, else YouTube's `visitor_id` page, else the one named in YouTube's own first answer; kept six hours) is in the request's context and in `X-Goog-Visitor-Id`. When YouTube
+-   answers "Sign in to confirm you're not a bot" the ladder stops (every client is told the same), the visitor id is
+-   replaced once and the client asked again, and then yt-dlp takes over. A format that is only the short preview of a long song (`approxDurationMs` of at most 90 s
+-   and below nine tenths of the song) is never picked. The answer's `loudnessDb` is kept in the stream's metadata.
++   (`music.youtube.com/sw.js_data`, else YouTube's `visitor_id` page, else the one named in YouTube's own first answer;
++   kept six hours) is in the request's context and in `X-Goog-Visitor-Id`. Without it YouTube asked every client but one
++   for a very popular song to prove it is not a bot. If it still answers "Sign in to confirm you're not a bot" the
++   ladder stops (every client is told the same), the visitor id is replaced once and the client asked again, and then
++   yt-dlp takes over. A format that is only the short preview of a long song (`approxDurationMs` of at most 90 s and
++   below nine tenths of the song) is never picked. The answer's `loudnessDb` is kept in the stream's metadata; when the
++   client that gave the stream states none (`VISIONOS` does not), the `ANDROID` client is asked for it, one more request.
+    `PYXEE_STREAM_CLIENTS` narrows the ladder (`VISIONOS,IOS`). To see which clients answer on a given network, run
+-   `cargo run --release -p pyxee-spike --bin probeclients` and read `probe-report.md` (see `development.md`).
++   `cargo run --release -p pyxee-spike --bin probeclients` and read `target/probe-report.md` (see `development.md`).
+    `PYXEE_DIRECT_STREAMS=0` (developer builds) leaves it to yt-dlp alone. Both ask for Opus in WebM first and AAC-LC in
+    M4A second; a stream it cannot read fails with the format named in the log and the song is skipped (see "In-process
+-   libav" below). The player request goes through the same gate as yt-dlp runs (below). Autoplay works the same way: the songs that follow a song are asked of YouTube Music's own `next` endpoint (its radio) first and of yt-dlp's mix when that fails or lists nothing (`PYXEE_YTMUSIC_DIRECT=0` leaves it to yt-dlp).
++   libav" below). The player request takes no turn in the gate (below), so songs open at the speed of the network; a cooldown still refuses it. Autoplay works the same way: the songs that follow a song are asked of YouTube Music's own `next` endpoint (its radio) first and of yt-dlp's mix when that fails or lists nothing (`PYXEE_YTMUSIC_DIRECT=0` leaves it to yt-dlp).
+ 2. While a track plays, the next one is resolved, opened and decoded ahead; the pipeline joins them with no gap.
+ 3. "Now playing" changes only when the device has consumed the audio (see docs/core.md).
+ 4. A stream URL that is rejected mid-song (403/410) makes the track stop producing audio; when the listener reaches that
+@@ -166,7 +170,7 @@ the artist after the song starts.
+ called one shared `run_tool`, which started yt-dlp immediately. Skipping through songs or searching while a song loaded ran
+ several yt-dlp processes at once, each making several requests of its own.
+ 
+-**The gate** (`crates/sources/src/gate.rs`, one per `YtDlpSource`, so it covers search, resolve, prefetch and radio):
++**The gate** (`crates/sources/src/gate.rs`, one per `YtDlpSource`, so it covers every yt-dlp run: search, resolve, prefetch and radio; the direct requests to YouTube's own endpoints (`player`, `next`, search, browse) take no turn and no gap, and are not counted in the budget, but a cooldown refuses them and a rate limit in their answer starts one):
+ - one yt-dlp run at a time; a 1 s quiet gap after each run ends (0.25 s before a search or the song being played: `GateConfig::interactive_gap`); the line is ordered by urgency (`gate::Priority`): searches and the song being played go before background work (shelves, similar songs, the next song's address), newest first within each kind;
+ - an hourly budget (`GateConfig::hourly_budget`, 150 over a rolling hour): YouTube's limit is a count per hour (yt-dlp's wiki puts it near 300 videos an hour for a guest, about 2000 with an account), so a short gap alone cannot keep a long burst under it. Every run counts. Once half the budget is used, background runs are spaced to the hourly rate (24 s apart); once all of it is used they are refused (`RateLimited`, no cooldown started) until the hour has room again. A search or a song the listener picked is never refused by the budget. 150 is a judgment (half the published guest figure), not a measured threshold;
+ - a search is answered from a 10-minute session cache when the same query and filter are asked again (no run), and after the songs page has answered with bare titles once, Songs searches skip it for 30 minutes (one run instead of two);
