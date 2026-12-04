@@ -11,7 +11,7 @@
 | **Playback** | Output device, crossfade, **Even out the volume**, the equalizer and **SponsorBlock** (skip the parts of a video that are not the song; off by default). |
 | **Windows** (called **System** on Linux) | Keep playing in the tray, start with your computer, song-change notifications, tray controls and the sleep timer. |
 | **Connections** | **Discord** and **Last.fm**. |
-| **Updates** | Check for a new version of Pyxee and update yt-dlp. |
+| **Updates** | Check for a new version of Pyxee; install or update the optional yt-dlp. |
 | **Diagnostics** | Open the log folder. Only shown while logging is turned on. |
 
 **Library** -> **Offline** keeps the songs you play on this PC, so they play again without the network. It is **off until you pick a size** (from 64 MB up to 4 GB); the songs played longest ago are removed first when it is full.

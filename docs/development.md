@@ -43,7 +43,7 @@ yt-dlp runs (not the single direct requests to YouTube's own endpoints) are pace
 ### yt-dlp and a JavaScript runtime (recommended, not required)
 Recent yt-dlp prints a warning that YouTube extraction without an external JavaScript runtime is deprecated, and some
 formats may disappear without one. This is yt-dlp's requirement, not Pyxee's: the app binary stays pure MSVC and does not
-bundle, start or need a runtime itself. The `yt-dlp.exe` that `get-tools` downloads already contains yt-dlp's solver
+bundle, start or need a runtime itself. The `yt-dlp.exe` that `cargo xtask tools` (or Settings > Updates) downloads already contains yt-dlp's solver
 scripts (EJS), so only a runtime is missing. Either of these silences the warning (see yt-dlp's
 [EJS wiki page](https://github.com/yt-dlp/yt-dlp/wiki/EJS)):
 
