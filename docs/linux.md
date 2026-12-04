@@ -80,7 +80,7 @@ dependencies. The build goes through four stages:
 4. It compiles Pyxee itself.
 
 When it finishes, `pacman` installs the package. The dependencies Pyxee needs (`webkit2gtk-4.1`, `gtk3`,
-`libayatana-appindicator`, `alsa-lib`, `pipewire-alsa` and `yt-dlp`) are installed automatically.
+`libayatana-appindicator`, `alsa-lib` and `pipewire-alsa`) are installed automatically. `yt-dlp` is optional (see below).
 
 You do not need to clean up: the build output (several gigabytes) is deleted by the recipe as soon as the package is
 made, and `-c` removes the work folders. What stays is described in [Freeing disk space](#freeing-disk-space).
@@ -89,7 +89,8 @@ made, and `-c` removes the work folders. What stays is described in [Freeing dis
 
 Search for "Pyxee" in your application menu, or run `pyxee-app` in a terminal.
 
-**5. Optional: install a JavaScript runtime.** yt-dlp uses one to keep every audio format available, and Pyxee shows a
+**5. Optional: yt-dlp and a JavaScript runtime.** Pyxee plays and searches songs without yt-dlp. With it (`sudo pacman -S yt-dlp`, or
+**Settings** -> **Updates** -> **Install yt-dlp**) you can also search videos, artists and playlists. yt-dlp uses a JavaScript runtime to keep every audio format available, and Pyxee shows a
 warning without one. See "A warning about a JavaScript runtime" in [If something goes wrong](troubleshooting.md#a-warning-about-a-javascript-runtime).
 
 ```
@@ -185,8 +186,8 @@ Another distribution: install the equivalents of those packages. The libraries t
 AppIndicator, ALSA, D-Bus, OpenSSL and librsvg (with their development headers), plus a C compiler, `make`, `nasm`,
 `git` and `pkg-config`. Your distribution must ship WebKitGTK 4.1.
 
-You also want `yt-dlp` from your package manager. Pyxee downloads and updates its own copy, and uses the system one as a
-fallback, so having it installed means music works from the first start.
+`yt-dlp` is optional. Pyxee plays and searches songs without it; install it from your package manager (or from
+**Settings** -> **Updates**) to also search videos, artists and playlists.
 
 **2. Install Rust.** Use [rustup](https://rustup.rs/):
 
@@ -286,8 +287,8 @@ slow build. For a quicker build, use `--profile release-quick` instead. The prog
 
 ## Updating
 
-Pyxee does not replace itself on Linux. **Settings** -> **Updates** still tells you when a newer version is out, and it
-keeps yt-dlp (the part that finds your music) up to date: Pyxee downloads yt-dlp's own Linux program into its data
+Pyxee does not replace itself on Linux. **Settings** -> **Updates** still tells you when a newer version is out, and if you use yt-dlp, it
+keeps it up to date: Pyxee downloads yt-dlp's own Linux program into its data
 folder and uses that, falling back to the `yt-dlp` from your package manager.
 
 **Arch Linux and CachyOS.** Updating is two short steps. Open a terminal and copy the lines in.
@@ -370,7 +371,7 @@ Everything is in `~/.local/share/dev.pyxee.app`:
 | Item | What it is |
 |---|---|
 | `session.json` | Your library and queue |
-| `tools/` | The updated yt-dlp |
+| `tools/` | The yt-dlp you installed from Settings (if any) |
 | `logs/pyxee.log` | The log (only when logging is on; it is off by default) |
 
 While logging is on, **Settings** -> **Diagnostics** -> **Open log folder** opens the log folder for you.

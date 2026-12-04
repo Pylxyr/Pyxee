@@ -1,7 +1,8 @@
-//! Developer tasks. `cargo xtask tools` downloads yt-dlp (with checksum verification);
-//! `cargo xtask ffmpeg` builds the minimal static `FFmpeg` the audio crate links; `cargo xtask installer` builds the Windows installer with it bundled. Audio is decoded in-process
-//! (libav), so yt-dlp is the only helper program. `cargo xtask portable` makes the portable zip; both it and the
-//! installer are code-signed when a certificate is configured (see `release.rs`).
+//! Developer tasks. `cargo xtask ffmpeg` builds the minimal static `FFmpeg` the audio crate links; `cargo xtask
+//! installer` builds the Windows installer with it. Audio is decoded in-process (libav) and no helper program is
+//! bundled: yt-dlp is optional and not shipped (`cargo xtask tools` downloads it, with checksum verification, for
+//! development only). `cargo xtask portable` makes the portable zip; both it and the installer are code-signed when a
+//! certificate is configured (see `release.rs`).
 
 mod release;
 
@@ -16,9 +17,9 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-/// Where yt-dlp's releases are. Installers and the portable zip bundle the newest release at the time of the build (see
-/// `latest_ytdlp_tag`): nothing is pinned, so a release ships with the yt-dlp that works with `YouTube` that day. The
-/// in-app updater (crates/app/src/updater.rs) keeps it current after that.
+/// Where yt-dlp's releases are. `cargo xtask tools` fetches the newest one (see `latest_ytdlp_tag`) for development;
+/// nothing is pinned. Installers and the portable zip do not include it: the in-app updater
+/// (crates/app/src/updater.rs) installs and updates it on the user's machine when they ask.
 const YTDLP_RELEASES: &str = "https://github.com/yt-dlp/yt-dlp/releases";
 
 /// Where the files of the yt-dlp release `tag` are.
@@ -77,7 +78,7 @@ fn main() {
         Some("signing-config") => signing_config(),
         Some("update-keygen") => update_keygen(),
         Some("sign-sums") => sign_sums(&args[1..]),
-        _ => Err("usage:\n  cargo xtask tools [--update] [--dir <folder>]   download the newest yt-dlp (--update: download it again)\n  cargo xtask ffmpeg                              build the minimal static FFmpeg (once per FFmpeg change)\n  cargo xtask installer                           build the Windows installer (signed when a certificate is configured)\n  cargo xtask portable                            build the portable zip (signed program when a certificate is configured)\n  cargo xtask signing-config                      print the tauri bundle config to use (CI builds the installer with it)\n  cargo xtask sign-file <file>                    sign one file with the configured certificate (used by tauri build)\n  cargo xtask update-keygen                       make the key pair that signs release checksum lists (once; see docs/releasing.md)\n  cargo xtask sign-sums <SHA256SUMS.txt>          write <file>.sig, signed with PYXEE_UPDATE_SIGNING_SEED (used by the release workflow)".into()),
+        _ => Err("usage:\n  cargo xtask tools [--update] [--dir <folder>]   development only: download the newest yt-dlp into crates/app/binaries (not shipped)\n  cargo xtask ffmpeg                              build the minimal static FFmpeg (once per FFmpeg change)\n  cargo xtask installer                           build the Windows installer (signed when a certificate is configured)\n  cargo xtask portable                            build the portable zip (signed program when a certificate is configured)\n  cargo xtask signing-config                      print the tauri bundle config to use (CI builds the installer with it)\n  cargo xtask sign-file <file>                    sign one file with the configured certificate (used by tauri build)\n  cargo xtask update-keygen                       make the key pair that signs release checksum lists (once; see docs/releasing.md)\n  cargo xtask sign-sums <SHA256SUMS.txt>          write <file>.sig, signed with PYXEE_UPDATE_SIGNING_SEED (used by the release workflow)".into()),
     };
     if let Err(e) = result {
         eprintln!("\nerror: {e}");
@@ -493,9 +494,8 @@ fn tools(args: &[String]) -> Res<()> {
     }
 
     let ytdlp = dir.join(format!("yt-dlp-{TRIPLE}.exe"));
-    // A copy that is already here is kept (`--update` fetches the newest release again). A release build starts on a
-    // clean runner, so its first `cargo xtask tools` downloads the newest yt-dlp, and the later steps of the same run
-    // (the installer, the portable zip) keep that copy: everything one release ships has the same yt-dlp.exe.
+    // A copy that is already here is kept (`--update` fetches the newest release again). It is for running Pyxee from
+    // the source tree; no release build calls this, and nothing downloaded here is put in an installer or a zip.
     let present = std::fs::read(&ytdlp).is_ok_and(|b| is_windows_exe(&b));
     if present && !update {
         println!(
@@ -522,9 +522,8 @@ fn tools(args: &[String]) -> Res<()> {
         println!("yt-dlp: installed {}", ytdlp.display());
     }
 
-    println!("\nDone. The app finds it automatically in development; the installer bundles it.");
     println!(
-        "Licenses: yt-dlp.exe is a GPLv3+ combined work (a separate program, not linked); the FFmpeg libraries are LGPL v2.1+ (see crates/app/licenses/)."
+        "\nDone. A debug build of the app finds it in this folder; the installer and the portable zip do not include it."
     );
     Ok(())
 }
@@ -699,14 +698,13 @@ fn ui_ready(value: Option<std::ffi::OsString>) -> bool {
     value.is_some_and(|v| !v.is_empty() && v != "0")
 }
 
-/// What both packages need first: yt-dlp, `FFmpeg` libraries, the built UI, the Tauri CLI, the signing setup.
+/// What both packages need first: `FFmpeg` libraries, the built UI, the Tauri CLI, the signing setup.
 fn prepare() -> Res<Prepared> {
     let root = workspace_root();
     let signing = signing_from_env()?;
     if signing.is_none() {
         unsigned_notice(signing_required())?;
     }
-    tools(&[])?;
     ffmpeg()?;
     if ui_ready(std::env::var_os("PYXEE_UI_READY")) {
         if !root.join("ui/dist/index.html").is_file() {
@@ -749,7 +747,7 @@ fn installer() -> Res<()> {
             .args(["build", "--bundles", BUNDLES, "--config"])
             .arg(&conf)
             .current_dir(p.root.join("crates/app")),
-        "tauri build (installer with yt-dlp bundled)",
+        "tauri build (the installer)",
     )?;
     let bundle = p.root.join("target/release/bundle");
     println!("\nInstallers are in {}:", bundle.display());
@@ -774,7 +772,7 @@ fn installer() -> Res<()> {
     Ok(())
 }
 
-/// The portable zip: `Pyxee.exe`, `yt-dlp.exe`, the licence texts, `portable.txt` (which turns on portable mode: the
+/// The portable zip: `Pyxee.exe`, the licence texts, `portable.txt` (which turns on portable mode: the
 /// data folder is `data\` beside the program) and a readme, all in one folder inside the zip.
 fn portable() -> Res<()> {
     if !cfg!(windows) {
@@ -816,7 +814,7 @@ fn portable() -> Res<()> {
                 .map_err(|err| format!("cannot write {}: {err}", dest.display()))?;
         }
     }
-    // yt-dlp.exe is somebody else's program and is left as published. Only Pyxee.exe is signed.
+    // Only Pyxee.exe is signed (there is no other program in the zip).
     let exe = stage.join("Pyxee.exe");
     if p.signing.is_some() {
         sign_file(&[exe.to_string_lossy().into_owned()])?;

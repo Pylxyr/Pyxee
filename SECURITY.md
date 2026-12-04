@@ -9,7 +9,7 @@ Include what you found, the Pyxee version (Settings, About), the steps to reprod
 I will look at reports as soon as I can and tell you what I decide.
 
 ## What is covered
-Pyxee itself: the application, its installer and portable zip, and its in-app updater. Problems in yt-dlp, FFmpeg or
+Pyxee itself: the application, its installer and portable zip, and its in-app updater. Problems in yt-dlp (optional, not included), FFmpeg or
 other components Pyxee uses belong to those projects; please report them upstream (if Pyxee makes the problem worse, tell
 me as well).
 

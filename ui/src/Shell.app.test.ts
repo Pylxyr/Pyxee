@@ -470,13 +470,24 @@ describe('Updates settings', () => {
   });
 
   it('a yt-dlp update that fails says why and leaves the button to retry', async () => {
-    mock.ytdlpUpdate = { available: true, currentVersion: null };
+    mock.ytdlpUpdate = { available: true, currentVersion: '2026.01.01' };
     const section = await openUpdates();
     await fireEvent.click(within(section).getByRole('button', { name: 'Check yt-dlp' }));
     mock.updateFailure = 'The download does not match its published checksum.';
     await fireEvent.click(await within(section).findByRole('button', { name: 'Update yt-dlp' }));
     expect(await within(section).findByText(/does not match its published checksum/)).toBeTruthy();
     expect(within(section).getByRole('button', { name: 'Update yt-dlp' })).toBeTruthy();
+  });
+
+  it('without a yt-dlp the section says it is optional and offers to install it', async () => {
+    mock.ytdlpUpdate = { available: true, currentVersion: null };
+    const section = await openUpdates();
+    expect(within(section).getByText('yt-dlp (optional)')).toBeTruthy();
+    await fireEvent.click(within(section).getByRole('button', { name: 'Check yt-dlp' }));
+    await waitFor(() => expect(within(section).getByTestId('ytdlp-update-status').textContent).toContain('yt-dlp is not installed'));
+    expect(within(section).getByTestId('ytdlp-update-status').textContent).toContain('searches songs without it');
+    await fireEvent.click(within(section).getByRole('button', { name: 'Install yt-dlp' }));
+    await waitFor(() => expect(within(section).getByTestId('ytdlp-update-status').textContent).toContain('Installed 2026.10.01'));
   });
 
   const NEWER = { current: '0.1.0', latest: '0.2.0', available: true, notesUrl: 'https://example.test/r', notes: "## What's new\n- Faster search\n- **Fixed** a skip bug", installable: true, portable: false };

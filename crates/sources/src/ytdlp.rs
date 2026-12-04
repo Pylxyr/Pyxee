@@ -303,6 +303,24 @@ impl YtDlpSource {
     }
 
     /// The program the next run starts: the updater's copy if there is one, else the located one.
+    /// Whether there is a yt-dlp to run: the file, or a bare name found on `PATH`. Pyxee does not ship one; when there
+    /// is none, everything that would have run it is answered from `YouTube`'s own endpoints, or says it cannot.
+    pub fn tool_available(&self) -> bool {
+        let p = self.current_path();
+        if p.components().count() > 1 || p.is_absolute() {
+            return p.is_file();
+        }
+        let Some(paths) = std::env::var_os("PATH") else {
+            return false;
+        };
+        let names: Vec<std::ffi::OsString> = if cfg!(windows) && p.extension().is_none() {
+            vec![p.with_extension("exe").into_os_string()]
+        } else {
+            vec![p.as_os_str().to_owned()]
+        };
+        std::env::split_paths(&paths).any(|dir| names.iter().any(|n| dir.join(n).is_file()))
+    }
+
     pub fn current_path(&self) -> &Path {
         match &self.preferred {
             Some(p) if p.is_file() => p,
@@ -388,6 +406,7 @@ impl YtDlpSource {
         query: &str,
         filter: SearchFilter,
     ) -> Result<Vec<SearchItem>, SourceError> {
+        let mut direct_error = None;
         if let (SearchFilter::Songs, Some(endpoint)) = (filter, &self.music_endpoint) {
             match self.gate.direct("songs search", || {
                 ytmusic::fetch_songs(endpoint, query.trim(), RESULTS)
@@ -396,13 +415,30 @@ impl YtDlpSource {
                     log::info!("songs search: {} songs from YouTube Music", songs.len());
                     return Ok(songs);
                 }
-                Ok(_) => log::info!("songs search: YouTube Music listed no songs; using yt-dlp"),
+                Ok(_) => log::info!("songs search: YouTube Music listed no songs"),
                 Err(SourceError::RateLimited) => return Err(SourceError::RateLimited),
-                Err(e) => log::warn!(
-                    "songs search: YouTube Music did not answer ({}); using yt-dlp",
-                    scrub(&e.to_string())
-                ),
+                Err(e) => {
+                    log::warn!(
+                        "songs search: YouTube Music did not answer ({})",
+                        scrub(&e.to_string())
+                    );
+                    direct_error = Some(e);
+                }
             }
+        }
+        if !self.tool_available() {
+            // No yt-dlp to ask next: what YouTube Music said is the answer, and a search it cannot do is said so.
+            return match (filter, direct_error) {
+                (SearchFilter::Songs, _) if self.music_endpoint.is_none() => {
+                    Err(NEEDS_TOOL.clone())
+                }
+                (SearchFilter::Songs, Some(e)) => Err(e),
+                (SearchFilter::Songs, None) => Ok(Vec::new()),
+                _ => Err(NEEDS_TOOL.clone()),
+            };
+        }
+        if direct_error.is_some() || filter == SearchFilter::Songs {
+            log::info!("search: using yt-dlp");
         }
         let skip_songs_page = filter == SearchFilter::Songs && self.songs_page_is_bare();
         let first = if skip_songs_page {
@@ -447,6 +483,13 @@ impl YtDlpSource {
             .run(what, || run_tool(self.current_path(), &all, self.timeout))
     }
 }
+
+/// What a call that only yt-dlp can do answers when there is none.
+static NEEDS_TOOL: std::sync::LazyLock<SourceError> = std::sync::LazyLock::new(|| {
+    SourceError::Unsupported(
+        "Pyxee does not include yt-dlp, and this needs it (install it and put it on your PATH, or set PYXEE_YTDLP)".into(),
+    )
+});
 
 /// Stops `child` and, on Windows, everything it started. The official `yt-dlp.exe` is a `PyInstaller` "onefile" program:
 /// the process we start only unpacks and launches the real one, and ending it leaves that one running (holding the
@@ -921,11 +964,20 @@ impl MusicSource for YtDlpSource {
                     return Ok(stream);
                 }
                 Err(e @ (SourceError::RateLimited | SourceError::Offline)) => return Err(e),
+                Err(e) if !self.tool_available() => {
+                    log::warn!(
+                        "resolve: the player endpoint gave no stream ({})",
+                        scrub(&e.to_string())
+                    );
+                    return Err(e);
+                }
                 Err(e) => log::warn!(
                     "resolve: the player endpoint gave no stream ({}); using yt-dlp",
                     scrub(&e.to_string())
                 ),
             }
+        } else if !self.tool_available() {
+            return Err(NEEDS_TOOL.clone());
         }
         let args: Vec<String> = [
             "--no-playlist",
@@ -973,13 +1025,17 @@ impl MusicSource for YtDlpSource {
                     log::info!("related: {} songs from YouTube Music's radio", songs.len());
                     return Ok(songs);
                 }
+                Ok(_) if !self.tool_available() => return Ok(Vec::new()),
                 Ok(_) => log::info!("related: YouTube Music's radio listed nothing; using yt-dlp"),
                 Err(SourceError::RateLimited) => return Err(SourceError::RateLimited),
+                Err(e) if !self.tool_available() => return Err(e),
                 Err(e) => log::warn!(
                     "related: YouTube Music's radio did not answer ({}); using yt-dlp",
                     scrub(&e.to_string())
                 ),
             }
+        } else if !self.tool_available() {
+            return Err(NEEDS_TOOL.clone());
         }
         let target = format!("https://www.youtube.com/watch?v={id}&list=RD{id}");
         // Asks for more than is wanted: the mix also holds videos, animated shorts and other things that are not
@@ -1018,7 +1074,13 @@ impl MusicSource for YtDlpSource {
 
     fn supported_filters(&self) -> Vec<SearchFilter> {
         use SearchFilter::{All, Artists, Playlists, Songs, Videos};
-        vec![All, Songs, Videos, Artists, Playlists]
+        if self.tool_available() {
+            vec![All, Songs, Videos, Artists, Playlists]
+        } else if self.music_endpoint.is_some() {
+            vec![Songs]
+        } else {
+            Vec::new()
+        }
     }
 
     /// `YouTube` Music's Explore page, asked directly (no yt-dlp run). Gated like every other request, so a rate
@@ -1619,10 +1681,40 @@ mod tests {
                 "{bad}"
             );
         }
+        // Without a yt-dlp, a search only it could do says so (and starts nothing).
         assert!(matches!(
             s.search("x", SearchFilter::All),
-            Err(SourceError::ToolMissing(_))
+            Err(SourceError::Unsupported(m)) if m.contains("yt-dlp")
         ));
+    }
+
+    #[test]
+    fn a_yt_dlp_is_available_when_the_file_exists_or_the_name_is_on_path() {
+        let dir = std::env::temp_dir().join(format!("pyxee-avail-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let tool = dir.join(if cfg!(windows) {
+            "yt-dlp.exe"
+        } else {
+            "yt-dlp"
+        });
+        std::fs::write(&tool, b"x").unwrap();
+        assert!(YtDlpSource::new(&tool).tool_available());
+        assert!(!YtDlpSource::new(dir.join("missing")).tool_available());
+        assert!(!YtDlpSource::new("a-yt-dlp-that-is-nowhere-on-path").tool_available());
+        // A copy the updater keeps is preferred when it is there, else the installed one counts.
+        let s = YtDlpSource::new(dir.join("missing")).with_preferred(&tool);
+        assert!(s.tool_available());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn without_a_yt_dlp_only_song_searches_are_offered() {
+        let none = YtDlpSource::new("a-yt-dlp-that-is-nowhere-on-path");
+        assert_eq!(none.supported_filters(), vec![SearchFilter::Songs]);
+        assert!(
+            none.without_music_search().supported_filters().is_empty(),
+            "no songs search either: nothing to offer"
+        );
     }
 
     mod songs_from_youtube_music {
@@ -1669,17 +1761,18 @@ mod tests {
         }
 
         #[test]
-        fn when_youtube_music_fails_or_lists_nothing_yt_dlp_is_used() {
-            for (status, body) in [(500, "{}"), (403, "{}"), (200, "<html>"), (200, "{}")] {
+        fn without_yt_dlp_what_youtube_music_said_is_the_answer() {
+            for (status, body) in [(500, "{}"), (403, "{}"), (200, "<html>")] {
                 let (url, _) = testserver::once(status, body);
+                let r = source(&url).search("neon", SearchFilter::Songs);
                 assert!(
-                    matches!(
-                        source(&url).search("neon", SearchFilter::Songs),
-                        Err(SourceError::ToolMissing(_))
-                    ),
-                    "{status} {body}"
+                    matches!(&r, Err(e) if !matches!(e, SourceError::ToolMissing(_) | SourceError::Unsupported(_))),
+                    "{status} {body}: {r:?}"
                 );
             }
+            // It listed nothing: no songs, not an error.
+            let (url, _) = testserver::once(200, "{}");
+            assert_eq!(source(&url).search("neon", SearchFilter::Songs), Ok(vec![]));
         }
 
         #[test]
@@ -1701,7 +1794,7 @@ mod tests {
                 let (url, request) = testserver::once(200, &one_song());
                 assert!(matches!(
                     source(&url).search("neon", filter),
-                    Err(SourceError::ToolMissing(_))
+                    Err(SourceError::Unsupported(_))
                 ));
                 assert!(
                     request.try_recv().is_err(),
@@ -1831,7 +1924,7 @@ mod tests {
             let s = source(&url).without_music_search();
             assert!(matches!(
                 s.search("neon", SearchFilter::Songs),
-                Err(SourceError::ToolMissing(_))
+                Err(SourceError::Unsupported(_))
             ));
             assert!(request.try_recv().is_err());
         }
@@ -2053,6 +2146,42 @@ esac"#,
                 Err(SourceError::RateLimited)
             );
             assert_eq!(runs_logged(&log), 1);
+        }
+
+        #[test]
+        fn with_a_yt_dlp_present_a_failing_direct_request_falls_to_it() {
+            use crate::ytmusic::testserver;
+            let (script, log) = fake("present-falls", &canned());
+            let (url, _) = testserver::once(500, "{}");
+            let s = YtDlpSource::new(&script)
+                .with_gate(GateConfig::NONE)
+                .with_music_endpoint(&url);
+            assert_eq!(s.supported_filters().len(), 5);
+            assert!(s.search("neon", SearchFilter::Songs).is_ok());
+            assert_eq!(runs_logged(&log), 1);
+        }
+
+        #[test]
+        fn without_a_yt_dlp_a_stream_the_player_endpoint_cannot_give_is_that_error_and_nothing_starts()
+         {
+            use crate::ytmusic::testserver;
+            let unplayable =
+                r#"{"playabilityStatus":{"status":"ERROR","reason":"Video unavailable"}}"#;
+            let (url, _) = testserver::once(200, unplayable);
+            let s = YtDlpSource::new("a-yt-dlp-that-is-nowhere-on-path")
+                .with_gate(GateConfig::NONE)
+                .with_player_endpoint(&url);
+            let r = s.resolve_stream("yt:abc12345678");
+            assert!(
+                matches!(&r, Err(e) if !matches!(e, SourceError::ToolMissing(_))),
+                "{r:?}"
+            );
+            // Nothing to ask for it at all: said so.
+            let s = YtDlpSource::new("a-yt-dlp-that-is-nowhere-on-path").without_direct_streams();
+            assert!(matches!(
+                s.resolve_stream("yt:abc12345678"),
+                Err(SourceError::Unsupported(_))
+            ));
         }
 
         #[test]

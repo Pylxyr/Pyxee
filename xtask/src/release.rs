@@ -206,11 +206,10 @@ current Windows 10).\r\n\
 \r\n\
 To update: download the new zip from https://github.com/Pylxyr/Pyxee/releases and\r\n\
 unpack it over this folder. The data folder is not in the zip, so it stays.\r\n\
-Settings > Updates still updates yt-dlp, into data\\tools.\r\n\
+yt-dlp is optional and is not included. Settings > Updates can install it, into\r\n\
+data\\tools; without it Pyxee plays and searches songs.\r\n\
 \r\n\
-Licences: THIRD_PARTY_NOTICES.txt, FFmpeg-LGPL-2.1.txt,\r\n\
-GPL-3.0.txt and\r\n\
-yt-dlp-THIRD_PARTY_LICENSES.txt (yt-dlp.exe is a GPLv3+ combined work).\r\n";
+Licences: THIRD_PARTY_NOTICES.txt and FFmpeg-LGPL-2.1.txt.\r\n";
 
 /// A file that goes in the portable folder: where it comes from and its name inside.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -227,24 +226,12 @@ pub fn portable_entries() -> Vec<Entry> {
             name: "Pyxee.exe",
         },
         Entry {
-            from: Some("crates/app/binaries/yt-dlp-x86_64-pc-windows-msvc.exe".into()),
-            name: "yt-dlp.exe",
-        },
-        Entry {
             from: Some("crates/app/licenses/THIRD_PARTY.txt".into()),
             name: "THIRD_PARTY_NOTICES.txt",
         },
         Entry {
             from: Some("crates/app/licenses/FFmpeg-LGPL-2.1.txt".into()),
             name: "FFmpeg-LGPL-2.1.txt",
-        },
-        Entry {
-            from: Some("crates/app/licenses/GPL-3.0.txt".into()),
-            name: "GPL-3.0.txt",
-        },
-        Entry {
-            from: Some("crates/app/licenses/yt-dlp-THIRD_PARTY_LICENSES.txt".into()),
-            name: "yt-dlp-THIRD_PARTY_LICENSES.txt",
         },
         Entry {
             from: None,
@@ -455,10 +442,9 @@ mod tests {
 
     #[test]
     fn the_signing_config_calls_xtask_and_keeps_the_rest_of_the_bundle_config() {
-        let base =
-            json!({"bundle": {"externalBin": ["binaries/yt-dlp"], "resources": ["licenses/*"]}});
+        let base = json!({"bundle": {"resources": ["licenses/*"]}});
         let conf = signed_tauri_config(&base, Path::new(r"C:\repo\target\debug\xtask.exe"));
-        assert_eq!(conf["bundle"]["externalBin"][0], "binaries/yt-dlp");
+        assert_eq!(conf["bundle"]["resources"][0], "licenses/*");
         assert_eq!(
             conf["bundle"]["windows"]["signCommand"]["cmd"],
             r"C:\repo\target\debug\xtask.exe"
@@ -502,12 +488,22 @@ mod tests {
     }
 
     #[test]
-    fn the_portable_zip_carries_the_gpl_texts_that_go_with_yt_dlp() {
+    fn the_portable_zip_has_no_yt_dlp_and_its_readme_says_so() {
         let names: Vec<&str> = portable_entries().iter().map(|e| e.name).collect();
-        for n in ["GPL-3.0.txt", "yt-dlp-THIRD_PARTY_LICENSES.txt"] {
+        for n in [
+            "Pyxee.exe",
+            "THIRD_PARTY_NOTICES.txt",
+            "FFmpeg-LGPL-2.1.txt",
+        ] {
             assert!(names.contains(&n), "{n}");
         }
-        assert!(PORTABLE_README.contains("GPL-3.0.txt"));
+        assert!(
+            names
+                .iter()
+                .all(|n| !n.to_ascii_lowercase().contains("yt-dlp") && !n.contains("GPL-3.0")),
+            "{names:?}"
+        );
+        assert!(PORTABLE_README.contains("not included"));
         let bare = PORTABLE_README.replace("\r\n", "");
         assert!(
             !bare.contains(['\r', '\n']),
@@ -552,11 +548,11 @@ mod tests {
     #[test]
     fn a_portable_zip_that_is_incomplete_or_wrong_is_refused() {
         let mut missing = good("P");
-        missing.retain(|e| !e.ends_with("yt-dlp.exe"));
+        missing.retain(|e| !e.ends_with("FFmpeg-LGPL-2.1.txt"));
         assert!(
             check_portable_entries("P", &missing)
                 .unwrap_err()
-                .contains("yt-dlp.exe")
+                .contains("FFmpeg-LGPL-2.1.txt")
         );
         let mut no_marker = good("P");
         no_marker.retain(|e| !e.ends_with(PORTABLE_MARKER));

@@ -920,7 +920,7 @@ if ($Installer) {
   # that has no WebView2 runtime yet, which cannot be arranged from here.
   Add-Result 'INFO' 'webview2-progress-manual' 'MANUAL: run the installer built above on a PC without the WebView2 runtime (a fresh Windows 10 VM): the Microsoft bootstrapper window must show download progress. The portable zip needs no change (the update happens in the browser).'
 
-  # The portable zip: xtask itself refuses a zip without Pyxee.exe / yt-dlp.exe / portable.txt or with a data folder or
+  # The portable zip: xtask itself refuses a zip without Pyxee.exe / portable.txt or with a data folder or
   # ffmpeg program in it; here the finished zip is opened again from the outside.
   $r = Invoke-Logged 'xtask-portable' 'cargo xtask portable'
   if ($r.Code -eq 0) { Add-Result 'PASS' 'cargo-xtask-portable' "built in $($r.Seconds)s" } else { Add-Result 'FAIL' 'cargo-xtask-portable' "exit $($r.Code)"; Show-LogTail $r.Log 30 }
@@ -932,9 +932,10 @@ if ($Installer) {
     $za = [IO.Compression.ZipFile]::OpenRead($zip.FullName)
     try {
       $names = @($za.Entries | ForEach-Object { $_.FullName })
-      foreach ($want in @('Pyxee.exe', 'yt-dlp.exe', 'portable.txt', 'README.txt', 'THIRD_PARTY_NOTICES.txt', 'FFmpeg-LGPL-2.1.txt')) {
+      foreach ($want in @('Pyxee.exe', 'portable.txt', 'README.txt', 'THIRD_PARTY_NOTICES.txt', 'FFmpeg-LGPL-2.1.txt')) {
         if (@($names | Where-Object { $_ -like "*/$want" }).Count -eq 1) { Add-Result 'PASS' "portable-has-$want" 'present' } else { Add-Result 'FAIL' "portable-has-$want" 'missing from the zip' }
       }
+      if (@($names | Where-Object { $_ -match '(^|/)yt-dlp' }).Count -eq 0) { Add-Result 'PASS' 'portable-no-ytdlp' 'yt-dlp is not bundled' } else { Add-Result 'FAIL' 'portable-no-ytdlp' 'a yt-dlp file is in the zip, but yt-dlp is not bundled' }
       $bad = @($names | Where-Object { $_ -match '(^|/)data(/|$)|(^|/)(ffmpeg|ffprobe|ffplay)\.exe$|(^|/)(avcodec|avformat|avutil|swresample)(-\d+)?\.dll$' })
       if ($bad.Count -eq 0) { Add-Result 'PASS' 'portable-clean' 'no data folder, no ffmpeg program, no libav DLL' } else { Add-Result 'FAIL' 'portable-clean' ($bad -join ', ') }
     } finally { $za.Dispose() }
@@ -996,10 +997,8 @@ if ($Ci) {
       if (-not $ciRoot -or -not (Test-Path (Join-Path $ciRoot.FullName 'portable.txt'))) { Add-Result 'FAIL' 'ci-portable-marker' 'portable.txt is missing from the unpacked zip' }
       else { Add-Result 'PASS' 'ci-portable-marker' 'portable.txt is in the unpacked zip' }
       $ciYt = if ($ciRoot) { Join-Path $ciRoot.FullName 'yt-dlp.exe' } else { $null }
-      if ($ciYt -and (Test-Path $ciYt)) {
-        $ver = & $ciYt --version 2>&1 | Select-Object -First 1
-        if ($LASTEXITCODE -eq 0) { Add-Result 'PASS' 'ci-portable-ytdlp-runs' "yt-dlp $ver" } else { Add-Result 'FAIL' 'ci-portable-ytdlp-runs' 'the portable yt-dlp does not run' }
-      } else { Add-Result 'FAIL' 'ci-portable-ytdlp-runs' 'yt-dlp.exe is missing from the unpacked zip' }
+      if ($ciYt -and (Test-Path $ciYt)) { Add-Result 'FAIL' 'ci-portable-no-ytdlp' 'yt-dlp.exe is in the unpacked zip, but yt-dlp is not bundled' }
+      else { Add-Result 'PASS' 'ci-portable-no-ytdlp' 'no yt-dlp.exe in the unpacked zip' }
     } finally { if (Test-Path $ciDir) { Remove-Item $ciDir -Recurse -Force -ErrorAction SilentlyContinue } }
   }
   Add-TripResult 'ci-simulation' $before

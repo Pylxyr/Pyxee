@@ -13,13 +13,13 @@ PC can show (YouTube itself, a real sound card, a real Windows profile) is check
 Rust 1.100 (MSVC; `rust-toolchain.toml` selects it and rustup installs it on first use), Visual Studio Build Tools (C++ workload), Node 22+ and the WebView2 runtime (preinstalled on Windows 11).
 The Tauri CLI comes with the UI's npm packages, so there is nothing else to install (no `cargo install`, no long compile).
 
-## Get yt-dlp
-Pyxee needs yt-dlp. You do not install it by hand (audio is decoded inside the app by a built-in libav, so no ffmpeg is needed or started):
+## Get yt-dlp (optional)
+Pyxee plays music and searches songs without yt-dlp; it is needed for searching videos, artists and playlists, and as a second way to find a song's audio. Releases do not include it. For a debug build from the source tree (audio is decoded inside the app by a built-in libav, so no ffmpeg is needed or started):
 ```
 cargo xtask tools            download yt-dlp
 cargo xtask tools --update   refresh to the latest versions
 ```
-This downloads yt-dlp from its official GitHub release, verifies it against the published SHA-256 checksum (nothing is
+This is for development only: it downloads yt-dlp from its official GitHub release, verifies it against the published SHA-256 checksum (nothing is
 installed if it does not match) and puts it in `crates/app/binaries`. Development builds find it there automatically. To use
 your own copy instead, set `PYXEE_YTDLP` to its path, or put `yt-dlp.exe` next to the app.
 
@@ -58,7 +58,7 @@ scripts (EJS), so only a runtime is missing. Either of these silences the warnin
 `scripts\check-windows.cmd` reports which of these it found (`ytdlp-js-runtime`).
 
 ## Run
-In PowerShell (use separate lines; PowerShell 5 has no `&&`). First time only: install the UI packages and download yt-dlp.
+In PowerShell (use separate lines; PowerShell 5 has no `&&`). First time only: install the UI packages (and, if you want the search filters that need it, download yt-dlp).
 ```
 npm install --prefix ui
 cargo xtask tools
@@ -78,8 +78,8 @@ Without Tauri, `npm run dev --prefix ui` also works in a browser against a built
 ```
 cargo xtask installer
 ```
-Downloads the tools if missing, builds the UI, then runs `tauri build` with `crates/app/tauri.bundle.conf.json`, which
-bundles yt-dlp as a sidecar (installed next to `pyxee-app.exe`) and the licence notices, and makes the installer
+Builds the FFmpeg libraries if missing and the UI, then runs `tauri build` with `crates/app/tauri.bundle.conf.json`, which
+bundles the licence notices (no yt-dlp: it is optional and installed from Settings > Updates), and makes the installer
 download the WebView2 runtime when a machine lacks it. The NSIS installer (`.exe`) ends up in `target/release/bundle/`. Its icon and the two pictures it shows (`crates/app/icons/installer/header.bmp` and `sidebar.bmp`) come from the app icon: after changing `icons/icon.png`, run `python scripts/make_installer_art.py` (needs Pillow) and commit the result.
 Until a code-signing certificate is configured they are unsigned, so Windows SmartScreen warns on first run: choose "More info", then "Run anyway". `cargo xtask portable` builds a portable zip (everything stays in a `data` folder beside `Pyxee.exe`). Both are described in `releasing.md`, which also says how signing is switched on.
 
@@ -122,8 +122,8 @@ release never overwrites newer data.
 ## Layout
 `crates/core` queue + state machine (no I/O) · `crates/audio` decode, resample, gapless, output · `crates/sources` yt-dlp, local ·
 `crates/library` SQLite library · `crates/net` HTTP defaults (certificate store, one retry for a stale connection) ·
-`crates/app` Tauri glue · `crates/spike` milestone 1 harness · `ui/` Svelte frontend · `xtask/` tool downloader and installer build.
-Settings > Updates checks for a newer Pyxee (GitHub releases, installer checked against `SHA256SUMS.txt`) and updates yt-dlp in place (checksum-verified,
+`crates/app` Tauri glue · `crates/spike` milestone 1 harness · `ui/` Svelte frontend · `xtask/` installer and portable builds (and the development yt-dlp download).
+Settings > Updates checks for a newer Pyxee (GitHub releases, installer checked against `SHA256SUMS.txt`) and installs or updates yt-dlp in place (checksum-verified,
 test-run, then swapped in; a failure changes nothing). A portable copy is updated by downloading the new zip instead.
 
 ## Checking a build on Windows

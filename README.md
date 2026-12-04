@@ -19,7 +19,7 @@ A gapless music player for Windows and Linux that plays music found online and t
 <br />
 
 > [!NOTE]
-> Pyxee is a hobby project and is not affiliated with YouTube or Google. It finds music on YouTube itself where it can, and uses the open-source tool [yt-dlp](https://github.com/yt-dlp/yt-dlp) for the rest and whenever YouTube does not answer.
+> Pyxee is a hobby project and is not affiliated with YouTube or Google. It finds and streams music from YouTube itself. The open-source tool [yt-dlp](https://github.com/yt-dlp/yt-dlp) is optional and not included: install it from Settings > Updates to also search videos, artists and playlists, and to get a second way to find a song's audio.
 
 ## Features
 
@@ -89,7 +89,7 @@ The full guide covers installing, updating and troubleshooting, step by step for
 - [What leaves your computer](docs/privacy.md): the network and privacy details.
 - [If something goes wrong](docs/troubleshooting.md): fixes for the common problems.
 - [Pyxee on Linux](docs/linux.md): installing, updating and troubleshooting on Linux, and what is different from Windows.
-- [Where Pyxee keeps its files](docs/data-folder.md): the data folder, the log and the updated yt-dlp.
+- [Where Pyxee keeps its files](docs/data-folder.md): the data folder, the log and the yt-dlp you installed.
 - [Security policy](SECURITY.md): how to report a security problem, and which versions get fixes.
 - [Credits](docs/credits.md): the projects Pyxee builds on and learns from.
 
@@ -110,7 +110,7 @@ The full guide covers installing, updating and troubleshooting, step by step for
 
 ## License and contact
 
-Pyxee is MIT licensed (see [`LICENSE`](LICENSE)). It uses FFmpeg libraries under the LGPLv2.1 and bundles yt-dlp as a separate program (its Windows build is GPLv3+). The full notices ship with the installer and every release.
+Pyxee is MIT licensed (see [`LICENSE`](LICENSE)). It uses FFmpeg libraries under the LGPLv2.1 and does not include yt-dlp (if you install it, it runs as a separate program under its own licence). The full notices ship with the installer and every release.
 
 Built with [Rust](https://www.rust-lang.org/), [Tauri 2](https://tauri.app/), [Svelte](https://svelte.dev/), [TypeScript](https://www.typescriptlang.org/) and [Tailwind CSS](https://tailwindcss.com/).
 

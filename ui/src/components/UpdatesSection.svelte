@@ -6,6 +6,7 @@
   import { updates } from '$lib/updates.svelte';
   import { shellSettings } from '$lib/shell.svelte';
   import { prefs } from '$lib/prefs.svelte';
+  import { search } from '$lib/search.svelte';
   import { platform } from '$lib/platform.svelte';
   import { onMount } from 'svelte';
   import Button from './Button.svelte';
@@ -18,6 +19,8 @@
 
   let toolPhase = $state<Phase>('idle');
   let tool = $state<YtdlpUpdateDto | null>(null);
+  /** The check found no yt-dlp when the install began (so the result says "Installed", not "Updated"). */
+  let toolWasMissing = $state(false);
   let toolInstalled = $state<string | null>(null);
   let toolError = $state<string | null>(null);
 
@@ -57,12 +60,15 @@
   }
 
   async function installTool() {
+    toolWasMissing = !tool?.currentVersion;
     toolPhase = 'installing';
     toolError = null;
     toolProgress = null;
     try {
       toolInstalled = await backend.updateInstallYtdlp();
       tool = await backend.updateCheckYtdlp().catch(() => ({ available: false, currentVersion: toolInstalled }));
+      // With yt-dlp there are more kinds of search (Videos, Artists, Playlists).
+      search.init(backend);
     } catch (e) {
       toolError = messageOf(e);
     }
@@ -123,14 +129,15 @@
   </div>
 
   <div class="well mt-2">
-    <p class="t-strong">yt-dlp (finds the music)</p>
+    <p class="t-strong">yt-dlp (optional)</p>
     <p class="muted mt-1" role="status" data-testid="ytdlp-update-status">
       {#if toolPhase === 'checking'}Checking…
       {:else if toolPhase === 'installing'}Downloading, checking and testing the new yt-dlp…
-      {:else if toolInstalled}Updated to {toolInstalled}. It is used from the next search.
-      {:else if tool && tool.available}A newer yt-dlp is available{tool.currentVersion ? ` (you have ${tool.currentVersion})` : ''}.
-      {:else if tool}yt-dlp is up to date{tool.currentVersion ? ` (${tool.currentVersion})` : ''}.
-      {:else}Downloads are checked against yt-dlp's published SHA-256 and test-run before they replace the current one; if anything fails, nothing changes.{/if}
+      {:else if toolInstalled}{toolWasMissing ? 'Installed' : 'Updated to'} {toolInstalled}. It is used from the next search.
+      {:else if tool && !tool.currentVersion}yt-dlp is not installed. Pyxee plays music and searches songs without it. Installing it adds searching videos, artists and playlists, and a second way to find a song's audio.
+      {:else if tool && tool.available}A newer yt-dlp is available ({tool.currentVersion} is installed).
+      {:else if tool}yt-dlp is up to date ({tool.currentVersion}).
+      {:else}Pyxee does not include yt-dlp. You can add it here: the download is checked against yt-dlp's published SHA-256 and test-run before it is used; if anything fails, nothing changes.{/if}
     </p>
     {#if toolPhase === 'installing' && toolProgress}
       <UpdateProgress class="mt-3" progress={toolProgress} what="yt-dlp" testid="ytdlp-update-progress" />
@@ -139,7 +146,7 @@
     <div class="mt-2 flex flex-wrap gap-2">
       <Button size="sm" disabled={toolPhase !== 'idle'} onclick={checkTool}>Check yt-dlp</Button>
       {#if tool?.available && !toolInstalled}
-        <Button size="sm" variant="primary" disabled={toolPhase !== 'idle'} onclick={installTool}>Update yt-dlp</Button>
+        <Button size="sm" variant="primary" disabled={toolPhase !== 'idle'} onclick={installTool}>{tool.currentVersion ? 'Update yt-dlp' : 'Install yt-dlp'}</Button>
       {/if}
     </div>
   </div>

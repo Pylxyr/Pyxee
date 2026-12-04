@@ -6,13 +6,14 @@
 pkgname=pyxee
 pkgver=0.8.2
 pkgrel=1
-pkgdesc='A music player that finds music online with yt-dlp, with gapless playback, lyrics and themes'
+pkgdesc='A music player that finds music on YouTube, with gapless playback, lyrics and themes'
 arch=('x86_64')
 url='https://github.com/Pylxyr/Pyxee'
 license=('MIT')
-depends=('webkit2gtk-4.1' 'gtk3' 'libayatana-appindicator' 'alsa-lib' 'pipewire-alsa' 'yt-dlp')
+depends=('webkit2gtk-4.1' 'gtk3' 'libayatana-appindicator' 'alsa-lib' 'pipewire-alsa')
 makedepends=('rust' 'cargo' 'nodejs' 'npm' 'nasm' 'make' 'git' 'pkgconf')
-optdepends=('deno: JavaScript runtime that yt-dlp needs for every audio format'
+optdepends=('yt-dlp: searching videos, artists and playlists, and a second way to find a song'"'"'s audio'
+            'deno: JavaScript runtime that yt-dlp needs for every audio format'
             'nodejs: alternative JavaScript runtime for yt-dlp')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz"
         'pyxee.desktop')

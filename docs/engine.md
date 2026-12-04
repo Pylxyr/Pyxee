@@ -1,10 +1,11 @@
 # Milestone 4: real engine, sources, search, queue
 
 ## What changed
-- `crates/sources`: `MusicSource` (search, resolve_stream, related, suggest, supported_filters) with a yt-dlp
-  implementation, a local-files implementation and a router by key prefix (`yt:` / `file:`). yt-dlp runs through one
+- `crates/sources`: `MusicSource` (search, resolve_stream, related, suggest, supported_filters) with a YouTube
+  implementation (YouTube's own endpoints first; yt-dlp, when it is installed, for the rest), a local-files implementation and a router by key prefix (`yt:` / `file:`). yt-dlp runs through one
   wrapper with a timeout, parallel pipe draining, and error classification (offline, rate limited, unavailable,
-  tool missing) so the UI can explain failures.
+  tool missing). yt-dlp is optional and not bundled: without it only Songs search and direct streams work, and
+  the other search filters say that they need it so the UI can explain failures.
 - `crates/audio`: `Pipeline` (producer thread -> small buffer -> device `Consumer`) with instant flush, pause, heard
   position, and the `HeardTracker` fed from real consumption; in-place seek; typed track failures; `output` (cpal/WASAPI).
 - `crates/app/src/engine.rs`: turns the player's effects into resolve -> open -> prefetch -> play and the pipeline's reports
