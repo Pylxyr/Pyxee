@@ -12,7 +12,7 @@ url='https://github.com/Pylxyr/Pyxee'
 license=('MIT')
 depends=('webkit2gtk-4.1' 'gtk3' 'libayatana-appindicator' 'alsa-lib' 'pipewire-alsa')
 makedepends=('rust' 'cargo' 'nodejs' 'npm' 'nasm' 'make' 'git' 'pkgconf')
-optdepends=('yt-dlp: searching videos, artists and playlists, and a second way to find a song'"'"'s audio'
+optdepends=('yt-dlp: a fallback for when YouTube does not answer directly'
             'deno: JavaScript runtime that yt-dlp needs for every audio format'
             'nodejs: alternative JavaScript runtime for yt-dlp')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz"

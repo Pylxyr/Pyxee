@@ -19,7 +19,7 @@ A gapless music player for Windows and Linux that plays music found online and t
 <br />
 
 > [!NOTE]
-> Pyxee is a hobby project and is not affiliated with YouTube or Google. It finds and streams music from YouTube itself. The open-source tool [yt-dlp](https://github.com/yt-dlp/yt-dlp) is optional and not included: install it from Settings > Updates to also search videos, artists and playlists, and to get a second way to find a song's audio.
+> Pyxee is a hobby project and is not affiliated with YouTube or Google. It finds and streams music from YouTube itself. The open-source tool [yt-dlp](https://github.com/yt-dlp/yt-dlp) is optional and not included: install it from Settings > Updates to add a fallback for when YouTube does not answer directly.
 
 ## Features
 

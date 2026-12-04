@@ -89,8 +89,8 @@ made, and `-c` removes the work folders. What stays is described in [Freeing dis
 
 Search for "Pyxee" in your application menu, or run `pyxee-app` in a terminal.
 
-**5. Optional: yt-dlp and a JavaScript runtime.** Pyxee plays and searches songs without yt-dlp. With it (`sudo pacman -S yt-dlp`, or
-**Settings** -> **Updates** -> **Install yt-dlp**) you can also search videos, artists and playlists. yt-dlp uses a JavaScript runtime to keep every audio format available, and Pyxee shows a
+**5. Optional: yt-dlp and a JavaScript runtime.** Pyxee plays and searches music without yt-dlp. With it (`sudo pacman -S yt-dlp`, or
+**Settings** -> **Updates** -> **Install yt-dlp**) Pyxee has a fallback for when YouTube does not answer directly. yt-dlp uses a JavaScript runtime to keep every audio format available, and Pyxee shows a
 warning without one. See "A warning about a JavaScript runtime" in [If something goes wrong](troubleshooting.md#a-warning-about-a-javascript-runtime).
 
 ```
@@ -186,8 +186,8 @@ Another distribution: install the equivalents of those packages. The libraries t
 AppIndicator, ALSA, D-Bus, OpenSSL and librsvg (with their development headers), plus a C compiler, `make`, `nasm`,
 `git` and `pkg-config`. Your distribution must ship WebKitGTK 4.1.
 
-`yt-dlp` is optional. Pyxee plays and searches songs without it; install it from your package manager (or from
-**Settings** -> **Updates**) to also search videos, artists and playlists.
+`yt-dlp` is optional. Pyxee plays and searches music without it; install it from your package manager (or from
+**Settings** -> **Updates**) for a fallback when YouTube does not answer directly.
 
 **2. Install Rust.** Use [rustup](https://rustup.rs/):
 

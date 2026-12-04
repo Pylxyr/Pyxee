@@ -485,7 +485,7 @@ describe('Updates settings', () => {
     expect(within(section).getByText('yt-dlp (optional)')).toBeTruthy();
     await fireEvent.click(within(section).getByRole('button', { name: 'Check yt-dlp' }));
     await waitFor(() => expect(within(section).getByTestId('ytdlp-update-status').textContent).toContain('yt-dlp is not installed'));
-    expect(within(section).getByTestId('ytdlp-update-status').textContent).toContain('searches songs without it');
+    expect(within(section).getByTestId('ytdlp-update-status').textContent).toContain('plays and searches music without it');
     await fireEvent.click(within(section).getByRole('button', { name: 'Install yt-dlp' }));
     await waitFor(() => expect(within(section).getByTestId('ytdlp-update-status').textContent).toContain('Installed 2026.10.01'));
   });

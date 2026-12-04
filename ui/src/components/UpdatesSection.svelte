@@ -67,7 +67,7 @@
     try {
       toolInstalled = await backend.updateInstallYtdlp();
       tool = await backend.updateCheckYtdlp().catch(() => ({ available: false, currentVersion: toolInstalled }));
-      // With yt-dlp there are more kinds of search (Videos, Artists, Playlists).
+      // Search reads which kinds it offers again now that a yt-dlp is there.
       search.init(backend);
     } catch (e) {
       toolError = messageOf(e);
@@ -134,7 +134,7 @@
       {#if toolPhase === 'checking'}Checking…
       {:else if toolPhase === 'installing'}Downloading, checking and testing the new yt-dlp…
       {:else if toolInstalled}{toolWasMissing ? 'Installed' : 'Updated to'} {toolInstalled}. It is used from the next search.
-      {:else if tool && !tool.currentVersion}yt-dlp is not installed. Pyxee plays music and searches songs without it. Installing it adds searching videos, artists and playlists, and a second way to find a song's audio.
+      {:else if tool && !tool.currentVersion}yt-dlp is not installed. Pyxee plays and searches music without it. Installing it adds a fallback for when YouTube does not answer directly.
       {:else if tool && tool.available}A newer yt-dlp is available ({tool.currentVersion} is installed).
       {:else if tool}yt-dlp is up to date ({tool.currentVersion}).
       {:else}Pyxee does not include yt-dlp. You can add it here: the download is checked against yt-dlp's published SHA-256 and test-run before it is used; if anything fails, nothing changes.{/if}

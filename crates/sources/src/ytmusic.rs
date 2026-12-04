@@ -13,8 +13,8 @@
 //! rather than failing the page.
 
 use crate::{
-    AlbumInfo, ArtistInfo, ArtistRef, ExploreShelf, GenreInfo, PlaylistInfo, SearchItem,
-    SourceError, TrackInfo, UNKNOWN_ARTIST,
+    AlbumInfo, ArtistInfo, ArtistRef, ExploreShelf, GenreInfo, PlaylistInfo, SearchFilter,
+    SearchItem, SourceError, TrackInfo, UNKNOWN_ARTIST,
 };
 use serde_json::{Value, json};
 use std::collections::HashSet;
@@ -100,6 +100,11 @@ const PLAYLIST_MAX: usize = 100;
 
 /// The website's own filter value for its "Songs" tab.
 const SONGS_PARAMS: &str = "EgWKAQIIAWoMEA4QChADEAQQCRAF";
+/// The values of its other tabs, as the open-source `ytmusicapi` writes them (the part after `EgWKAQ` names the tab).
+/// None of them is relied on: a tab that answers with nothing is asked again without a filter (see `fetch_search`).
+const VIDEOS_PARAMS: &str = "EgWKAQIQAWoMEA4QChADEAQQCRAF";
+const ARTISTS_PARAMS: &str = "EgWKAQIgAWoMEA4QChADEAQQCRAF";
+const PLAYLISTS_PARAMS: &str = "Eg-KAQwIABAAGAAgACgBMABqChAEEAMQCRAFEAo%3D";
 const USER_AGENT: &str =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:128.0) Gecko/20100101 Firefox/128.0";
 const TIMEOUT: Duration = Duration::from_secs(10);
@@ -139,12 +144,19 @@ fn context(now: SystemTime) -> Value {
 
 #[must_use]
 pub fn request_body(query: &str, now: SystemTime) -> String {
-    json!({
+    search_body(query, Some(SONGS_PARAMS), now)
+}
+
+/// A search request: with `params` one of the website's tabs, without the page that mixes every kind of result.
+fn search_body(query: &str, params: Option<&str>, now: SystemTime) -> String {
+    let mut body = json!({
         "context": context(now),
         "query": query,
-        "params": SONGS_PARAMS,
-    })
-    .to_string()
+    });
+    if let (Some(params), Some(map)) = (params, body.as_object_mut()) {
+        map.insert("params".into(), Value::from(params));
+    }
+    body.to_string()
 }
 
 #[must_use]
@@ -252,6 +264,53 @@ pub fn fetch_songs(
     let mut items = parse_songs(&body)?;
     items.truncate(limit);
     Ok(items)
+}
+
+/// Asks `YouTube` Music for the videos, artists or playlists matching `query` (or for everything, with `All`): at
+/// most `limit`, best match first. The tab's own answer is used; when it lists none of the wanted kind (the website
+/// changed the value of its tab) the same search is asked once more without a filter and the wanted rows are taken
+/// from that. `Songs` has `fetch_songs`, and albums are not searched.
+pub fn fetch_search(
+    endpoint: &str,
+    query: &str,
+    filter: SearchFilter,
+    limit: usize,
+) -> Result<Vec<SearchItem>, SourceError> {
+    let query = query.trim();
+    let params = match filter {
+        SearchFilter::Videos => Some(VIDEOS_PARAMS),
+        SearchFilter::Artists => Some(ARTISTS_PARAMS),
+        SearchFilter::Playlists => Some(PLAYLISTS_PARAMS),
+        SearchFilter::All => None,
+        SearchFilter::Songs | SearchFilter::Albums => {
+            return Err(SourceError::Unsupported("that search".into()));
+        }
+    };
+    let now = SystemTime::now();
+    let body = post(endpoint, &search_body(query, params, now), "search")?;
+    let mut items = wanted(parse_search(&body)?, filter);
+    if items.is_empty() && params.is_some() {
+        let body = post(endpoint, &search_body(query, None, now), "search")?;
+        items = wanted(parse_search(&body)?, filter);
+    }
+    items.truncate(limit);
+    Ok(items)
+}
+
+/// The rows of `items` that the filter asks for.
+fn wanted(items: Vec<SearchItem>, filter: SearchFilter) -> Vec<SearchItem> {
+    items
+        .into_iter()
+        .filter(|i| {
+            matches!(
+                (filter, i),
+                (SearchFilter::All, _)
+                    | (SearchFilter::Videos, SearchItem::Track(_))
+                    | (SearchFilter::Artists, SearchItem::Artist { .. })
+                    | (SearchFilter::Playlists, SearchItem::Playlist { .. })
+            )
+        })
+        .collect()
 }
 
 /// Asks `YouTube` Music for its Explore page.
@@ -427,6 +486,77 @@ pub fn parse_songs(body: &str) -> Result<Vec<SearchItem>, SourceError> {
         }
     }
     Ok(out)
+}
+
+const PLAYLIST_PAGE_TYPE: &str = "MUSIC_PAGE_TYPE_PLAYLIST";
+
+/// Every kind of row a `YouTube` Music search answer lists (songs, videos, artists, playlists), in the order it lists
+/// them. Albums, podcasts and anything else the answer holds are left out: the app has no tile for them in search.
+pub fn parse_search(body: &str) -> Result<Vec<SearchItem>, SourceError> {
+    let v: Value = serde_json::from_str(body).map_err(|e| SourceError::Parse(e.to_string()))?;
+    let mut shelves = Vec::new();
+    collect_keys(&v, &["musicShelfRenderer"], &mut shelves);
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for shelf in shelves {
+        let Some(rows) = shelf.get("contents").and_then(Value::as_array) else {
+            continue;
+        };
+        for item in rows
+            .iter()
+            .filter_map(|r| r.get("musicResponsiveListItemRenderer"))
+            .filter_map(item_from_row)
+        {
+            let key = match &item {
+                SearchItem::Track(t) => t.key.clone(),
+                SearchItem::Artist { key, .. } | SearchItem::Playlist { key, .. } => key.clone(),
+            };
+            if seen.insert(key) {
+                out.push(item);
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// One search row as what it opens: a song or video plays, an artist row opens the artist, a playlist row a playlist.
+fn item_from_row(row: &Value) -> Option<SearchItem> {
+    if let Some(track) = song_from_row(row) {
+        return Some(SearchItem::Track(track));
+    }
+    let browse = row.pointer("/navigationEndpoint/browseEndpoint")?;
+    let id = browse.get("browseId")?.as_str()?;
+    let page = browse
+        .pointer(
+            "/browseEndpointContextSupportedConfigs/browseEndpointContextMusicConfig/pageType",
+        )?
+        .as_str()?;
+    let columns = row.get("flexColumns")?.as_array()?;
+    let title = text_of(runs_of(columns, 0))?;
+    match page {
+        ARTIST_PAGE_TYPE if check_artist_id(id).is_ok() => Some(SearchItem::Artist {
+            key: format!("yt-channel:{id}"),
+            name: title,
+            thumbnail: thumbnail_of(row),
+        }),
+        PLAYLIST_PAGE_TYPE => {
+            let id = id.strip_prefix("VL").unwrap_or(id);
+            check_playlist_id(id).ok()?;
+            let mut details = segments(runs_of(columns, 1));
+            if details.len() > 1 && details[0].0.trim() == "Playlist" && !details[0].1 {
+                details.remove(0);
+            }
+            Some(SearchItem::Playlist {
+                key: format!("yt-playlist:{id}"),
+                title,
+                uploader: details
+                    .first()
+                    .map_or_else(String::new, |(t, _)| t.trim().to_string()),
+                thumbnail: thumbnail_of(row),
+            })
+        }
+        _ => None,
+    }
 }
 
 /// Every value stored under one of `keys` anywhere in the answer (where it sits among the tabs is not relied on),
@@ -1082,7 +1212,7 @@ fn song_from_row(row: &Value) -> Option<TrackInfo> {
         .filter(|t| !t.is_empty())?;
     let mut details = segments(runs_of(columns, 1));
     // Rows listed under "Top result" lead with their type; the Songs tab does not, but this is cheap to allow.
-    if details.len() > 1 && details[0].0.trim() == "Song" && !details[0].1 {
+    if details.len() > 1 && matches!(details[0].0.trim(), "Song" | "Video") && !details[0].1 {
         details.remove(0);
     }
     let duration_ms = details.last().and_then(|(t, _)| clock_ms(t)).or_else(|| {
@@ -1173,48 +1303,59 @@ pub(crate) mod testserver {
     /// A one-request local HTTP server: answers with `status` and `body`, and reports the request it got
     /// (head and body as one string). Returns the URL to call.
     pub fn once(status: u16, body: &str) -> (String, Receiver<String>) {
+        many(&[(status, body)])
+    }
+
+    /// A local HTTP server that answers the requests it gets one after the other with the given `(status, body)`
+    /// pairs, and reports each request (head and body as one string). Returns the URL to call.
+    pub fn many(answers: &[(u16, &str)]) -> (String, Receiver<String>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!(
             "http://{}/youtubei/v1/search",
             listener.local_addr().unwrap()
         );
         let (tx, rx) = channel();
-        let body = body.to_string();
+        let answers: Vec<(u16, String)> = answers
+            .iter()
+            .map(|(s, b)| (*s, (*b).to_string()))
+            .collect();
         std::thread::spawn(move || {
-            let Ok((mut conn, _)) = listener.accept() else {
-                return;
-            };
-            let mut got = Vec::new();
-            let mut buf = [0u8; 4096];
-            let (head_end, length) = loop {
-                let n = conn.read(&mut buf).unwrap_or(0);
-                if n == 0 {
-                    break (got.len(), 0);
+            for (status, body) in answers {
+                let Ok((mut conn, _)) = listener.accept() else {
+                    return;
+                };
+                let mut got = Vec::new();
+                let mut buf = [0u8; 4096];
+                let (head_end, length) = loop {
+                    let n = conn.read(&mut buf).unwrap_or(0);
+                    if n == 0 {
+                        break (got.len(), 0);
+                    }
+                    got.extend_from_slice(&buf[..n]);
+                    if let Some(pos) = got.windows(4).position(|w| w == b"\r\n\r\n") {
+                        let head = String::from_utf8_lossy(&got[..pos]).to_lowercase();
+                        let length = head
+                            .lines()
+                            .find_map(|l| l.strip_prefix("content-length:"))
+                            .and_then(|v| v.trim().parse::<usize>().ok())
+                            .unwrap_or(0);
+                        break (pos + 4, length);
+                    }
+                };
+                while got.len() < head_end + length {
+                    let n = conn.read(&mut buf).unwrap_or(0);
+                    if n == 0 {
+                        break;
+                    }
+                    got.extend_from_slice(&buf[..n]);
                 }
-                got.extend_from_slice(&buf[..n]);
-                if let Some(pos) = got.windows(4).position(|w| w == b"\r\n\r\n") {
-                    let head = String::from_utf8_lossy(&got[..pos]).to_lowercase();
-                    let length = head
-                        .lines()
-                        .find_map(|l| l.strip_prefix("content-length:"))
-                        .and_then(|v| v.trim().parse::<usize>().ok())
-                        .unwrap_or(0);
-                    break (pos + 4, length);
-                }
-            };
-            while got.len() < head_end + length {
-                let n = conn.read(&mut buf).unwrap_or(0);
-                if n == 0 {
-                    break;
-                }
-                got.extend_from_slice(&buf[..n]);
+                let _ = tx.send(String::from_utf8_lossy(&got).to_string());
+                let reply = format!(
+                    "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = conn.write_all(reply.as_bytes());
             }
-            let _ = tx.send(String::from_utf8_lossy(&got).to_string());
-            let reply = format!(
-                "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                body.len()
-            );
-            let _ = conn.write_all(reply.as_bytes());
         });
         (url, rx)
     }
@@ -2502,5 +2643,157 @@ mod tests {
         );
         assert_eq!(find_artist_id("{}", "x"), None);
         assert_eq!(find_artist_id("nope", "x"), None);
+    }
+
+    // ---- searching videos, artists and playlists
+
+    fn text_col(runs: Value) -> Value {
+        json!({ "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": runs } } })
+    }
+
+    fn browse_row(id: &str, page: &str, title: &str, details: Value) -> Value {
+        json!({ "musicResponsiveListItemRenderer": {
+            "navigationEndpoint": { "browseEndpoint": { "browseId": id,
+                "browseEndpointContextSupportedConfigs": { "browseEndpointContextMusicConfig": { "pageType": page } } } },
+            "thumbnail": { "musicThumbnailRenderer": { "thumbnail": { "thumbnails": [
+                { "url": "https://lh3.googleusercontent.com/x=w60-h60", "width": 60, "height": 60 } ] } } },
+            "flexColumns": [ text_col(json!([{ "text": title }])), text_col(details) ]
+        } })
+    }
+
+    fn video_row(id: &str, title: &str, details: Value) -> Value {
+        json!({ "musicResponsiveListItemRenderer": {
+            "playlistItemData": { "videoId": id },
+            "flexColumns": [ text_col(json!([{ "text": title }])), text_col(details) ]
+        } })
+    }
+
+    fn mixed_answer() -> String {
+        let dot = json!({ "text": " \u{2022} " });
+        json!({ "contents": { "tabbedSearchResultsRenderer": { "tabs": [ { "tabRenderer": { "content": {
+            "sectionListRenderer": { "contents": [
+                { "musicShelfRenderer": { "contents": [
+                    browse_row("UCartist000000000000001", "MUSIC_PAGE_TYPE_ARTIST", "Lowtide",
+                        json!([{ "text": "Artist" }, dot, { "text": "1.2M subscribers" }])),
+                    browse_row("MPREb_album", "MUSIC_PAGE_TYPE_ALBUM", "Night Shift",
+                        json!([{ "text": "Album" }, dot, { "text": "Lowtide" }])),
+                    browse_row("VLPLplaylist0001", "MUSIC_PAGE_TYPE_PLAYLIST", "Lowtide essentials",
+                        json!([{ "text": "Playlist" }, dot, { "text": "Some User" }, dot, { "text": "25 songs" }])),
+                ] } },
+                { "musicShelfRenderer": { "contents": [
+                    video_row("video000001", "Neon Harbor (official video)",
+                        json!([{ "text": "Video" }, dot, { "text": "Lowtide", "navigationEndpoint": {} }, dot,
+                               { "text": "3M views" }, dot, { "text": "3:45" }])),
+                    video_row("video000001", "Neon Harbor (official video)", json!([{ "text": "Lowtide" }, dot, { "text": "3:45" }])),
+                ] } },
+            ] }
+        } } } ] } } })
+        .to_string()
+    }
+
+    #[test]
+    fn a_search_answer_gives_songs_videos_artists_and_playlists_but_not_albums() {
+        let items = parse_search(&mixed_answer()).unwrap();
+        assert_eq!(items.len(), 3, "{items:?}");
+        assert!(
+            matches!(&items[0], SearchItem::Artist { key, name, thumbnail }
+            if key == "yt-channel:UCartist000000000000001" && name == "Lowtide" && thumbnail.is_some())
+        );
+        assert!(
+            matches!(&items[1], SearchItem::Playlist { key, title, uploader, .. }
+            if key == "yt-playlist:PLplaylist0001" && title == "Lowtide essentials" && uploader == "Some User")
+        );
+        assert!(matches!(&items[2], SearchItem::Track(t)
+            if t.key == "yt:video000001" && t.title.starts_with("Neon Harbor")
+                && t.artist == "Lowtide" && t.duration_ms == Some(225_000)));
+    }
+
+    #[test]
+    fn rows_with_ids_that_are_not_ids_are_left_out() {
+        let dot = json!({ "text": " \u{2022} " });
+        let body = json!({ "contents": [ { "musicShelfRenderer": { "contents": [
+            browse_row("UC bad id", "MUSIC_PAGE_TYPE_ARTIST", "x", json!([{ "text": "Artist" }])),
+            browse_row("VLPL a&b", "MUSIC_PAGE_TYPE_PLAYLIST", "y", json!([{ "text": "Playlist" }, dot])),
+            browse_row("UCartist000000000000001", "MUSIC_PAGE_TYPE_ARTIST", "", json!([])),
+        ] } } ] })
+        .to_string();
+        assert_eq!(parse_search(&body).unwrap(), vec![]);
+        assert!(parse_search("nope").is_err());
+        assert_eq!(parse_search("{}").unwrap(), vec![]);
+    }
+
+    #[test]
+    fn each_tab_is_asked_with_its_own_value_and_all_with_none() {
+        let tabs = [
+            (SearchFilter::Videos, Some(VIDEOS_PARAMS)),
+            (SearchFilter::Artists, Some(ARTISTS_PARAMS)),
+            (SearchFilter::Playlists, Some(PLAYLISTS_PARAMS)),
+            (SearchFilter::All, None),
+        ];
+        for (filter, params) in tabs {
+            let (url, request) = testserver::once(200, &mixed_answer());
+            let items = fetch_search(&url, "  lowtide ", filter, 20).unwrap();
+            assert!(!items.is_empty(), "{filter:?}");
+            let sent = request.recv().unwrap();
+            let body: Value = serde_json::from_str(sent.split("\r\n\r\n").nth(1).unwrap()).unwrap();
+            assert_eq!(body["query"], "lowtide");
+            assert_eq!(
+                body.get("params").and_then(Value::as_str),
+                params,
+                "{filter:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn only_the_wanted_kind_is_kept_and_at_most_the_limit() {
+        let kinds = |filter, limit| -> Vec<&'static str> {
+            let (url, _) = testserver::once(200, &mixed_answer());
+            fetch_search(&url, "q", filter, limit)
+                .unwrap()
+                .iter()
+                .map(|i| match i {
+                    SearchItem::Track(_) => "track",
+                    SearchItem::Artist { .. } => "artist",
+                    SearchItem::Playlist { .. } => "playlist",
+                })
+                .collect()
+        };
+        assert_eq!(kinds(SearchFilter::Videos, 20), ["track"]);
+        assert_eq!(kinds(SearchFilter::Artists, 20), ["artist"]);
+        assert_eq!(kinds(SearchFilter::Playlists, 20), ["playlist"]);
+        assert_eq!(
+            kinds(SearchFilter::All, 20),
+            ["artist", "playlist", "track"]
+        );
+        assert_eq!(kinds(SearchFilter::All, 2), ["artist", "playlist"]);
+    }
+
+    #[test]
+    fn a_tab_that_lists_nothing_is_asked_again_without_a_filter() {
+        // The tab's value is no longer the website's: it answers with something else (here nothing at all).
+        let (url, request) = testserver::many(&[(200, "{}"), (200, &mixed_answer())]);
+        let items = fetch_search(&url, "lowtide", SearchFilter::Artists, 20).unwrap();
+        assert_eq!(items.len(), 1);
+        assert!(request.recv().unwrap().contains(ARTISTS_PARAMS));
+        assert!(!request.recv().unwrap().contains("\"params\""));
+        // `All` is already unfiltered: no second request.
+        let (url, request) = testserver::many(&[(200, "{}"), (200, &mixed_answer())]);
+        assert_eq!(
+            fetch_search(&url, "x", SearchFilter::All, 20).unwrap(),
+            vec![]
+        );
+        assert!(request.recv().is_ok());
+        assert!(request.try_recv().is_err());
+    }
+
+    #[test]
+    fn songs_and_albums_are_not_searched_here() {
+        for filter in [SearchFilter::Songs, SearchFilter::Albums] {
+            assert!(matches!(
+                fetch_search("http://127.0.0.1:9/x", "q", filter, 5),
+                Err(SourceError::Unsupported(_))
+            ));
+        }
     }
 }

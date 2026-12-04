@@ -207,7 +207,7 @@ current Windows 10).\r\n\
 To update: download the new zip from https://github.com/Pylxyr/Pyxee/releases and\r\n\
 unpack it over this folder. The data folder is not in the zip, so it stays.\r\n\
 yt-dlp is optional and is not included. Settings > Updates can install it, into\r\n\
-data\\tools; without it Pyxee plays and searches songs.\r\n\
+data\\tools; without it Pyxee plays and searches music.\r\n\
 \r\n\
 Licences: THIRD_PARTY_NOTICES.txt and FFmpeg-LGPL-2.1.txt.\r\n";
 

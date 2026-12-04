@@ -407,19 +407,33 @@ impl YtDlpSource {
         filter: SearchFilter,
     ) -> Result<Vec<SearchItem>, SourceError> {
         let mut direct_error = None;
-        if let (SearchFilter::Songs, Some(endpoint)) = (filter, &self.music_endpoint) {
-            match self.gate.direct("songs search", || {
-                ytmusic::fetch_songs(endpoint, query.trim(), RESULTS)
+        if let (true, Some(endpoint)) = (
+            matches!(
+                filter,
+                SearchFilter::All
+                    | SearchFilter::Songs
+                    | SearchFilter::Videos
+                    | SearchFilter::Artists
+                    | SearchFilter::Playlists
+            ),
+            &self.music_endpoint,
+        ) {
+            match self.gate.direct("search", || match filter {
+                SearchFilter::Songs => ytmusic::fetch_songs(endpoint, query.trim(), RESULTS),
+                _ => ytmusic::fetch_search(endpoint, query.trim(), filter, RESULTS),
             }) {
-                Ok(songs) if !songs.is_empty() => {
-                    log::info!("songs search: {} songs from YouTube Music", songs.len());
-                    return Ok(songs);
+                Ok(items) if !items.is_empty() => {
+                    log::info!(
+                        "{filter:?} search: {} results from YouTube Music",
+                        items.len()
+                    );
+                    return Ok(items);
                 }
-                Ok(_) => log::info!("songs search: YouTube Music listed no songs"),
+                Ok(_) => log::info!("{filter:?} search: YouTube Music listed none"),
                 Err(SourceError::RateLimited) => return Err(SourceError::RateLimited),
                 Err(e) => {
                     log::warn!(
-                        "songs search: YouTube Music did not answer ({})",
+                        "{filter:?} search: YouTube Music did not answer ({})",
                         scrub(&e.to_string())
                     );
                     direct_error = Some(e);
@@ -428,18 +442,13 @@ impl YtDlpSource {
         }
         if !self.tool_available() {
             // No yt-dlp to ask next: what YouTube Music said is the answer, and a search it cannot do is said so.
-            return match (filter, direct_error) {
-                (SearchFilter::Songs, _) if self.music_endpoint.is_none() => {
-                    Err(NEEDS_TOOL.clone())
-                }
-                (SearchFilter::Songs, Some(e)) => Err(e),
-                (SearchFilter::Songs, None) => Ok(Vec::new()),
-                _ => Err(NEEDS_TOOL.clone()),
+            return match (&self.music_endpoint, direct_error) {
+                (None, _) => Err(NEEDS_TOOL.clone()),
+                (Some(_), Some(e)) => Err(e),
+                (Some(_), None) => Ok(Vec::new()),
             };
         }
-        if direct_error.is_some() || filter == SearchFilter::Songs {
-            log::info!("search: using yt-dlp");
-        }
+        log::info!("search: using yt-dlp");
         let skip_songs_page = filter == SearchFilter::Songs && self.songs_page_is_bare();
         let first = if skip_songs_page {
             SearchFilter::Videos
@@ -1074,10 +1083,8 @@ impl MusicSource for YtDlpSource {
 
     fn supported_filters(&self) -> Vec<SearchFilter> {
         use SearchFilter::{All, Artists, Playlists, Songs, Videos};
-        if self.tool_available() {
+        if self.tool_available() || self.music_endpoint.is_some() {
             vec![All, Songs, Videos, Artists, Playlists]
-        } else if self.music_endpoint.is_some() {
-            vec![Songs]
         } else {
             Vec::new()
         }
@@ -1681,9 +1688,9 @@ mod tests {
                 "{bad}"
             );
         }
-        // Without a yt-dlp, a search only it could do says so (and starts nothing).
+        // Without a yt-dlp and without YouTube Music's own search, a search says it needs yt-dlp (and starts nothing).
         assert!(matches!(
-            s.search("x", SearchFilter::All),
+            s.without_music_search().search("x", SearchFilter::All),
             Err(SourceError::Unsupported(m)) if m.contains("yt-dlp")
         ));
     }
@@ -1708,12 +1715,16 @@ mod tests {
     }
 
     #[test]
-    fn without_a_yt_dlp_only_song_searches_are_offered() {
+    fn every_search_is_offered_through_youtube_music_and_nothing_without_it_or_yt_dlp() {
+        use SearchFilter::{All, Artists, Playlists, Songs, Videos};
         let none = YtDlpSource::new("a-yt-dlp-that-is-nowhere-on-path");
-        assert_eq!(none.supported_filters(), vec![SearchFilter::Songs]);
+        assert_eq!(
+            none.supported_filters(),
+            vec![All, Songs, Videos, Artists, Playlists]
+        );
         assert!(
             none.without_music_search().supported_filters().is_empty(),
-            "no songs search either: nothing to offer"
+            "no YouTube Music search and no yt-dlp: nothing to offer"
         );
     }
 
@@ -1785,22 +1796,34 @@ mod tests {
         }
 
         #[test]
-        fn only_songs_searches_ask_youtube_music() {
+        fn videos_artists_playlists_and_everything_are_asked_of_youtube_music_too() {
             for filter in [
                 SearchFilter::All,
                 SearchFilter::Videos,
                 SearchFilter::Artists,
+                SearchFilter::Playlists,
             ] {
-                let (url, request) = testserver::once(200, &one_song());
-                assert!(matches!(
-                    source(&url).search("neon", filter),
-                    Err(SourceError::Unsupported(_))
-                ));
-                assert!(
-                    request.try_recv().is_err(),
-                    "{filter:?} contacted YouTube Music"
-                );
+                // A tab that lists none of its kind is asked a second time without a filter: two answers.
+                let song = one_song();
+                let (url, request) = testserver::many(&[(200, &song), (200, &song)]);
+                let r = source(&url).search("neon", filter);
+                assert!(request.try_recv().is_ok(), "{filter:?} did not ask");
+                // The answer holds one song: kept for All and Videos, and for the other two nothing is listed
+                // (no yt-dlp here, so that is the answer).
+                match filter {
+                    SearchFilter::All | SearchFilter::Videos => {
+                        assert!(matches!(&r, Ok(v) if v.len() == 1), "{filter:?}: {r:?}");
+                    }
+                    _ => assert_eq!(r, Ok(vec![]), "{filter:?}"),
+                }
             }
+            // Albums are not offered or searched here: nothing is asked.
+            let (url, request) = testserver::once(200, &one_song());
+            assert_eq!(
+                source(&url).search("neon", SearchFilter::Albums),
+                Ok(vec![])
+            );
+            assert!(request.try_recv().is_err());
         }
 
         #[test]
