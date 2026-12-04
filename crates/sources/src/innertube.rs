@@ -166,6 +166,18 @@ pub const CLIENTS: &[Client] = &[
         ..EMPTY
     },
     Client {
+        key: "VISIONOS_0_1",
+        name: "VISIONOS",
+        version: "0.1",
+        id: "101",
+        device_make: "Apple",
+        device_model: "RealityDevice14,1",
+        os_name: "visionOS",
+        os_version: "1.3.21O771",
+        user_agent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15",
+        ..EMPTY
+    },
+    Client {
         key: "ANDROID_VR_1_61_48",
         name: "ANDROID_VR",
         version: "1.61.48",
@@ -259,18 +271,6 @@ pub const CLIENTS: &[Client] = &[
         ladder: false,
         ..EMPTY
     },
-    Client {
-        key: "VISIONOS_0_1",
-        name: "VISIONOS",
-        version: "0.1",
-        id: "101",
-        device_make: "Apple",
-        device_model: "RealityDevice14,1",
-        os_name: "visionOS",
-        os_version: "1.3.21O771",
-        user_agent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15",
-        ..EMPTY
-    },
     // The clients below are not tried when a song plays; see `Client::ladder`.
     Client {
         key: "WEB",
@@ -329,6 +329,19 @@ pub const CLIENTS_VAR: &str = "PYXEE_STREAM_CLIENTS";
 const MAX_TRIES: usize = 3;
 /// A client that was refused is not asked again for this long.
 const COOLDOWN: Duration = Duration::from_mins(30);
+/// The client asked for a song's loudness when the one that gave the stream does not state it: `VISIONOS` does not,
+/// this one does for every song (though it gives no stream a player can open).
+const LOUDNESS_CLIENT: &str = "ANDROID";
+
+/// How far above the reference level the song `id` is, as `LOUDNESS_CLIENT` states it; `None` when it does not.
+fn loudness_from(endpoint: &str, id: &str) -> Option<f64> {
+    let client = CLIENTS.iter().find(|c| c.key == LOUDNESS_CLIENT)?;
+    let (code, body) = post_raw(client, endpoint, id).ok()?;
+    if !(200..300).contains(&code) {
+        return None;
+    }
+    loudness_of(&serde_json::from_str(&body).ok()?)
+}
 
 /// The clients [`CLIENTS_VAR`] names, in its order; the whole ladder when it is empty. Unknown names are logged and
 /// skipped, and a list with no known name is the whole ladder.
@@ -1194,6 +1207,7 @@ fn fetch_stream_from(
     endpoint: &str,
     id: &str,
 ) -> Result<StreamInfo, SourceError> {
+    let on_youtube = endpoint == ENDPOINT;
     // What is learned about the clients is about YouTube; a test server's answers are its own.
     let local = Mutex::new(Memory::default());
     let memory = if endpoint == ENDPOINT {
@@ -1225,8 +1239,11 @@ fn fetch_stream_from(
             other => other,
         };
         match found {
-            Ok(stream) => {
+            Ok(mut stream) => {
                 lock().served(client.key);
+                if on_youtube && stream.meta.loudness_db.is_none() {
+                    stream.meta.loudness_db = loudness_from(endpoint, id);
+                }
                 return Ok(stream);
             }
             Err(e @ SourceError::RateLimited) => return Err(e),
@@ -1548,10 +1565,10 @@ mod tests {
             ladder,
             [
                 "VISIONOS",
+                "VISIONOS_0_1",
                 "ANDROID_VR_1_61_48",
                 "ANDROID_VR_1_37",
                 "ANDROID_VR_1_43_32",
-                "VISIONOS_0_1"
             ]
         );
     }
@@ -1854,6 +1871,21 @@ mod tests {
         let sent = request.recv_timeout(Duration::from_secs(5)).unwrap();
         assert!(!sent.to_lowercase().contains("x-goog-visitor-id"), "{sent}");
         assert!(!sent.contains("visitorData"), "{sent}");
+    }
+
+    #[test]
+    fn the_loudness_comes_from_the_client_that_states_it() {
+        let (url, request) = testserver::once(
+            200,
+            r#"{"playerConfig":{"audioConfig":{"loudnessDb":3.9}}}"#,
+        );
+        assert_eq!(loudness_from(&url, ID), Some(3.9));
+        let sent = request.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(sent.contains("\"clientName\":\"ANDROID\""), "{sent}");
+        for (code, body) in [(200, "{}"), (200, "not json"), (500, "{}"), (429, "{}")] {
+            let (url, _) = testserver::once(code, body);
+            assert_eq!(loudness_from(&url, ID), None, "{code} {body}");
+        }
     }
 
     #[test]

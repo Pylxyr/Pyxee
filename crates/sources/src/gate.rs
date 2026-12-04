@@ -377,6 +377,38 @@ impl Gate {
         out
     }
 
+    /// Runs `f`, one request that is not a yt-dlp run (a request to `YouTube`'s own endpoints): at once, with no turn,
+    /// no quiet gap and no place in the budget, because it is a single request and nothing like the several a yt-dlp
+    /// run makes. It is still refused during a cooldown, and a rate limit in its answer starts one, so a burst of these
+    /// cannot keep hitting a limit that was just answered.
+    pub fn direct<T>(
+        &self,
+        what: &str,
+        f: impl FnOnce() -> Result<T, SourceError>,
+    ) -> Result<T, SourceError> {
+        if let Some(left) = self.lock().cooling(Instant::now()) {
+            return Err(Self::refuse(what, left));
+        }
+        let out = f();
+        let outcome = match &out {
+            Ok(_) => Outcome::Succeeded,
+            Err(SourceError::RateLimited) => Outcome::RateLimited,
+            Err(SourceError::Forbidden) => Outcome::Forbidden,
+            Err(_) => Outcome::Failed,
+        };
+        let mut st = self.lock();
+        // Not a yt-dlp run: the gap after the last one is not its to move.
+        let last_end = st.last_end;
+        if let Some(pause) = st.finished(Instant::now(), self.cfg, outcome) {
+            log::warn!(
+                "{what} was rate limited ({} in a row): new requests are refused for {pause:?}",
+                st.strikes
+            );
+        }
+        st.last_end = last_end;
+        out
+    }
+
     fn enter(&self, what: &str) -> Result<Permit<'_>, SourceError> {
         let queued_at = Instant::now();
         let mut st = self.lock();
@@ -458,6 +490,43 @@ mod tests {
             max_cooldown: Duration::ZERO, // never grows: these tests are about the base cooldown
             ..GateConfig::NONE
         }
+    }
+
+    #[test]
+    fn a_direct_request_takes_no_turn_and_leaves_the_gap_of_yt_dlp_alone() {
+        let g = Gate::new(cfg(300, 0));
+        let started = Instant::now();
+        assert_eq!(g.run("a", || Ok(1)), Ok(1));
+        // Several direct requests at once while the quiet gap after the run is still on: none of them waits.
+        let t = Instant::now();
+        for _ in 0..5 {
+            assert_eq!(g.direct("d", || Ok(2)), Ok(2));
+        }
+        assert!(
+            t.elapsed() < Duration::from_millis(150),
+            "{:?}",
+            t.elapsed()
+        );
+        // The next yt-dlp run still waits out the gap that began when the last one ended.
+        assert_eq!(g.run("b", || Ok(3)), Ok(3));
+        assert!(started.elapsed() >= Duration::from_millis(300));
+    }
+
+    #[test]
+    fn a_rate_limit_answered_to_a_direct_request_starts_a_cooldown_that_refuses_both_kinds() {
+        let g = Gate::new(cfg(0, 60_000));
+        assert_eq!(
+            g.direct("d", || Err::<u8, _>(SourceError::RateLimited)),
+            Err(SourceError::RateLimited)
+        );
+        let ran = AtomicUsize::new(0);
+        let count = || {
+            ran.fetch_add(1, Ordering::SeqCst);
+            Ok(1u8)
+        };
+        assert_eq!(g.direct("d", count), Err(SourceError::RateLimited));
+        assert_eq!(g.run("r", count), Err(SourceError::RateLimited));
+        assert_eq!(ran.load(Ordering::SeqCst), 0, "nothing was started");
     }
 
     // ---- the pacing rules, with made-up clocks: no sleeping ---------------------------------

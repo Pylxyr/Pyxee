@@ -389,7 +389,7 @@ impl YtDlpSource {
         filter: SearchFilter,
     ) -> Result<Vec<SearchItem>, SourceError> {
         if let (SearchFilter::Songs, Some(endpoint)) = (filter, &self.music_endpoint) {
-            match self.gate.run("songs search", || {
+            match self.gate.direct("songs search", || {
                 ytmusic::fetch_songs(endpoint, query.trim(), RESULTS)
             }) {
                 Ok(songs) if !songs.is_empty() => {
@@ -904,14 +904,17 @@ impl MusicSource for YtDlpSource {
         Ok(items)
     }
 
-    /// The player endpoint first (one request made here, checked to be fetchable), yt-dlp when that gives nothing: any
-    /// failure but a rate limit or being offline, which yt-dlp would meet as well, falls through to it.
+    /// The player endpoint first (one request made here, checked to be fetchable, with no turn in the gate), yt-dlp when
+    /// that gives nothing: any failure but a rate limit or being offline, which yt-dlp would meet as well, falls through
+    /// to it (and its gate).
     fn resolve_stream(&self, key: &str) -> Result<StreamInfo, SourceError> {
         let id = video_id(key)?;
         if let Some(endpoint) = &self.player_endpoint {
+            // One request, nothing like yt-dlp's several: it takes no turn in the gate, so songs open at the speed of the
+            // network, but a cooldown still refuses it.
             match self
                 .gate
-                .run("resolve", || innertube::fetch_stream(endpoint, id))
+                .direct("resolve", || innertube::fetch_stream(endpoint, id))
             {
                 Ok(stream) => {
                     log::info!("resolve: stream from YouTube's player endpoint, no yt-dlp run");
@@ -964,7 +967,7 @@ impl MusicSource for YtDlpSource {
         if let Some(endpoint) = &self.next_endpoint {
             match self
                 .gate
-                .run("related", || ytmusic::fetch_radio(endpoint, id, count))
+                .direct("related", || ytmusic::fetch_radio(endpoint, id, count))
             {
                 Ok(songs) if !songs.is_empty() => {
                     log::info!("related: {} songs from YouTube Music's radio", songs.len());
@@ -1026,7 +1029,7 @@ impl MusicSource for YtDlpSource {
         };
         let shelves = self
             .gate
-            .run("explore", || ytmusic::fetch_explore(endpoint))?;
+            .direct("explore", || ytmusic::fetch_explore(endpoint))?;
         log::info!("explore: {} shelves from YouTube Music", shelves.len());
         Ok(shelves)
     }
@@ -1038,7 +1041,7 @@ impl MusicSource for YtDlpSource {
         };
         let genres = self
             .gate
-            .run("genres", || ytmusic::fetch_genres(endpoint))?;
+            .direct("genres", || ytmusic::fetch_genres(endpoint))?;
         log::info!("genres: {} from YouTube Music", genres.len());
         Ok(genres)
     }
@@ -1051,7 +1054,7 @@ impl MusicSource for YtDlpSource {
         ytmusic::check_genre_token(params)?;
         let shelves = self
             .gate
-            .run("genre", || ytmusic::fetch_genre(endpoint, params))?;
+            .direct("genre", || ytmusic::fetch_genre(endpoint, params))?;
         log::info!("genre: {} shelves from YouTube Music", shelves.len());
         Ok(shelves)
     }
@@ -1063,7 +1066,7 @@ impl MusicSource for YtDlpSource {
         ytmusic::check_playlist_id(id)?;
         let tracks = self
             .gate
-            .run("playlist", || ytmusic::fetch_playlist(endpoint, id))?;
+            .direct("playlist", || ytmusic::fetch_playlist(endpoint, id))?;
         log::info!("playlist: {} songs from YouTube Music", tracks.len());
         Ok(tracks)
     }
@@ -1075,7 +1078,7 @@ impl MusicSource for YtDlpSource {
         ytmusic::check_artist_id(id)?;
         let page = self
             .gate
-            .run("artist", || ytmusic::fetch_artist(endpoint, id))?;
+            .direct("artist", || ytmusic::fetch_artist(endpoint, id))?;
         log::info!(
             "artist: {} top songs, {} shelves from YouTube Music",
             page.top.len(),
@@ -1090,7 +1093,7 @@ impl MusicSource for YtDlpSource {
         };
         let found = self
             .gate
-            .run("artist search", || ytmusic::fetch_artist_id(endpoint, name))?;
+            .direct("artist search", || ytmusic::fetch_artist_id(endpoint, name))?;
         log::info!(
             "artist search: {}",
             if found.is_some() { "found" } else { "no match" }
@@ -2026,7 +2029,7 @@ esac"#,
         }
 
         #[test]
-        fn the_player_endpoint_takes_its_turn_in_the_gate_and_a_cooldown_refuses_it() {
+        fn the_player_endpoint_takes_no_turn_in_the_gate_but_a_cooldown_refuses_it() {
             let (limited, log) = fake(
                 "player-cooldown",
                 "echo 'ERROR: HTTP Error 429: Too Many Requests' >&2; exit 1",
@@ -2165,7 +2168,9 @@ esac"#,
                 max_cooldown: Duration::ZERO,
                 ..GateConfig::NONE
             };
-            let s = YtDlpSource::new(&limited).with_gate(gate);
+            let s = YtDlpSource::new(&limited)
+                .with_gate(gate)
+                .without_direct_streams();
             assert_eq!(
                 s.search("a", SearchFilter::All),
                 Err(SourceError::RateLimited)

@@ -11,6 +11,10 @@ crates/app/binaries/*
 /dist
 pyxee-check/
 
+# reports of `probeclients` (it writes to target/ unless told otherwise)
+probe-report*.md
+*-visitor.md
+
 # python bytecode from scripts/ and its tests
 __pycache__/
 *.patch

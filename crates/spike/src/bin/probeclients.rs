@@ -2,7 +2,7 @@
 //! report of which of them hand out a stream that really plays. `YouTube` changes which clients it serves without notice,
 //! so this is how the table is kept honest: run it, read the verdicts, and send the report back.
 //!
-//!   probeclients [--id <video id>]... [--only KEY,KEY] [--out probe-report.md] [--pause SECONDS] [--no-visitor]
+//!   probeclients [--id <video id>]... [--only KEY,KEY] [--out target/probe-report.md] [--pause SECONDS] [--no-visitor]
 //!
 //! Requests are made as a visitor (the id `YouTube` hands every browser) unless `--no-visitor` is given; running both
 //! shows what the visitor id changes.
@@ -33,7 +33,7 @@ fn parse_args() -> Result<Args> {
     let mut a = Args {
         ids: Vec::new(),
         only: None,
-        out: "probe-report.md".into(),
+        out: "target/probe-report.md".into(),
         pause: Duration::from_secs(1),
         visitor: true,
     };
@@ -317,6 +317,12 @@ fn main() -> Result<()> {
         "No stream address, cookie or IP address is in this report."
     );
 
+    if let Some(dir) = std::path::Path::new(&args.out)
+        .parent()
+        .filter(|d| !d.as_os_str().is_empty())
+    {
+        std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
+    }
     std::fs::write(&args.out, md).with_context(|| format!("writing {}", args.out))?;
     println!("\nReport written to {}", args.out);
     if results

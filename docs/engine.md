@@ -20,20 +20,24 @@
    from YouTube's own `player` endpoint first (`innertube.rs`: one request in this process, which needs no JavaScript
    runtime and no proof-of-origin token; the address is checked with a one-byte request before it is used) and from
    yt-dlp when that gives nothing (any failure except a rate limit or being offline). Which client the request is made
-   as is a table of 18 (`innertube::CLIENTS`). The five that opened streams in the first probe (`VISIONOS`, three Android
-   VR versions, `VISIONOS_0_1`) form the ladder: the client that worked last is asked first, then the rest in order, at
-   most three per song, and one that was refused rests for 30 minutes. The others are probe-only: the probe saw HTTP 400
+   as is a table of 18 (`innertube::CLIENTS`). The ladder is the five that opened streams in the probe, in this
+   order: `VISIONOS`, `VISIONOS_0_1` (both opened every song tried, once the request was made as a visitor), then three
+   Android VR versions (they opened only a very popular song). The client that worked last is asked first, at most three
+   are asked per song, and one that was refused rests for 30 minutes. The others are probe-only: the probe saw HTTP 400
    (`IOS`, `IPADOS`, `ANDROID_CREATOR`), answers with no audio addresses (`ANDROID`), or a demand to sign in or to reload
    the page (the music, web and TV clients). Requests go out as a visitor: the id YouTube gives every browser
-   (`music.youtube.com/sw.js_data`, else YouTube's `visitor_id` page, else the one named in YouTube's own first answer; kept six hours) is in the request's context and in `X-Goog-Visitor-Id`. When YouTube
-   answers "Sign in to confirm you're not a bot" the ladder stops (every client is told the same), the visitor id is
-   replaced once and the client asked again, and then yt-dlp takes over. A format that is only the short preview of a long song (`approxDurationMs` of at most 90 s
-   and below nine tenths of the song) is never picked. The answer's `loudnessDb` is kept in the stream's metadata.
+   (`music.youtube.com/sw.js_data`, else YouTube's `visitor_id` page, else the one named in YouTube's own first answer;
+   kept six hours) is in the request's context and in `X-Goog-Visitor-Id`. Without it YouTube asked every client but one
+   for a very popular song to prove it is not a bot. If it still answers "Sign in to confirm you're not a bot" the
+   ladder stops (every client is told the same), the visitor id is replaced once and the client asked again, and then
+   yt-dlp takes over. A format that is only the short preview of a long song (`approxDurationMs` of at most 90 s and
+   below nine tenths of the song) is never picked. The answer's `loudnessDb` is kept in the stream's metadata; when the
+   client that gave the stream states none (`VISIONOS` does not), the `ANDROID` client is asked for it, one more request.
    `PYXEE_STREAM_CLIENTS` narrows the ladder (`VISIONOS,IOS`). To see which clients answer on a given network, run
-   `cargo run --release -p pyxee-spike --bin probeclients` and read `probe-report.md` (see `development.md`).
+   `cargo run --release -p pyxee-spike --bin probeclients` and read `target/probe-report.md` (see `development.md`).
    `PYXEE_DIRECT_STREAMS=0` (developer builds) leaves it to yt-dlp alone. Both ask for Opus in WebM first and AAC-LC in
    M4A second; a stream it cannot read fails with the format named in the log and the song is skipped (see "In-process
-   libav" below). The player request goes through the same gate as yt-dlp runs (below). Autoplay works the same way: the songs that follow a song are asked of YouTube Music's own `next` endpoint (its radio) first and of yt-dlp's mix when that fails or lists nothing (`PYXEE_YTMUSIC_DIRECT=0` leaves it to yt-dlp).
+   libav" below). The player request takes no turn in the gate (below), so songs open at the speed of the network; a cooldown still refuses it. Autoplay works the same way: the songs that follow a song are asked of YouTube Music's own `next` endpoint (its radio) first and of yt-dlp's mix when that fails or lists nothing (`PYXEE_YTMUSIC_DIRECT=0` leaves it to yt-dlp).
 2. While a track plays, the next one is resolved, opened and decoded ahead; the pipeline joins them with no gap.
 3. "Now playing" changes only when the device has consumed the audio (see docs/core.md).
 4. A stream URL that is rejected mid-song (403/410) makes the track stop producing audio; when the listener reaches that
@@ -166,7 +170,7 @@ the artist after the song starts.
 called one shared `run_tool`, which started yt-dlp immediately. Skipping through songs or searching while a song loaded ran
 several yt-dlp processes at once, each making several requests of its own.
 
-**The gate** (`crates/sources/src/gate.rs`, one per `YtDlpSource`, so it covers search, resolve, prefetch and radio):
+**The gate** (`crates/sources/src/gate.rs`, one per `YtDlpSource`, so it covers every yt-dlp run: search, resolve, prefetch and radio; the direct requests to YouTube's own endpoints (`player`, `next`, search, browse) take no turn and no gap, and are not counted in the budget, but a cooldown refuses them and a rate limit in their answer starts one):
 - one yt-dlp run at a time; a 1 s quiet gap after each run ends (0.25 s before a search or the song being played: `GateConfig::interactive_gap`); the line is ordered by urgency (`gate::Priority`): searches and the song being played go before background work (shelves, similar songs, the next song's address), newest first within each kind;
 - an hourly budget (`GateConfig::hourly_budget`, 150 over a rolling hour): YouTube's limit is a count per hour (yt-dlp's wiki puts it near 300 videos an hour for a guest, about 2000 with an account), so a short gap alone cannot keep a long burst under it. Every run counts. Once half the budget is used, background runs are spaced to the hourly rate (24 s apart); once all of it is used they are refused (`RateLimited`, no cooldown started) until the hour has room again. A search or a song the listener picked is never refused by the budget. 150 is a judgment (half the published guest figure), not a measured threshold;
 - a search is answered from a 10-minute session cache when the same query and filter are asked again (no run), and after the songs page has answered with bare titles once, Songs searches skip it for 30 minutes (one run instead of two);

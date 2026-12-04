@@ -38,7 +38,7 @@ your own copy instead, set `PYXEE_YTDLP` to its path, or put `yt-dlp.exe` next t
 | `PYXEE_DISCORD_CLIENT_ID` | Build time only: the Discord application ID (17 to 20 digits) baked into the build, which turns on Rich Presence ("Listening to Pyxee" with the current song). Unset: the feature is off. Not read at run time. See `shell.md`. |
 | `PYXEE_LASTFM_API_KEY`, `PYXEE_LASTFM_API_SECRET` | Build time only: the Last.fm API account's key and shared secret (32 hex characters each, from <https://www.last.fm/api/account/create>) baked into the build, which makes Settings > "Scrobble what I play to Last.fm" work. Both unset: the toggle only says scrobbling is not available. Set both or neither. Not read at run time; never logged. |
 
-yt-dlp is also paced by the app (one run at a time, 1 s apart (a quarter of a second before something you are waiting for), at most 150 background runs an hour, 2 minutes of refusals after a rate limit, doubling each time it repeats, up to 30 minutes); see `engine.md`.
+yt-dlp runs (not the single direct requests to YouTube's own endpoints) are paced by the app (one run at a time, 1 s apart (a quarter of a second before something you are waiting for), at most 150 background runs an hour, 2 minutes of refusals after a rate limit, doubling each time it repeats, up to 30 minutes); see `engine.md`.
 
 ### yt-dlp and a JavaScript runtime (recommended, not required)
 Recent yt-dlp prints a warning that YouTube extraction without an external JavaScript runtime is deprecated, and some
@@ -168,14 +168,14 @@ YouTube changes which of its app clients it serves without notice. `probeclients
 
 ```
 cargo run --release -p pyxee-spike --bin probeclients
-cargo run --release -p pyxee-spike --bin probeclients -- --id <video id> --only IOS,VISIONOS --out report.md
-cargo run --release -p pyxee-spike --bin probeclients -- --no-visitor --out without-visitor.md
+cargo run --release -p pyxee-spike --bin probeclients -- --id <video id> --only IOS,VISIONOS --out target/report.md
+cargo run --release -p pyxee-spike --bin probeclients -- --no-visitor --out target/without-visitor.md
 ```
 
 Requests are made as a visitor (see `engine.md`); `--no-visitor` leaves the visitor id out, so two runs show what it changes.
 
 It makes 3 requests per client and song (about 160 for the defaults) one second apart, and writes a Markdown report
-(default `probe-report.md`) with a PASS / PARTIAL / FAIL verdict per client, why the others failed (cipher needed, only
+(default `target/probe-report.md`, a folder git ignores, so a report is never committed by accident) with a PASS / PARTIAL / FAIL verdict per client, why the others failed (cipher needed, only
 the preview, 403 from the media host, the error message of an HTTP 400, ...), what each answer's `streamingData` holds (so an
 answer with no addresses shows whether it is SABR), how many songs every client was asked to prove it is not a bot for,
 whether `loudnessDb` was reported, and the `PYXEE_STREAM_CLIENTS` line to use. No stream address, cookie or IP address is written. Exit code 1 if no client passes.
