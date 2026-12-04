@@ -9,6 +9,11 @@ export type ImportedPlaylistDto = { id: number, name: string,
  */
 songs: number, 
 /**
- * Entries of the file that were left out (not a plain `YouTube` song, no title, or the same song again).
+ * Entries of the file that were left out (not a plain `YouTube` song, no title, or the same song again; for a
+ * song list: songs with no clear match on `YouTube` Music, and songs beyond the first 500).
  */
-skipped: number, };
+skipped: number, 
+/**
+ * Why a song list was only matched in part (`YouTube` limited the requests or could not be reached), else `None`.
+ */
+stopped: string | null, };

@@ -8,8 +8,10 @@
 #![allow(clippy::needless_pass_by_value)]
 
 use crate::dto::TrackDto;
+use crate::list_import;
 use crate::state::{AppState, now_ms, with_library};
 use pyxee_sources::key::{self, TrackKey};
+use pyxee_sources::songlist;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::io::Read;
@@ -59,8 +61,11 @@ pub struct ImportedPlaylistDto {
     pub name: String,
     /// Songs in the new playlist.
     pub songs: u32,
-    /// Entries of the file that were left out (not a plain `YouTube` song, no title, or the same song again).
+    /// Entries of the file that were left out (not a plain `YouTube` song, no title, or the same song again; for a
+    /// song list: songs with no clear match on `YouTube` Music, and songs beyond the first 500).
     pub skipped: u32,
+    /// Why a song list was only matched in part (`YouTube` limited the requests or could not be reached), else `None`.
+    pub stopped: Option<String>,
 }
 
 struct Imported {
@@ -257,7 +262,8 @@ pub async fn playlist_export(app: AppHandle, id: i64) -> Result<Option<String>, 
     Ok(Some(format!("Saved {kept} {noun} to {shown}.{left_out}")))
 }
 
-/// Library > Import playlist: asks for a playlist file in the system's dialog and makes a new playlist of it.
+/// Library > Import playlist: asks for a playlist file in the system's dialog and makes a new playlist of it: a Pyxee
+/// playlist as it was, or a song list (CSV, M3U, text) matched song by song on `YouTube` Music.
 /// `None` when the dialog was closed without a choice.
 #[tauri::command]
 pub async fn playlist_import(app: AppHandle) -> Result<Option<ImportedPlaylistDto>, String> {
@@ -266,8 +272,11 @@ pub async fn playlist_import(app: AppHandle) -> Result<Option<ImportedPlaylistDt
         asker
             .dialog()
             .file()
-            .set_title("Choose a playlist file")
-            .add_filter("Pyxee playlist", &["json"])
+            .set_title("Choose a playlist file or a song list")
+            .add_filter(
+                "Playlist or song list",
+                &["json", "csv", "txt", "m3u", "m3u8"],
+            )
             .blocking_pick_file()
     })
     .await
@@ -279,9 +288,15 @@ pub async fn playlist_import(app: AppHandle) -> Result<Option<ImportedPlaylistDt
     if !is_local(&path) {
         return Err("Choose a file on this PC.".into());
     }
+    let stem = path
+        .file_stem()
+        .map_or_else(String::new, |s| plain(&s.to_string_lossy(), MAX_NAME_CHARS));
     let text = tauri::async_runtime::spawn_blocking(move || read_capped(&path))
         .await
         .map_err(|e| e.to_string())??;
+    if !text.trim_start().starts_with('{') {
+        return import_list(&app, &text, &stem).await.map(Some);
+    }
     let imported = import_text(&text)?;
     let id = with_library(&app, |l| {
         l.create_playlist(&imported.name, &imported.songs, now_ms())
@@ -291,7 +306,70 @@ pub async fn playlist_import(app: AppHandle) -> Result<Option<ImportedPlaylistDt
         name: imported.name,
         songs: u32::try_from(imported.songs.len()).unwrap_or(u32::MAX),
         skipped: u32::try_from(imported.skipped).unwrap_or(u32::MAX),
+        stopped: None,
     }))
+}
+
+/// A song list: every listed song is searched on `YouTube` Music (progress goes to the window as it goes) and the
+/// ones that are clearly found become a new playlist, named by the list, else by the file.
+async fn import_list(
+    app: &AppHandle,
+    text: &str,
+    file_stem: &str,
+) -> Result<ImportedPlaylistDto, String> {
+    let list = songlist::parse(text);
+    if list.songs.is_empty() {
+        return Err("That file names no songs. A song list is a CSV with a title column (and an artist column), an M3U, or a text with one \"Artist - Title\" per line.".into());
+    }
+    let source = app.state::<AppState>().source.clone();
+    let events = app.clone();
+    let wanted = list.clone();
+    let matched = tauri::async_runtime::spawn_blocking(move || {
+        list_import::match_songs(&*source, &wanted, list_import::PAUSE, |done, total| {
+            let dto = list_import::ImportProgressDto { done, total };
+            if let Err(e) =
+                crate::shell::emit_noted(&events, list_import::IMPORT_PROGRESS_EVENT, dto)
+            {
+                log::warn!("could not send the import progress: {e}");
+            }
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    if !matched.missed.is_empty() {
+        log::info!(
+            "list import: {} of {} songs not found: {}",
+            matched.missed.len(),
+            list.songs.len(),
+            matched
+                .missed
+                .iter()
+                .take(50)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join("; ")
+        );
+    }
+    if matched.songs.is_empty() {
+        return Err(match matched.stopped {
+            Some(why) => format!("Nothing was imported: {why}"),
+            None => "None of those songs could be found on YouTube Music.".into(),
+        });
+    }
+    let name = plain(list.name.as_deref().unwrap_or(file_stem), MAX_NAME_CHARS);
+    let name = if name.is_empty() {
+        "Imported playlist".to_string()
+    } else {
+        name
+    };
+    let id = with_library(app, |l| l.create_playlist(&name, &matched.songs, now_ms()))?;
+    Ok(ImportedPlaylistDto {
+        id,
+        name,
+        songs: u32::try_from(matched.songs.len()).unwrap_or(u32::MAX),
+        skipped: u32::try_from(matched.missed.len() + list.cut).unwrap_or(u32::MAX),
+        stopped: matched.stopped,
+    })
 }
 
 #[cfg(test)]

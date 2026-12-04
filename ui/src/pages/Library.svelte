@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import { library } from '$lib/library.svelte';
   import { nav, type LibraryTab } from '$lib/nav.svelte';
   import { player } from '$lib/player.svelte';
@@ -9,6 +10,7 @@
   import { reveal } from '$lib/motion';
   import { withKeys } from '$lib/keys';
   import type { HistoryItemDto } from '$lib/bindings/HistoryItemDto';
+  import type { ImportProgressDto } from '$lib/bindings/ImportProgressDto';
   import type { TrackDto } from '$lib/bindings/TrackDto';
   import Button from '../components/Button.svelte';
   import EmptyState from '../components/EmptyState.svelte';
@@ -63,16 +65,39 @@
     };
   }
 
-  /** Reads a playlist file chosen in the system's dialog into a new playlist, and opens it. Closing the dialog does nothing. */
+  /** How far the matching of an imported song list is; `null` when none is being matched. */
+  let importing = $state<ImportProgressDto | null>(null);
+
+  onMount(() => {
+    let off = () => {};
+    let gone = false;
+    void library.backend?.onImportProgress((p) => (importing = p)).then((f) => {
+      if (gone) f();
+      else off = f;
+    });
+    return () => {
+      gone = true;
+      off();
+    };
+  });
+
+  /**
+   * Reads a playlist file or a song list chosen in the system's dialog into a new playlist, and opens it. A song list
+   * (CSV, M3U, text) is matched song by song on YouTube Music, which takes a while for a long one. Closing the dialog
+   * does nothing.
+   */
   async function importPlaylist() {
     try {
       const made = await library.backend!.playlistImport();
       if (!made) return;
-      const left = made.skipped > 0 ? ` ${made.skipped} could not be used.` : '';
-      snackbar.push(`Imported “${made.name}” with ${songs(made.songs)}.${left}`);
+      const left = made.skipped > 0 ? ` ${made.skipped} could not be found or used.` : '';
+      const stopped = made.stopped ? ` It stopped early: ${made.stopped}` : '';
+      snackbar.push(`Imported “${made.name}” with ${songs(made.songs)}.${left}${stopped}`);
       nav.openPlaylist(made.id);
     } catch (e) {
       snackbar.push(messageOf(e));
+    } finally {
+      importing = null;
     }
   }
 
@@ -116,7 +141,7 @@
   {:else if nav.libraryTab === 'playlists'}
     <div class="toolbar">
       <Button variant="primary" onclick={newPlaylist}><Icon name="plus" size={18} />New playlist</Button>
-      <Button onclick={importPlaylist}>Import playlist</Button>
+      <Button onclick={importPlaylist} disabled={importing !== null}>{importing ? `Matching ${importing.done} of ${importing.total}…` : 'Import playlist'}</Button>
     </div>
     {#if library.playlists.length === 0}
       <EmptyState icon="library" title="No playlists yet" text="Create one here, or choose Add to playlist on any song. You can also save your queue." />

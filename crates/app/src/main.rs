@@ -13,6 +13,7 @@ mod engine;
 mod engine_tests;
 mod leveling;
 mod library_service;
+mod list_import;
 mod local_cover;
 mod local_library;
 mod logging;

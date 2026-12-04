@@ -7,6 +7,7 @@ import { nav } from '$lib/nav.svelte';
 import { player, EMPTY_STATE } from '$lib/player.svelte';
 import { search } from '$lib/search.svelte';
 import { snackbar } from '$lib/snackbar.svelte';
+import type { ImportedPlaylistDto } from '$lib/bindings/ImportedPlaylistDto';
 
 let mock: MockBackend;
 vi.mock('$lib/backend', async (orig) => ({
@@ -253,13 +254,32 @@ describe('playlists', () => {
 
   it('Import opens the playlist that was made, and says how many entries could not be used', async () => {
     const id = await mock.playlistCreate('Brought in', [NEON]);
-    mock.importResult = { id, name: 'Brought in', songs: 1, skipped: 2 };
+    mock.importResult = { id, name: 'Brought in', songs: 1, skipped: 2, stopped: null };
     await openApp();
     await go(/Library/);
     await fireEvent.click(await screen.findByRole('tab', { name: 'Playlists' }));
     await fireEvent.click(await screen.findByRole('button', { name: 'Import playlist' }));
     expect(await screen.findByRole('heading', { name: 'Brought in' })).toBeTruthy();
-    expect(snackbar.items.at(-1)?.message).toBe('Imported “Brought in” with 1 song. 2 could not be used.');
+    expect(snackbar.items.at(-1)?.message).toBe('Imported “Brought in” with 1 song. 2 could not be found or used.');
+  });
+
+  it('a song list being matched shows how far it is, and an early stop is said', async () => {
+    const id = await mock.playlistCreate('From a list', [NEON]);
+    let finish: (r: ImportedPlaylistDto) => void = () => {};
+    mock.playlistImport = () => new Promise<ImportedPlaylistDto>((resolve) => (finish = resolve));
+    await openApp();
+    await go(/Library/);
+    await fireEvent.click(await screen.findByRole('tab', { name: 'Playlists' }));
+    const button = await screen.findByRole('button', { name: 'Import playlist' });
+    await fireEvent.click(button);
+    mock.emitImportProgress({ done: 3, total: 10 });
+    const busy = await screen.findByRole('button', { name: 'Matching 3 of 10…' });
+    expect((busy as HTMLButtonElement).disabled).toBe(true);
+    finish({ id, name: 'From a list', songs: 3, skipped: 1, stopped: 'YouTube is limiting requests right now.' });
+    expect(await screen.findByRole('heading', { name: 'From a list' })).toBeTruthy();
+    expect(snackbar.items.at(-1)?.message).toBe(
+      'Imported “From a list” with 3 songs. 1 could not be found or used. It stopped early: YouTube is limiting requests right now.',
+    );
   });
 
   it('closing the Import dialog changes nothing', async () => {

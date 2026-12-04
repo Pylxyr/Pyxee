@@ -3,6 +3,7 @@ import type { WindowTint } from './color';
 import type { AddResultDto } from './bindings/AddResultDto';
 import type { AudioDevicesDto } from './bindings/AudioDevicesDto';
 import type { ImportedPlaylistDto } from './bindings/ImportedPlaylistDto';
+import type { ImportProgressDto } from './bindings/ImportProgressDto';
 import type { ArtistDto } from './bindings/ArtistDto';
 import type { ExploreShelfDto } from './bindings/ExploreShelfDto';
 import type { GenreDto } from './bindings/GenreDto';
@@ -131,6 +132,8 @@ export interface Backend extends LibraryBackend {
   updateInstallYtdlp(): Promise<string>;
   /** Where a Pyxee or yt-dlp install is (downloading, verifying, testing, starting); only while one runs. */
   onUpdateProgress(cb: (p: UpdateProgressDto) => void): Promise<() => void>;
+  /** How far the matching of an imported song list is (one event per listed song). */
+  onImportProgress(cb: (p: ImportProgressDto) => void): Promise<() => void>;
   /** Messages for the listener that are not player state (a song was skipped, a stream was cut off). */
   onNotice(cb: (message: string) => void): Promise<() => void>;
   /** What audio a queue entry's stream carries (for example "Opus · 139 kbps"), sent when its stream has opened. */
@@ -193,6 +196,7 @@ export const LOCAL_EVENT = 'local-changed';
 export const NOTICE_EVENT = 'notice';
 export const QUALITY_EVENT = 'stream-quality';
 export const UPDATE_PROGRESS_EVENT = 'update-progress';
+export const IMPORT_PROGRESS_EVENT = 'import-progress';
 export const SLEEP_EVENT = 'sleep-state';
 
 /** Error text from a rejected call: Rust sends plain strings; anything else gets a generic sentence. */
@@ -245,6 +249,7 @@ export async function tauriBackend(): Promise<Backend> {
     updateCheckYtdlp: () => invoke<YtdlpUpdateDto>('update_check_ytdlp'),
     updateInstallYtdlp: () => invoke<string>('update_install_ytdlp'),
     onUpdateProgress: async (cb) => listen<UpdateProgressDto>(UPDATE_PROGRESS_EVENT, (e) => cb(e.payload)),
+    onImportProgress: async (cb) => listen<ImportProgressDto>(IMPORT_PROGRESS_EVENT, (e) => cb(e.payload)),
     onNotice: async (cb) => listen<NoticeDto>(NOTICE_EVENT, (e) => cb(e.payload.message)),
     onQuality: async (cb) => listen<QualityDto>(QUALITY_EVENT, (e) => cb(e.payload)),
     search: (query, filter) => invoke<SearchResponseDto>('search', { query, filter }),

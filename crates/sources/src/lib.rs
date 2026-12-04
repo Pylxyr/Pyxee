@@ -9,6 +9,7 @@ pub mod key;
 pub mod local;
 mod net;
 mod scrub;
+pub mod songlist;
 pub mod sponsorblock;
 pub mod suggest;
 pub mod ytdlp;

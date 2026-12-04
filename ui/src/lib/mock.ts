@@ -8,6 +8,7 @@ import type { QualityDto } from './bindings/QualityDto';
 import type { PerfReportDto } from './bindings/PerfReportDto';
 import type { PositionDto } from './bindings/PositionDto';
 import type { ImportedPlaylistDto } from './bindings/ImportedPlaylistDto';
+import type { ImportProgressDto } from './bindings/ImportProgressDto';
 import type { TrackDto } from './bindings/TrackDto';
 import type { WindowInfoDto } from './bindings/WindowInfoDto';
 import type { LyricsDto } from './bindings/LyricsDto';
@@ -172,6 +173,15 @@ export class MockBackend extends MockLibrary implements Backend {
   async updateCheckYtdlp() { this.updateCalls.push('checkYtdlp'); if (this.updateFailure) throw this.updateFailure; return clone(this.ytdlpUpdate); }
   async updateInstallYtdlp() { this.updateCalls.push('installYtdlp'); if (this.updateFailure) throw this.updateFailure; this.ytdlpUpdate = { available: false, currentVersion: '2026.10.01' }; return '2026.10.01'; }
   async onUpdateProgress() { return () => {}; }
+  #importListeners = new Set<(p: ImportProgressDto) => void>();
+  async onImportProgress(cb: (p: ImportProgressDto) => void) {
+    this.#importListeners.add(cb);
+    return () => void this.#importListeners.delete(cb);
+  }
+  /** Simulates the backend reporting how far an imported song list is matched. */
+  emitImportProgress(p: ImportProgressDto) {
+    for (const cb of this.#importListeners) cb(p);
+  }
   #noticeListeners = new Set<(m: string) => void>();
   async onNotice(cb: (m: string) => void) {
     this.#noticeListeners.add(cb);

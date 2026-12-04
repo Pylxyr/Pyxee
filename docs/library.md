@@ -56,7 +56,22 @@ undo, Home, and the library-error banner.
 ## Not verified yet (needs your PC)
 Real SQLite file behaviour on Windows (path, antivirus, the one-time move from Roaming, see below), and the history threshold against real
 listening. Likes are keyed by the track key (`yt:<id>`), so the same song uploaded twice is two songs.
-Playlist import/export and syncing are out of scope for v1.
+Syncing playlists with other services is out of scope. Playlist files and song lists are described next; matching a song
+list on YouTube Music is tested with fixtures only, not yet against live YouTube.
+
+## Playlist files and song lists
+**Export** (on a playlist) writes a Pyxee `.json` file. **Library -> Playlists -> Import playlist** reads one back, or a song
+list from somewhere else: a `.csv` export (the columns of Exportify and of converters that write the same ones: a title
+column such as `Track Name`, an artist column such as `Artist Name(s)`, optionally `Duration (ms)`), an `.m3u` / `.m3u8`
+list, or a `.txt` with one `Artist - Title` per line (numbers in front are ignored). Each listed song is searched on
+YouTube Music (one songs search each, 150 ms apart, at most the first 500) and kept only when a result is clearly that
+song: the same title (brackets such as `(feat. X)` and `[Remastered]` ignored, accents and punctuation folded), the same
+artist when the list gives one, a length within 20 seconds when both are known, and not a karaoke, live, cover or
+instrumental version unless the list asks for it. A wrong song in a playlist is worse than a missing one, so songs with no
+clear match are left out and counted in the note that follows; their names are in the log (`list import:`). If YouTube
+limits the requests or cannot be reached, the matching stops and what was found so far becomes the playlist. The playlist
+is named after the list (an M3U `#PLAYLIST:` line) or after the file. The parsing and matching are in
+`pyxee_sources::songlist` (unit tested), the loop in `crates/app/src/list_import.rs`, the dialog in `playlist_file.rs`.
 
 ## Where the files live, and the move from Roaming
 
