@@ -48,8 +48,8 @@ store mirrors it; detail views (Liked songs, a playlist, History, Home) reload w
 plain sentence that the UI shows as is.
 
 ## Verified here
-Library crate: 22 tests, including two deliberate breakages (drag-down shifting the wrong way, never-played songs entering quick
-picks) that the tests caught. Service layer: DTO round trips for every undo. UI: 118 tests covering likes, the playlist
+Library crate tests, including two deliberate breakages (drag-down shifting the wrong way, never-played songs entering quick
+picks) that the tests caught. Service layer: DTO round trips for every undo. UI tests covering likes, the playlist
 picker, name prompts and their errors, playlist reorder (buttons and drag) and undo, save-queue-as-playlist, history and its
 undo, Home, and the library-error banner.
 

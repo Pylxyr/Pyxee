@@ -20,15 +20,16 @@ cargo xtask tools            download yt-dlp
 cargo xtask tools --update   refresh to the latest versions
 ```
 This is for development only: it downloads yt-dlp from its official GitHub release, verifies it against the published SHA-256 checksum (nothing is
-installed if it does not match) and puts it in `crates/app/binaries`. Development builds find it there automatically. To use
-your own copy instead, set `PYXEE_YTDLP` to its path, or put `yt-dlp.exe` next to the app.
+installed if it does not match) and puts it in `crates/app/binaries`. Development builds find it there automatically, but only use it while Settings > Updates > **Use yt-dlp** is on (off by default,
+in development builds too). To use your own copy instead, set `PYXEE_YTDLP` to its path, or put `yt-dlp.exe` next to the app.
 
 ### Optional settings (environment variables)
 **Developer builds only.** A release build has no Settings > Advanced, no `.env` file and ignores these variables (`vars_to_ignore` in `crates/app/src/main.rs` removes them at start), so the app always runs with its built-in defaults; `tauri dev` and other debug builds read them from the environment.
 
 | Variable | Effect |
 |---|---|
-| `PYXEE_YTDLP` | Path to `yt-dlp`. |
+| `PYXEE_YTDLP` | Path to `yt-dlp` (it still runs only while Settings > Updates > Use yt-dlp is on). |
+| `PYXEE_YTDLP_PLAYER_CLIENT` | The `--extractor-args youtube:player_client=` value yt-dlp gets, for example `visionos` or `web_safari,mweb` (`default` and `-name` work as in yt-dlp). `none`: nothing is passed. Unset: `-tv_samsung` (yt-dlp's own list without the client whose stream URLs answer HTTP 403). Only letters, digits and `_ , - .` are accepted. |
 | `PYXEE_JS_RUNTIME` | The JavaScript runtime passed to yt-dlp as `--js-runtimes`: `deno`, `node`, `quickjs` or `bun`, optionally `runtime:path` (a binary or its folder), or `none` to pass nothing. Unset: Deno, then Node, from `PATH`. |
 | `PYXEE_COOKIES` | Path to a Netscape-format `cookies.txt`. A logged-in session is much less likely to get HTTP 429 or "sign in to confirm you're not a bot". yt-dlp may rewrite this file. A path that is not an existing file is ignored (with a warning). |
 | `PYXEE_COOKIES_FROM_BROWSER` | yt-dlp's `BROWSER[+KEYRING][:PROFILE][::CONTAINER]`, e.g. `firefox`. Ignored if `PYXEE_COOKIES` is usable. Chromium browsers on Windows often lock their cookie store; an exported `cookies.txt` is more reliable. |
