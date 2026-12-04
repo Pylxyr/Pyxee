@@ -111,6 +111,11 @@
     if (player.ready) void player.setLeveling(prefs.leveling);
   });
 
+  // And whether a yt-dlp that is found may be used (Settings -> Updates). Off until turned on.
+  $effect(() => {
+    if (player.ready) void player.setYtdlp(prefs.ytdlp);
+  });
+
   // The native window (title bar, Mica) follows the chosen theme, not only the Windows setting.
   $effect(() => {
     const wanted = theme.windowTheme;

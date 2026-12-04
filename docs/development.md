@@ -14,7 +14,7 @@ Rust 1.100 (MSVC; `rust-toolchain.toml` selects it and rustup installs it on fir
 The Tauri CLI comes with the UI's npm packages, so there is nothing else to install (no `cargo install`, no long compile).
 
 ## Get yt-dlp (optional)
-Pyxee plays and searches music without yt-dlp; it is only a fallback for when YouTube does not answer directly. Releases do not include it. For a debug build from the source tree (audio is decoded inside the app by a built-in libav, so no ffmpeg is needed or started):
+Pyxee plays and searches music without yt-dlp; it is only a fallback for when YouTube does not answer directly. Releases do not include it, and a build never runs one unless Settings > Updates > Use yt-dlp is on (`pyxee.useYtdlp`; off by default). For a debug build from the source tree (audio is decoded inside the app by a built-in libav, so no ffmpeg is needed or started):
 ```
 cargo xtask tools            download yt-dlp
 cargo xtask tools --update   refresh to the latest versions

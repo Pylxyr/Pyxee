@@ -190,8 +190,42 @@ type SearchCacheKey = (String, String);
 /// Search cache value: (time stored, results).
 type SearchCacheEntry = (Instant, Vec<SearchItem>);
 
+/// Whether Pyxee may run a yt-dlp at all, shared between the UI side (which sets it) and the source (which reads it
+/// before every run). Off, a yt-dlp that is found (next to the app, in the data folder, on `PATH`) is never started.
+#[derive(Clone)]
+pub struct ToolSwitch {
+    on: Arc<AtomicBool>,
+}
+
+impl Default for ToolSwitch {
+    /// On: the source on its own uses the yt-dlp it is given. The app starts with its switch off.
+    fn default() -> Self {
+        Self::new(true)
+    }
+}
+
+impl ToolSwitch {
+    #[must_use]
+    pub fn new(on: bool) -> Self {
+        Self {
+            on: Arc::new(AtomicBool::new(on)),
+        }
+    }
+
+    pub fn set(&self, on: bool) {
+        self.on.store(on, Ordering::Relaxed);
+    }
+
+    #[must_use]
+    pub fn is_on(&self) -> bool {
+        self.on.load(Ordering::Relaxed)
+    }
+}
+
 pub struct YtDlpSource {
     path: PathBuf,
+    /// Off: no yt-dlp is ever started, whatever is installed (see [`ToolSwitch`]).
+    switch: ToolSwitch,
     /// A copy kept up to date by the in-app updater. Used whenever the file exists, so an update applies to the
     /// next search without restarting the app.
     preferred: Option<PathBuf>,
@@ -224,6 +258,7 @@ impl YtDlpSource {
     pub fn new(path: impl Into<PathBuf>) -> Self {
         Self {
             path: path.into(),
+            switch: ToolSwitch::default(),
             preferred: None,
             timeout: Duration::from_secs(40),
             gate: Gate::new(GateConfig::DEFAULT),
@@ -296,6 +331,12 @@ impl YtDlpSource {
         self
     }
 
+    /// Lets `switch` decide whether a yt-dlp may be run (the app's Settings > Updates > Use yt-dlp).
+    pub fn with_tool_switch(mut self, switch: ToolSwitch) -> Self {
+        self.switch = switch;
+        self
+    }
+
     /// Prefers `path` over the located program whenever that file exists (see the field's note).
     pub fn with_preferred(mut self, path: impl Into<PathBuf>) -> Self {
         self.preferred = Some(path.into());
@@ -303,9 +344,15 @@ impl YtDlpSource {
     }
 
     /// The program the next run starts: the updater's copy if there is one, else the located one.
-    /// Whether there is a yt-dlp to run: the file, or a bare name found on `PATH`. Pyxee does not ship one; when there
-    /// is none, everything that would have run it is answered from `YouTube`'s own endpoints, or says it cannot.
+    /// Whether a yt-dlp will be run: the switch is on and there is one (the file, or a bare name found on `PATH`). Pyxee
+    /// does not ship one; when there is none, or the switch is off, everything that would have run it is answered
+    /// from `YouTube`'s own endpoints, or says it cannot.
     pub fn tool_available(&self) -> bool {
+        self.switch.is_on() && self.tool_installed()
+    }
+
+    /// Whether there is a yt-dlp to run, switched on or not.
+    pub fn tool_installed(&self) -> bool {
         let p = self.current_path();
         if p.components().count() > 1 || p.is_absolute() {
             return p.is_file();
@@ -443,7 +490,7 @@ impl YtDlpSource {
         if !self.tool_available() {
             // No yt-dlp to ask next: what YouTube Music said is the answer, and a search it cannot do is said so.
             return match (&self.music_endpoint, direct_error) {
-                (None, _) => Err(NEEDS_TOOL.clone()),
+                (None, _) => Err(self.needs_tool()),
                 (Some(_), Some(e)) => Err(e),
                 (Some(_), None) => Ok(Vec::new()),
             };
@@ -476,8 +523,21 @@ impl YtDlpSource {
         Ok(items)
     }
 
+    /// What a call that only yt-dlp can do answers when it may not or cannot run one.
+    fn needs_tool(&self) -> SourceError {
+        SourceError::Unsupported(if self.switch.is_on() {
+            "Pyxee does not include yt-dlp, and this needs it (install it from Settings > Updates, or put it on your PATH)"
+        } else {
+            "this needs yt-dlp, which is turned off (Settings > Updates > Use yt-dlp)"
+        }
+        .into())
+    }
+
     /// One yt-dlp run, when the gate says it is this call's turn.
     fn run(&self, what: &str, args: &[String]) -> Result<String, SourceError> {
+        if !self.switch.is_on() {
+            return Err(self.needs_tool());
+        }
         // `--ignore-config`: a yt-dlp.conf on this PC (or one the user's own yt-dlp reads) must not change
         // what Pyxee asks for, such as the output format or extra network options. It also means a `--js-runtimes`
         // line in that file is never read, so the runtime is passed here (see `jsruntime`).
@@ -492,13 +552,6 @@ impl YtDlpSource {
             .run(what, || run_tool(self.current_path(), &all, self.timeout))
     }
 }
-
-/// What a call that only yt-dlp can do answers when there is none.
-static NEEDS_TOOL: std::sync::LazyLock<SourceError> = std::sync::LazyLock::new(|| {
-    SourceError::Unsupported(
-        "Pyxee does not include yt-dlp, and this needs it (install it and put it on your PATH, or set PYXEE_YTDLP)".into(),
-    )
-});
 
 /// Stops `child` and, on Windows, everything it started. The official `yt-dlp.exe` is a `PyInstaller` "onefile" program:
 /// the process we start only unpacks and launches the real one, and ending it leaves that one running (holding the
@@ -986,7 +1039,7 @@ impl MusicSource for YtDlpSource {
                 ),
             }
         } else if !self.tool_available() {
-            return Err(NEEDS_TOOL.clone());
+            return Err(self.needs_tool());
         }
         let args: Vec<String> = [
             "--no-playlist",
@@ -1044,7 +1097,7 @@ impl MusicSource for YtDlpSource {
                 ),
             }
         } else if !self.tool_available() {
-            return Err(NEEDS_TOOL.clone());
+            return Err(self.needs_tool());
         }
         let target = format!("https://www.youtube.com/watch?v={id}&list=RD{id}");
         // Asks for more than is wanted: the mix also holds videos, animated shorts and other things that are not
@@ -1984,6 +2037,30 @@ mod tests {
 
         fn runs_logged(log: &Path) -> usize {
             std::fs::read_to_string(log).map_or(0, |t| t.lines().count())
+        }
+
+        #[test]
+        fn a_yt_dlp_that_is_found_is_never_started_while_the_switch_is_off() {
+            fn said<T: std::fmt::Debug>(r: Result<T, SourceError>) -> String {
+                match r {
+                    Err(SourceError::Unsupported(m)) => m,
+                    other => panic!("expected the switch to refuse, got {other:?}"),
+                }
+            }
+            let (script, log) = fake("switch-off", &canned());
+            let switch = ToolSwitch::new(false);
+            let s = quick(&script).with_tool_switch(switch.clone());
+            assert!(s.tool_installed());
+            assert!(!s.tool_available());
+            assert!(said(s.search("neon", SearchFilter::Videos)).contains("turned off"));
+            assert!(said(s.resolve_stream("yt:abc12345678")).contains("turned off"));
+            assert!(said(s.related("yt:abc12345678", 5)).contains("turned off"));
+            assert_eq!(runs_logged(&log), 0, "the program was started");
+            // On again: the next call runs it, with no restart.
+            switch.set(true);
+            assert!(s.tool_available());
+            assert!(s.search("neon", SearchFilter::Videos).is_ok());
+            assert_eq!(runs_logged(&log), 1);
         }
 
         fn canned() -> String {

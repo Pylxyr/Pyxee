@@ -381,6 +381,13 @@ pub fn set_leveling(state: State<AppState>, on: bool) {
     state.leveling.set(on);
 }
 
+/// Lets Pyxee run a yt-dlp that is found (on) or never starts one (off, the default). Read before every run, so a
+/// change applies to the next search or song without a restart.
+#[tauri::command]
+pub fn set_ytdlp(state: State<AppState>, on: bool) {
+    state.ytdlp.set(on);
+}
+
 /// How many seconds one song fades into the next, 0 (off) to 12. Only songs that follow each other by themselves fade;
 /// a skip, a seek or a stop is always instant. Takes effect from the next song change.
 #[tauri::command]

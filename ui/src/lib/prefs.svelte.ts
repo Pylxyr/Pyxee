@@ -5,6 +5,7 @@ const KEY = 'pyxee.volume';
 const SCALE_KEY = 'pyxee.uiScale';
 const FADE_KEY = 'pyxee.crossfade';
 const LEVELING_KEY = 'pyxee.leveling';
+const YTDLP_KEY = 'pyxee.useYtdlp';
 const UPDATE_START_KEY = 'pyxee.checkUpdatesAtStart';
 
 /** The crossfade lengths offered (seconds), 0 being off. The audio engine accepts 0 to 12. */
@@ -25,6 +26,15 @@ function loadLeveling(): boolean {
     return localStorage.getItem(LEVELING_KEY) !== 'false';
   } catch {
     return true;
+  }
+}
+
+/** Whether a yt-dlp that Pyxee finds may be used. Off unless the person turned it on, so an old copy is never started by itself. */
+function loadYtdlp(): boolean {
+  try {
+    return localStorage.getItem(YTDLP_KEY) === 'true';
+  } catch {
+    return false;
   }
 }
 
@@ -76,6 +86,17 @@ class Prefs {
     this.leveling = on;
     try {
       localStorage.setItem(LEVELING_KEY, String(on));
+      persist.touch();
+    } catch {
+      /* ignore */
+    }
+  }
+  /** Let Pyxee run a yt-dlp it finds (Settings -> Updates). Off by default; pushed to the app, which reads it before every run. */
+  ytdlp = $state(loadYtdlp());
+  setYtdlp(on: boolean) {
+    this.ytdlp = on;
+    try {
+      localStorage.setItem(YTDLP_KEY, String(on));
       persist.touch();
     } catch {
       /* ignore */

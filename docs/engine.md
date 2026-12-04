@@ -9,7 +9,9 @@
   Videos, Artists, Playlists and All requests follow the website's own request and answer as `ytmusicapi` documents them
   and are tested against recorded-shape fixtures only, not yet against live YouTube (a tab that lists nothing is asked
   again without a filter, so a changed tab value still finds its rows). Without a yt-dlp, a search YouTube Music cannot
-  answer says so.
+  answer says so. Whether a yt-dlp may be run at all is `ToolSwitch` (Settings > Updates > Use yt-dlp, `pyxee.useYtdlp`,
+  off by default, pushed with `set_ytdlp`): off, no yt-dlp is started, whatever is installed (`tool_available`, and a check
+  in `run`), and a call that needs one says it is turned off.
 - `crates/audio`: `Pipeline` (producer thread -> small buffer -> device `Consumer`) with instant flush, pause, heard
   position, and the `HeardTracker` fed from real consumption; in-place seek; typed track failures; `output` (cpal/WASAPI).
 - `crates/app/src/engine.rs`: turns the player's effects into resolve -> open -> prefetch -> play and the pipeline's reports

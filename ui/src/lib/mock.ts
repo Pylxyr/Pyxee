@@ -137,6 +137,8 @@ export class MockBackend extends MockLibrary implements Backend {
   /** The last volume levelling choice the UI sent. */
   leveling = true;
   async setLeveling(on: boolean) { this.leveling = on; }
+  ytdlp = false;
+  async setYtdlp(on: boolean) { this.ytdlp = on; }
   /** Demo log location, and a count of how many times the folder was opened. */
   logFolderOpens = 0;
   logError: string | null = null;

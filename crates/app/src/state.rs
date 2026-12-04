@@ -27,6 +27,9 @@ pub struct AppState {
     pub crossfade: pyxee_audio::pipeline::Crossfade,
     /// Whether loud songs are turned down to a common level, read by the audio engine.
     pub leveling: crate::leveling::Leveling,
+    /// Whether a yt-dlp that is found may be run (Settings > Updates > Use yt-dlp), read by the music source. Off until
+    /// the UI says otherwise, so a yt-dlp left over from an older install is never started on its own.
+    pub ytdlp: pyxee_sources::ytdlp::ToolSwitch,
     /// The equalizer settings, shared with the audio callback (see `pyxee_audio::eq`).
     pub eq: pyxee_audio::eq::EqControl,
     /// Which parts of a song are stepped over, and the ranges found (see `sponsor`), read by the audio engine.

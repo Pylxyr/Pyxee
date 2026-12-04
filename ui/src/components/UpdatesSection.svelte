@@ -133,7 +133,7 @@
     <p class="muted mt-1" role="status" data-testid="ytdlp-update-status">
       {#if toolPhase === 'checking'}Checking…
       {:else if toolPhase === 'installing'}Downloading, checking and testing the new yt-dlp…
-      {:else if toolInstalled}{toolWasMissing ? 'Installed' : 'Updated to'} {toolInstalled}. It is used from the next search.
+      {:else if toolInstalled}{toolWasMissing ? 'Installed' : 'Updated to'} {toolInstalled}. {prefs.ytdlp ? 'It is used from the next search.' : 'It is not used until you turn on Use yt-dlp.'}
       {:else if tool && !tool.currentVersion}yt-dlp is not installed. Pyxee plays and searches music without it. Installing it adds a fallback for when YouTube does not answer directly.
       {:else if tool && tool.available}A newer yt-dlp is available ({tool.currentVersion} is installed).
       {:else if tool}yt-dlp is up to date ({tool.currentVersion}).
@@ -143,6 +143,14 @@
       <UpdateProgress class="mt-3" progress={toolProgress} what="yt-dlp" testid="ytdlp-update-progress" />
     {/if}
     {#if toolError}<p class="accent-text mt-1" role="alert">{toolError}</p>{/if}
+    <div class="mt-2">
+      <Toggle
+        label="Use yt-dlp"
+        hint="Off by default: Pyxee never starts a yt-dlp it finds (next to the app, in its data folder or on your PATH, including one from an older Pyxee) until you turn this on. Off, Pyxee asks YouTube directly. On, yt-dlp is the fallback when YouTube does not answer. Applies from the next search or song."
+        checked={prefs.ytdlp}
+        onchange={(on) => prefs.setYtdlp(on)}
+      />
+    </div>
     <div class="mt-2 flex flex-wrap gap-2">
       <Button size="sm" disabled={toolPhase !== 'idle'} onclick={checkTool}>Check yt-dlp</Button>
       {#if tool?.available && !toolInstalled}

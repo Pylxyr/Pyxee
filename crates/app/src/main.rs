@@ -34,7 +34,7 @@ use pyxee_core::Player;
 use pyxee_sources::innertube;
 use pyxee_sources::jsruntime::JsRuntime;
 use pyxee_sources::local::LocalSource;
-use pyxee_sources::ytdlp::{Cookies, FORMAT_SELECTOR, YtDlpSource};
+use pyxee_sources::ytdlp::{Cookies, FORMAT_SELECTOR, ToolSwitch, YtDlpSource};
 use pyxee_sources::ytmusic;
 use pyxee_sources::{CompositeSource, MusicSource};
 use state::AppState;
@@ -225,12 +225,15 @@ fn main() {
                 portable_cache.as_deref(),
                 system_cache.as_deref(),
             );
+            // Off: no yt-dlp runs, even one found next to the app or on PATH, until the person turns it on.
+            let ytdlp_switch = ToolSwitch::new(false);
             let source: Arc<dyn MusicSource> = Arc::new(CompositeSource {
                 remote: with_updated_ytdlp(
                     with_suggestions_setting(
                         with_direct_streams_setting(
                             with_music_search_setting(
                                 YtDlpSource::new(tools::locate("yt-dlp", "PYXEE_YTDLP"))
+                                    .with_tool_switch(ytdlp_switch.clone())
                                     .with_cookies(Cookies::from_env())
                                     .with_cache_dir(ytdlp_cache)
                                     .with_js_runtime(JsRuntime::from_env()),
@@ -258,6 +261,7 @@ fn main() {
                 volume: pyxee_audio::pipeline::Volume::default(),
                 crossfade: pyxee_audio::pipeline::Crossfade::default(),
                 leveling: leveling::Leveling::default(),
+                ytdlp: ytdlp_switch,
                 eq: pyxee_audio::eq::EqControl::default(),
                 sponsorblock: sponsor::SponsorBlock::default(),
                 library: Mutex::new(library),
@@ -376,6 +380,7 @@ fn main() {
             commands::set_volume,
             commands::set_crossfade,
             commands::set_leveling,
+            commands::set_ytdlp,
             commands::get_log_info,
             commands::perf_enabled,
             commands::seek_mode,

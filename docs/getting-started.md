@@ -24,6 +24,6 @@ Your library, queue and the yt-dlp you installed (if any) are kept in Pyxee's da
 
 - **Windows:** open **Settings** -> **Updates**. Pyxee checks for a newer version and installs it for you (a portable copy downloads the new zip instead). If you turn on **Check for updates on startup** (off by default), it also looks for a newer version by itself when it starts, and only tells you if there is one.
 - **Linux:** Pyxee does not replace itself. The update steps are in [Pyxee on Linux](linux.md#updating). **Updates** still tells you when a newer version is out.
-- **Both:** **Updates** also installs and updates yt-dlp, which is optional and not included with Pyxee. Without it Pyxee plays and searches music; with it Pyxee has a fallback for when YouTube does not answer directly (a song's audio, or a search).
+- **Both:** **Updates** also installs and updates yt-dlp, which is optional and not included with Pyxee. Without it Pyxee plays and searches music; with it Pyxee has a fallback for when YouTube does not answer directly (a song's audio, or a search). **Use yt-dlp** is off by default: Pyxee never starts a yt-dlp it finds (an old copy next to the app, one in the data folder, one on your PATH) until you turn it on there.
 
 Back to the [README](../README.md).

@@ -479,6 +479,25 @@ describe('Updates settings', () => {
     expect(within(section).getByRole('button', { name: 'Update yt-dlp' })).toBeTruthy();
   });
 
+  it('Use yt-dlp is off by default and the switch reaches the app', async () => {
+    try {
+      localStorage.removeItem('pyxee.useYtdlp');
+    } catch {
+      /* ignore */
+    }
+    prefs.setYtdlp(false);
+    const section = await openUpdates();
+    const toggle = within(section).getByLabelText(/Use yt-dlp/) as HTMLInputElement;
+    expect(toggle.checked).toBe(false);
+    await waitFor(() => expect(mock.ytdlp).toBe(false));
+    await fireEvent.click(toggle);
+    await waitFor(() => expect(mock.ytdlp).toBe(true));
+    expect(prefs.ytdlp).toBe(true);
+    await fireEvent.click(toggle);
+    await waitFor(() => expect(mock.ytdlp).toBe(false));
+    expect(prefs.ytdlp).toBe(false);
+  });
+
   it('without a yt-dlp the section says it is optional and offers to install it', async () => {
     mock.ytdlpUpdate = { available: true, currentVersion: null };
     const section = await openUpdates();
