@@ -13,3 +13,4 @@ pyxee-check/
 
 # python bytecode from scripts/ and its tests
 __pycache__/
+*.patch
