@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import { createBackend, type Backend } from '$lib/backend';
   import { player } from '$lib/player.svelte';
@@ -185,7 +185,14 @@
       // Not under a sheet or Now Playing: the box is behind them.
       if (document.querySelector('[data-sheet]')) return;
       const input = document.querySelector<HTMLInputElement>('input[data-search-input]');
-      if (!input) return;
+      if (!input) {
+        // A folded sidebar has no box yet: unfold it, then use it.
+        if (!prefs.sideCollapsed) return;
+        e.preventDefault();
+        prefs.setSideCollapsed(false);
+        void tick().then(() => document.querySelector<HTMLInputElement>('input[data-search-input]')?.focus());
+        return;
+      }
       e.preventDefault();
       input.focus();
       input.select();
@@ -220,7 +227,6 @@
 <div class="shell" inert={nav.npCovering} data-covered={nav.npCovering ? '' : undefined} data-layout={wide.current ? 'wide' : 'narrow'} data-lane={showLane ? '' : undefined}>
   {#if wide.current}
     <Navigation layout="rail" />
-    <div class="masthead"><TopBar /></div>
   {/if}
   <div class="workspace">
     <main class="page overflow-hidden">

@@ -21,7 +21,7 @@ vi.mock('./player.svelte', () => ({
 vi.mock('./library.svelte', () => ({ library: { get backend() { return { relatedGet }; } } }));
 vi.mock('./snackbar.svelte', () => ({ snackbar: { push: (...a: unknown[]) => push(...a) } }));
 
-import { playWithRelated, RADIO_SIZE } from './radio';
+import { playPick, playWithRelated, RADIO_SIZE } from './radio';
 
 beforeEach(() => {
   playTracks.mockClear();
@@ -54,5 +54,29 @@ describe('picking a song starts a radio', () => {
     shown.track = track(9);
     await playWithRelated(track(0));
     expect(addToQueue).not.toHaveBeenCalled();
+  });
+});
+
+describe('a click on one song in a list (Home, Explore)', () => {
+  const local = (n: number): TrackDto => ({ ...track(n), key: `file:C:\\Music\\${n}.flac` });
+
+  it('starts a radio from that song and does not queue the rest of the list', async () => {
+    relatedGet.mockResolvedValue([]);
+    shown.track = track(1);
+    await playPick([track(0), track(1), track(2)], 1);
+    expect(playTracks).toHaveBeenCalledWith([track(1)], 0);
+    expect(relatedGet).toHaveBeenCalledWith('t1', RADIO_SIZE);
+  });
+
+  it('plays a file on this PC from its place in the list: a file has no radio', async () => {
+    const list = [local(0), local(1), local(2)];
+    await playPick(list, 1);
+    expect(playTracks).toHaveBeenCalledWith(list, 1);
+    expect(relatedGet).not.toHaveBeenCalled();
+  });
+
+  it('does nothing for a place that is not in the list', async () => {
+    await playPick([], 0);
+    expect(playTracks).not.toHaveBeenCalled();
   });
 });

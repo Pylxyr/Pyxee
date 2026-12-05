@@ -362,7 +362,7 @@ describe('history and Home', () => {
     expect(within(radios).getByRole('button', { name: `Start a radio from ${PAPER.artist}` })).toBeTruthy();
   });
 
-  it('Recently played replays your history (the older songs) while Tune in on Explore starts a radio of similar songs', async () => {
+  it('a click on a Home cover starts a radio from that song, Play recent replays the whole shelf, and Tune in on Explore starts a radio too', async () => {
     await mock.setLiked(PAPER, true);
     await openApp();
     await player.playTracks([NEON, ORBIT]);
@@ -374,9 +374,10 @@ describe('history and Home', () => {
     const related = vi.spyOn(mock, 'relatedGet');
     await fireEvent.click(recent.getByRole('button', { name: 'Play Neon Harbor' }));
     await waitFor(() => expect(player.shown?.track.key).toBe(NEON.key));
-    expect(related).not.toHaveBeenCalled(); // a replay, not a radio
+    await waitFor(() => expect(related).toHaveBeenCalledWith(NEON.key, expect.any(Number))); // a radio: the shelf is not queued
+    related.mockClear();
     await fireEvent.click(await screen.findByRole('button', { name: 'Play recently played songs again' }));
-    await waitFor(() => expect(player.shown?.track.key).toBe(ORBIT.key)); // the newest that is not the one playing
+    await waitFor(() => expect(player.shown?.track.key).toBe(ORBIT.key)); // the button plays the shelf: the newest that is not the one playing
     expect(related).not.toHaveBeenCalled();
     await go(/Explore/);
     await fireEvent.click(within(await screen.findByRole('list', { name: 'Start a radio' })).getByRole('button', { name: `Start a radio from ${PAPER.artist}` }));

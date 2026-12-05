@@ -4,7 +4,7 @@
   import { openTrackMenu } from '$lib/menu';
   import { recentMenu } from '$lib/actions';
   import { player } from '$lib/player.svelte';
-  import { playWithRelated } from '$lib/radio';
+  import { playPick, playWithRelated } from '$lib/radio';
   import { isLocalKey } from '$lib/keys';
   import { shuffled } from '$lib/shuffle';
   import { Loaded } from '$lib/loaded.svelte';
@@ -70,7 +70,7 @@
     retry: { text: 'Try again', icon: null },
   } as const;
   function heroClick(h: Hero) {
-    if (h.action === 'replay') void player.playTracks(home!.recent, 0);
+    if (h.action === 'replay') void playPick(home!.recent, 0);
     else if (h.action === 'retry') void player.retry();
     else void player.toggle();
   }
@@ -85,12 +85,17 @@
   }
   // "Recently played": the songs you played last, as a shelf of covers, without the song the top card is already showing (a
   // second copy right below it says nothing). The whole history is one click away in Library > History.
+  const TILES = 6;
   const RECENT_ROWS = 14;
-  const recentRows = $derived((home?.recent ?? []).filter((t) => t.key !== hero?.track.key).slice(0, RECENT_ROWS));
+  const earlier = $derived((home?.recent ?? []).filter((t) => t.key !== hero?.track.key));
+  // "Jump back in": the last six songs as compact tiles (a click plays from there); the shelf below carries on with the ones before.
+  // With only a few songs in the history the shelf alone shows them; the tiles come once there is enough to fill both.
+  const tileRows = $derived(earlier.length > TILES ? earlier.slice(0, TILES) : []);
+  const recentRows = $derived(earlier.slice(tileRows.length, tileRows.length + RECENT_ROWS));
   // "On repeat": what you play most and like, as a numbered chart, minus what the shelf above and the top card show.
   const FAVOURITES = 10;
   const favourites = $derived.by(() => {
-    const shown = new Set(recentRows.map((t) => t.key));
+    const shown = new Set([...tileRows, ...recentRows].map((t) => t.key));
     if (hero) shown.add(hero.track.key);
     return (home?.quickPicks ?? []).filter((t) => !shown.has(t.key)).slice(0, FAVOURITES);
   });
@@ -163,6 +168,22 @@
         </div>
       </div>
     {/if}
+    {#if tileRows.length > 0}
+      <section class="min-w-0">
+        <SectionHead>Jump back in</SectionHead>
+        <ul class="quick" aria-label="Jump back in">
+          {#each tileRows as t, i (t.key)}
+            <li oncontextmenu={(e) => openTrackMenu(t, { event: e, opener: e.currentTarget.querySelector<HTMLElement>('button') })}>
+              <button class="quick-tile" aria-label="Play {titleOf(t)}" onclick={() => void playPick(tileRows, i)}>
+                <span class="quick-art"><Thumb src={t.thumbnail} seed={t.key} size={64} fill rounded="r-sm" /></span>
+                <span class="quick-text"><span class="quick-title truncate" dir="auto">{titleOf(t)}</span><span class="quick-artist truncate" dir="auto">{artistOf(t)}</span></span>
+                <span class="quick-play" aria-hidden="true"><Icon name="play" size={16} fill /></span>
+              </button>
+            </li>
+          {/each}
+        </ul>
+      </section>
+    {/if}
     {#if recentRows.length > 0}
       <section class="min-w-0">
         <SectionHead>
@@ -172,7 +193,7 @@
             <Button size="sm" aria-label="Play recently played songs again" onclick={() => void player.playTracks(recentRows, 0)}>Play recent</Button>
           {/snippet}
         </SectionHead>
-        <CoverGrid label="Recently played" tracks={recentRows} extras={recentMenu} onplay={(i) => void player.playTracks(recentRows, i)} />
+        <CoverGrid label="Recently played" tracks={recentRows} extras={recentMenu} onplay={(i) => void playPick(recentRows, i)} />
       </section>
     {/if}
     {#if favourites.length > 0}
@@ -187,7 +208,7 @@
         <ol class="chart" aria-label="On repeat" style="--rows:{Math.ceil(favourites.length / 2)}">
           {#each favourites as t, i (t.key)}
             <li oncontextmenu={(e) => openTrackMenu(t, { event: e, opener: e.currentTarget.querySelector<HTMLElement>('button') })}>
-              <button class="chart-row" aria-label="Play {titleOf(t)}" onclick={() => void player.playTracks(favourites, i)}>
+              <button class="chart-row" aria-label="Play {titleOf(t)}" onclick={() => void playPick(favourites, i)}>
                 <span class="chart-rank nums" aria-hidden="true">{String(i + 1).padStart(2, '0')}</span>
                 <span class="chart-art"><Thumb src={t.thumbnail} seed={t.key} size={48} fill rounded="r-sm" /></span>
                 <span class="chart-text"><span class="chart-title truncate" dir="auto">{titleOf(t)}</span><span class="chart-artist truncate" dir="auto">{artistOf(t)}</span></span>

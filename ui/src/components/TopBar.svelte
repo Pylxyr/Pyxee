@@ -6,7 +6,7 @@
 
   // The search box is the same place at every window size: the top of the page. Narrow windows, which have no tabs,
   // also keep the Settings button here.
-  let { showSettings = false }: { showSettings?: boolean } = $props();
+  let { showSettings = false, side = false }: { showSettings?: boolean; side?: boolean } = $props();
 
   let text = $state(search.query);
   let active = $state(-1);
@@ -50,8 +50,8 @@
   }
 </script>
 
-<header class="topbar page-pad">
-  <form class="relative min-w-0 max-w-xl flex-1 2xl:max-w-3xl" role="search" onsubmit={submit}>
+<header class={side ? 'topbar topbar-side' : 'topbar page-pad'}>
+  <form class={side ? 'relative min-w-0 flex-1' : 'relative min-w-0 max-w-xl flex-1 2xl:max-w-3xl'} role="search" onsubmit={submit}>
     <div class="search-box">
       <Icon name="search" size={18} />
       <input
@@ -70,7 +70,7 @@
         onfocus={() => clearTimeout(blurTimer)}
         onblur={() => (blurTimer = setTimeout(() => search.clearSuggestions(), 120))}
         class="search-input min-w-0 flex-1 bg-transparent text-fg outline-none placeholder:text-muted"
-        placeholder="Search songs, albums, artists"
+        placeholder={side ? 'Search' : 'Search songs, albums, artists'}
         aria-label="Search"
       />
       <kbd class="search-kbd" aria-hidden="true">/</kbd>

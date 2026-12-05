@@ -1,4 +1,5 @@
 import type { TrackDto } from './bindings/TrackDto';
+import { isLocalKey } from './keys';
 import { library } from './library.svelte';
 import { player } from './player.svelte';
 import { snackbar } from './snackbar.svelte';
@@ -9,6 +10,18 @@ export const RADIO_SIZE = 15;
 // Only the latest pick may add to the queue: picking something else while the similar songs are still being found
 // leaves the queue to the new pick.
 let latest = 0;
+
+/**
+ * What a click on one song in a list does (Home, Explore): the song plays and similar songs follow it, so the rest of the
+ * list the song was in is not queued. A file on this PC has no radio, so there the list is played from that file.
+ * The buttons that say "Play all" or "Play recent" still play the whole list.
+ */
+export async function playPick(list: TrackDto[], index: number): Promise<void> {
+  const picked = list[index];
+  if (!picked) return;
+  if (isLocalKey(picked.key)) await player.playTracks(list, index);
+  else await playWithRelated(picked);
+}
 
 /**
  * Plays `seed` at once and queues songs similar to it behind it ("a radio"), so one pick keeps playing by itself.

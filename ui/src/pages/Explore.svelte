@@ -2,6 +2,7 @@
   import { library } from '$lib/library.svelte';
   import { nav } from '$lib/nav.svelte';
   import { player } from '$lib/player.svelte';
+  import { playPick } from '$lib/radio';
   import { explore } from '$lib/explore.svelte';
   import { messageOf, toSearchError } from '$lib/backend';
   import { snackbar } from '$lib/snackbar.svelte';
@@ -85,7 +86,7 @@
             <Button variant="primary" size="sm" aria-label="Play {shelf.title}" onclick={() => player.playTracks(shelf.tracks, 0)}>Play all</Button>
           {/snippet}
         </SectionHead>
-        <CoverGrid label={shelf.title} tracks={shelf.tracks} onplay={(i) => player.playTracks(shelf.tracks, i)} />
+        <CoverGrid label={shelf.title} tracks={shelf.tracks} onplay={(i) => void playPick(shelf.tracks, i)} />
       {/if}
     {/each}
   {:else}
@@ -109,7 +110,7 @@
       {:else if shelf.tracks.length === 0}
         <p class="muted">Nothing new to suggest here yet.</p>
       {:else}
-        <TrackList label={shelf.title} tracks={shelf.tracks} onplay={(i) => player.playTracks(shelf.tracks, i)} />
+        <TrackList label={shelf.title} tracks={shelf.tracks} onplay={(i) => void playPick(shelf.tracks, i)} />
       {/if}
     {/each}
 

@@ -16,16 +16,19 @@ handover, prefetch, radio) so the real state machine drives the UI. Demo tracks 
 
 
 ## Layout
-A **dock** (the rail) on the left, the **masthead** (the search box) along the top of the page, the **page**, and the **deck** (the player island) along the
-bottom; from 1440 px a **lane** (the queue) sits beside the page.
-- **Wide (>= 900 px)**: the dock is 88 px: the logo, the four places (an icon over its name) and Settings at the bottom. The masthead is
-  the search box, centred (640 px at most). The page fills the middle, its content in one centred column. The deck is an 80 px island,
-  one row: the cover, title and like on the left; shuffle, previous, play, next, repeat; the seek line between its two times (it takes the
-  room that is left); lyrics, queue, volume and Expand on the right (volume goes under 1100 px, the whole right group under 980 px). From
-  1440 px the lane (22 vw, 320 to 480 px) is a panel beside the page: what plays and Up next as a scrolling list with **Open queue**.
-  Before anything plays the island says so and keeps its height.
+The **sidebar** on the left, the **page** in the middle, the **panel** on the right and the **player bar** along the bottom.
+- **Wide (>= 900 px)**: the sidebar is 268 px: the name, the search box (`/` focuses it), the four places as rows (icon and name),
+  **Playlists** (Liked songs first, then your playlists with their covers; a click opens them) and Settings at the bottom. The toggle
+  beside the name folds it to 76 px of icons and covers (kept in `prefs.sideCollapsed`; the search icon and `/` unfold it again). Nothing
+  sits above the page. From 1440 px the panel (22 vw, 320 to 480 px) is **Now playing**: a large cover, the song and artist, then Up next
+  as a scrolling list with **Open queue**; before 1440 px the queue button opens the same panel as a drawer. The player bar has three parts: the
+  transport on the left (shuffle, previous, play, next, repeat); the display in the middle (the cover, the song and its artist with the
+  like button, and the seek line between its two times under them); lyrics, queue, volume and Expand on the right (volume goes under 1100 px,
+  the whole right group under 980 px). Before anything plays the bar says so and keeps its height.
 - **Narrow**: page, then the dock (a one-line player with the seek line along its top edge), then the bottom bar. The search
   box and Settings are at the top of the page.
+- **Home** leads with the top card (what plays, or the last song), then **Jump back in** (the last six songs as tiles; a click plays
+  from there; only once the history has more than six songs), **Recently played** (the ones before), and **On repeat**.
 Page margins grow at 1600 and 1920 px, and Now Playing has no width cap (a bigger cover and a wider queue column at 1280 and 1536 px).
 Click the cover (deck or dock) to open Now Playing (Up next / Lyrics / Related). The Lyrics tab follows the song line by line; a line whose lyrics carry word timing (enhanced LRC, `<mm:ss.xx>` before each word) lights up word by word (`lyrics.words`, one timer for the next word or line, whichever is first). LRCLIB only gives line timing, so word timing comes from a lyrics file beside a song on this PC (`Song.lrc` next to `Song.flac`, UTF-8, at most 512 KiB, read before the network is asked). Under its seek bar a small chip names the codec and bitrate of the stream that is playing (`Opus · 139 kbps`); the app reports it once the stream has opened (`stream-quality`, from what the source resolved), and no chip is shown until then. The same four destinations (`lib/destinations.ts`)
 feed the dock and the bottom bar (`Navigation.svelte`, `layout="rail" | "bar"`).
@@ -45,11 +48,11 @@ above it and is the place to change the look):
 - Rounder (`--r-sm/md/lg` 9, 14, 22 px) and pill-shaped buttons, chips, tabs and search.
 - A second colour, `--accent-2`, a step around the colour wheel from the accent (so it follows every theme and the cover's colour); the
   washes and the Now Playing page use it. `--gradient-accent` is the plain accent (buttons and play buttons are one flat colour).
-- A soft pool of the cover's colour behind the shell (the canvas); in wide windows the dock, the queue panel and the player island float on
+- A soft pool of the cover's colour behind the shell (the canvas); in wide windows the sidebar, the Now playing panel and the player bar float on
   it as separate rounded pieces with room between them, and the page has no box.
 - Rows have no hairlines; the playing one is washed with the accent. Cover tiles and Tune in cards lift and tip under the pointer.
-- Everything is drawn once (gradients, shadows) or reacts to the pointer and stops; nothing runs on its own. Transitions are
-  transform and opacity only.
+- Everything is drawn once (gradients, shadows) or reacts to the pointer and stops; nothing runs on its own. The only CSS rule that is
+  tested is that nothing animates without end (`css-budget.test.ts`).
 
 ## Theming and Mica
 CSS variables on `<html>`: `data-theme` (dark/light, follows the system unless overridden) and `data-backdrop`.
@@ -84,9 +87,9 @@ a focused button keeps Space, except a song row the mouse just clicked, where Sp
 is swallowed, so the row is not pressed again). On the seek bar the arrows move 5 s (Shift 10 s); the thumb stays where
 it was put until the player's position reaches it, and the time labels show where it is held. Global media keys come with SMTC in milestone 6.
 
-## Identity: Masthead, Page, Deck
-- **Navigation** is the dock in wide windows and a bottom bar in narrow ones (see Layout); a pill behind the chosen place slides from one to the next (`.rail-indicator`: a transform only; every place is the same height). Search is the same box at the top of the
-  page at every size. Library sections and search filters are `Segmented` controls (plain tabs on a hairline, accent underline).
+## Identity: Sidebar, Page, Player bar
+- **Navigation** is the sidebar in wide windows and a bottom bar in narrow ones (see Layout); a pill behind the chosen place slides from one to the next (`.rail-indicator`: a transform only; every place is the same height). Search is in the sidebar in wide windows and at the top of the
+  page in narrow ones. Library sections and search filters are `Segmented` controls (plain tabs on a hairline, accent underline).
 - **Lists are tables.** `TrackList` draws the column names (#, Title, Artist, Time) and `TrackRow` the rows: place number (a play mark
   on hover, moving bars on the song that is playing), small cover, title, artist, length. The artist gets its own column when the
   *list* is wide enough (a container query), whatever the window does. Row buttons (like, menu) appear on hover or focus; a
@@ -96,24 +99,25 @@ it was put until the player's position reaches it, and the time labels show wher
   Windows 11 ramp (12/16, 14/20, 18/24, 20/28, 30/36, 40/52), sentence case, regular and semibold. Capitals are only for the few small kicker labels (`.page-kicker`, `.queue-now-kicker`, `.mix-kicker`, `.hero-label`); nothing else is in capitals or tracked out. Times use tabular figures.
 - **Stage** is the layout of a wide window: the window is a canvas (the theme's background with one soft pool of the playing cover's colour,
   `--canvas-tint`, set by `App.svelte`; Home sets `--page-tint` from its own top card while nothing plays) and the chrome floats on it as
-  four raised pieces with big corners and no page box between them: the **dock** on the left (`Navigation layout="rail"`: the logo, Home,
-  Explore, Library, Queue, each an icon over its label, and Settings at the bottom; a pill behind the chosen icon slides with one
-  transform), the **command bar** (search, centred at the top; `/` focuses it), the **player island** along the bottom (one row, see below)
-  and, from 1440 px, the **queue panel** on the right. The page's content is one centred column (max 1220 px) straight on the canvas. In a
+  three raised pieces with big corners and no page box between them: the **sidebar** on the left (`Navigation layout="rail"`: the name, the
+  search box (`/` focuses it), Home, Explore, Library and Queue as rows, your playlists and Settings; a pill behind the chosen row slides with one
+  transform), the **player bar** along the bottom (see below) and, from 1440 px, the **Now playing panel** on the right. The page's content is one centred column (max 1220 px) straight on the canvas. In a
   narrow window the bottom bar holds the four places, Settings sits beside Search and the mini player is a floating strip above the bar.
 - **Home** leads with the song as a poster (`.hero`): a large cover and the title in display type (up to 96 px, two lines), with
   the ways in as buttons under it: Resume/Pause, Liked songs (with the count), Surprise me (a radio from one of your songs at random) and
   More. Then **Recently played** (a shelf of covers: the songs you played last, without the one in the top card; History opens
   Library > History, Play recent queues them; on a phone it is six rows) and **On repeat** (a numbered chart of what you play most and
   like, without what is already above; two columns when the page is 900 px wide or more). Nothing is listed twice on the page. The look
-  chosen in Settings (blur, aurora, gradient, vinyl) still paints behind the top card, faded out on every side. **Picking a cover on Home
-  replays your history** (no radio); radios are Explore's: "Tune in" (`TuneIn.svelte`, a row of `MixCard`s, one per song you come back to; the
-  song playing now is left out, an artist is shown once) and its shelves.
+  chosen in Settings (blur, aurora, gradient, vinyl) still paints behind the top card, faded out on every side. **Clicking a song on Home
+  or in an Explore shelf starts a radio from it** (`playPick` in `lib/radio.ts`: the song plays and similar songs are queued behind it, the
+  rest of the shelf is not); a file on this PC has no radio, so a click there plays the list from that file. The buttons that say Play all or
+  Play recent still play the whole list. "Tune in" (`TuneIn.svelte`, a row of `MixCard`s, one per song you come back to; the
+  song playing now is left out, an artist is shown once) starts a radio too.
 - **Look**: the default themes are Studio (dark: violet-black, coral accent `#ff6b5e`) and Daylight (light: warm paper, vermilion
   `#a63d12`); the 0.7 palettes are still there as Ink and Frost. The accent is one plain colour on fills and buttons (the second colour
   around the wheel is for washes only). Headings are display type in weight 800 with tight tracking; section titles 24 px; covers have a
   6 px corner like a record sleeve; buttons and chips are pills.
-- **The player island** is the memorable part: one row (the song with its like, the transport, a long seek line between its two times, then lyrics,
+- **The player bar** is the memorable part: one row (the transport, then a display with the cover, the song, its like and the seek line between its two times under them, then lyrics,
   queue, volume and expand), a cover lit by the accent (of the theme, or of the
   cover with "Color from album art"), and the same accent washing down the lane. The hero, the flyout and the mini player use the wash.
 - Studio (violet-black, coral) is the default theme, Daylight (warm paper, vermilion) the default light one; Ink and Frost are the 0.7 palettes. The logo keeps its own red; the UI accent does not (a test keeps the defaults away from YouTube red).
@@ -212,7 +216,7 @@ A cover's colors (`lib/color.ts`, read from a 32x32 copy of the picture's centre
 The cover's colors come from `coverColors` (`lib/color.ts`: a 32 x 32 sample, the strongest hue and the strongest one of another
 hue, kept per cover, several cards asking for one cover share one read) through `coverColorsOf` (`lib/covercolors.svelte.ts`). They
 are read only for the looks that use them. The colors blend from the stand-in (hash of the song) or the theme's to the cover's
-over 700 ms; the registered `<color>` properties are the only custom-property transitions allowed (`css-budget.test.ts`), they end by
+over 700 ms; the registered `<color>` properties do that, they end by
 themselves and repaint only the card while they last.
 
 ## Home at every size

@@ -62,6 +62,20 @@
   {#if drawer}<button class="lane-scrim" aria-label="Close the queue" tabindex="-1" onclick={() => (nav.queueDrawer = false)}></button>{/if}
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <aside class="lane" data-drawer={drawer ? '' : undefined} aria-label="Up next" data-testid="queue-lane" onkeydown={(e) => { if (drawer && e.key === 'Escape') { e.stopPropagation(); nav.queueDrawer = false; } }}>
+    {#key entry.track.key}
+      <div class="lane-card track-in" role="presentation" oncontextmenu={(ev) => openTrackMenu(entry.track, { event: ev, extras: queueMenu(entry), queue: true })}>
+        <p class="lane-kicker">{player.isPlaying ? 'Now playing' : 'Paused'}</p>
+        <button class="lane-cover" aria-label="Open Now Playing" onclick={() => { nav.queueDrawer = false; nav.openNowPlaying(); }}>
+          <Thumb src={entry.track.thumbnail} seed={entry.track.key} size={320} fill rounded="r-md" />
+        </button>
+        <div class="lane-card-text">
+          <div class="min-w-0 flex-1">
+            <p class="lane-title truncate" dir="auto" title={titleOf(entry.track)}>{titleOf(entry.track)}</p>
+            <p class="muted truncate" dir="auto">{artistOf(entry.track)}</p>
+          </div>
+        </div>
+      </div>
+    {/key}
     <div class="lane-head">
       <h2 class="t-lead">Up next <span class="lane-count nums">{player.upNext.length}</span></h2>
       <span class="lane-head-tools">
@@ -71,16 +85,6 @@
     </div>
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
     <ul class="lane-list" data-scroll tabindex="0" use:flipList bind:this={laneEl}>
-      {#key entry.track.key}
-      <li class="lane-now track-in" oncontextmenu={(ev) => { const e0 = player.shown; if (e0) openTrackMenu(e0.track, { event: ev, extras: queueMenu(e0), queue: true }); }}>
-        <Thumb src={entry.track.thumbnail} seed={entry.track.key} size={40} rounded="r-sm" />
-        <span class="min-w-0 flex-1">
-          <span class="trow-title accent-text block" dir="auto">{titleOf(entry.track)}</span>
-          <span class="trow-artist block">Now playing</span>
-        </span>
-        <span class="trow-time">{formatTime(entry.track.durationMs)}</span>
-      </li>
-      {/key}
       {#each player.upNext as e, i (e.id)}
         <li
           data-lane-row
@@ -126,26 +130,6 @@
 {#if entry}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
   <section class="deck" aria-label="Player" data-testid="player-bar" onclick={openQueue}>
-    {#key entry.track.key}
-    <div class="deck-now track-in">
-      <button class="deck-art" data-np-source data-paused={!player.isPlaying} aria-label="Open Now Playing" onclick={() => nav.openNowPlaying()}>
-        <Thumb src={entry.track.thumbnail} seed={entry.track.key} size={72} fill rounded="r-sm" />
-      </button>
-      <div class="min-w-0 flex-1">
-        <p class="t-strong truncate" dir="auto" title={titleOf(entry.track)}>{titleOf(entry.track)}</p>
-        {#if player.failure}
-          <p class="t-caption accent-text fail-in flex items-center gap-2" role="alert">
-            <span class="min-w-0 flex-1 truncate">{describeFailure(player.failure)}</span>
-            <Button variant="primary" size="sm" onclick={player.retry}>Retry</Button>
-          </p>
-        {:else}
-          <p class="muted truncate" dir="auto">{artistOf(entry.track)}</p>
-        {/if}
-      </div>
-      <LikeButton track={entry.track} />
-    </div>
-    {/key}
-    <!-- One row: the song, the transport, the seek line between its two times (it takes the room that is left), the extras. -->
     <div class="deck-transport">
       <IconButton icon="shuffle" label="Shuffle" iconSize={18} pressed={player.state.shuffle} onclick={player.toggleShuffle} />
       <IconButton icon="prev" label="Previous" size="lg" strong iconSize={22} onclick={player.previous} />
@@ -155,13 +139,36 @@
         {#if player.state.repeat === 'one'}<span class="absolute right-1 top-1 text-[10px] font-semibold">1</span>{/if}
       </IconButton>
     </div>
-    <div class="deck-seekrow">
-      <span class="deck-time nums">{formatTime(scrub ?? player.positionMs)}</span>
-      <div class="deck-seek">
-        <Seek positionMs={player.positionMs} durationMs={player.durationMs} onseek={player.seek} accent label="Seek" bind:scrub />
-        <SeekWake songKey={entry.track.key} />
+    <!-- The display: the cover, the song and its artist on the first line, the seek line between its two times under them. -->
+    <div class="deck-lcd">
+      {#key entry.track.key}
+      <div class="deck-now track-in">
+        <button class="deck-art" data-np-source data-paused={!player.isPlaying} aria-label="Open Now Playing" onclick={() => nav.openNowPlaying()}>
+          <Thumb src={entry.track.thumbnail} seed={entry.track.key} size={72} fill rounded="r-sm" />
+        </button>
+        <div class="deck-lcd-body">
+          <div class="deck-lcd-line">
+            {#if player.failure}
+              <p class="t-caption accent-text fail-in flex min-w-0 flex-1 items-center gap-2" role="alert">
+                <span class="min-w-0 flex-1 truncate">{describeFailure(player.failure)}</span>
+                <Button variant="primary" size="sm" onclick={player.retry}>Retry</Button>
+              </p>
+            {:else}
+              <p class="min-w-0 flex-1 truncate" dir="auto" title="{titleOf(entry.track)} – {artistOf(entry.track)}"><span class="t-strong">{titleOf(entry.track)}</span><span class="muted deck-sep" aria-hidden="true">&nbsp;–&nbsp;</span><span class="muted deck-artist">{artistOf(entry.track)}</span></p>
+            {/if}
+            <LikeButton track={entry.track} />
+          </div>
+          <div class="deck-seekrow">
+            <span class="deck-time nums">{formatTime(scrub ?? player.positionMs)}</span>
+            <div class="deck-seek">
+              <Seek positionMs={player.positionMs} durationMs={player.durationMs} onseek={player.seek} accent label="Seek" bind:scrub />
+              <SeekWake songKey={entry.track.key} />
+            </div>
+            <span class="deck-time nums">{player.durationMs ? formatTime(player.durationMs) : '--:--'}</span>
+          </div>
+        </div>
       </div>
-      <span class="deck-time nums">{player.durationMs ? formatTime(player.durationMs) : '--:--'}</span>
+      {/key}
     </div>
     <div class="deck-extra">
       <IconButton icon="lyrics" label="Lyrics" iconSize={18} onclick={() => { nav.tab = 'lyrics'; nav.openNowPlaying(); }} />

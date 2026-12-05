@@ -7,6 +7,7 @@ const FADE_KEY = 'pyxee.crossfade';
 const LEVELING_KEY = 'pyxee.leveling';
 const YTDLP_KEY = 'pyxee.useYtdlp';
 const UPDATE_START_KEY = 'pyxee.checkUpdatesAtStart';
+const SIDE_KEY = 'pyxee.sideCollapsed';
 
 /** The crossfade lengths offered (seconds), 0 being off. The audio engine accepts 0 to 12. */
 export const CROSSFADE_SECONDS = [0, 2, 3, 4, 5, 6, 8, 10, 12] as const;
@@ -33,6 +34,15 @@ function loadLeveling(): boolean {
 function loadYtdlp(): boolean {
   try {
     return localStorage.getItem(YTDLP_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+/** Whether the sidebar of a wide window is folded to its icons. Open unless the person folded it. */
+function loadSideCollapsed(): boolean {
+  try {
+    return localStorage.getItem(SIDE_KEY) === 'true';
   } catch {
     return false;
   }
@@ -108,6 +118,17 @@ class Prefs {
     this.checkUpdatesAtStart = on;
     try {
       localStorage.setItem(UPDATE_START_KEY, String(on));
+      persist.touch();
+    } catch {
+      /* ignore */
+    }
+  }
+  /** The sidebar of a wide window is folded to its icons (the toggle at its top). */
+  sideCollapsed = $state(loadSideCollapsed());
+  setSideCollapsed(on: boolean) {
+    this.sideCollapsed = on;
+    try {
+      localStorage.setItem(SIDE_KEY, String(on));
       persist.touch();
     } catch {
       /* ignore */

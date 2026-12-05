@@ -4494,7 +4494,7 @@ input[type='range'].eq-band:focus-visible::-webkit-slider-thumb {
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   font-family: var(--font-display);
-  font-size: clamp(38px, min(6.4vw, 11vh), 96px);
+  font-size: clamp(34px, min(6.4vw, 11vh, 7cqw), 96px);
   font-weight: 800;
   line-height: 0.98;
   letter-spacing: -0.05em;
@@ -4843,4 +4843,421 @@ input[type='range'].eq-band:focus-visible::-webkit-slider-thumb {
 /* A song title with a word longer than the line (no spaces) breaks across the two lines and ends in an ellipsis. */
 .home-body .hero .hero-title {
   overflow-wrap: anywhere;
+}
+
+/* =====================================================================================================================
+   The studio layout (wide windows): three panels and a player bar, none of them a copy of another player's.
+   - The sidebar (left) holds the name, the search, the four places, your playlists with Liked songs first, and Settings.
+     It folds to icons (the toggle beside the name; kept in `prefs.sideCollapsed`).
+   - The page is in the middle with nothing above it: the search moved into the sidebar.
+   - The panel on the right (from 1440 px; a drawer before that) leads with what plays, a large cover, then Up next.
+   - The player bar has three parts: the transport on the left, the display in the middle (cover, song, artist, and the
+     seek line between its two times under them) and the extras (lyrics, queue, volume, expand) on the right.
+   Unlayered and last. Colours change on hover only; nothing here moves by itself.
+   ===================================================================================================================== */
+:root {
+  --side-w: 268px;
+}
+.shell:has(.side[data-folded]) {
+  --side-w: 76px;
+}
+
+/* ---- The grid -------------------------------------------------------------------------------------------------------- */
+.shell[data-layout='wide'] {
+  grid-template-columns: var(--side-w) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+.shell[data-layout='wide'][data-lane] {
+  grid-template-columns: var(--side-w) minmax(0, 1fr) var(--lane-w);
+}
+.shell[data-layout='wide'] .rail {
+  grid-column: 1;
+  grid-row: 1;
+}
+.shell[data-layout='wide'] .page {
+  grid-column: 2;
+  grid-row: 1;
+  padding-top: 4px;
+}
+.shell[data-layout='wide'] .lane {
+  grid-column: 3;
+  grid-row: 1;
+}
+.shell[data-layout='wide'] .deck {
+  grid-column: 1 / -1;
+  grid-row: 2;
+}
+
+/* ---- The sidebar ----------------------------------------------------------------------------------------------------- */
+.shell[data-layout='wide'] .rail.side {
+  align-items: stretch;
+  gap: 10px;
+  padding: 12px 10px;
+}
+.side-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+.side .rail-brand {
+  display: flex;
+  flex: 1 1 0;
+  width: auto;
+  min-width: 0;
+  height: 44px;
+  margin: 0;
+  padding: 0 8px;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  border-radius: 14px;
+}
+.side-word {
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+}
+.topbar-side {
+  flex: none;
+  padding: 0;
+}
+.topbar-side .search-box {
+  height: 40px;
+  padding: 0 12px;
+  background: color-mix(in srgb, var(--fg) 8%, transparent);
+  box-shadow: none;
+}
+.topbar-side .search-box:focus-within {
+  background: color-mix(in srgb, var(--fg) 12%, transparent);
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.topbar-side .popover {
+  top: 46px;
+  right: auto;
+  width: min(340px, 90vw);
+}
+.side .rail-list {
+  flex: none;
+  gap: 2px;
+}
+.side .rail-item {
+  height: 42px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 14px;
+  padding: 0 12px;
+  border-radius: 12px;
+  font-size: 14px;
+  line-height: 20px;
+  text-align: left;
+}
+.side .rail-icon {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  border-radius: 0;
+}
+@media (hover: hover) {
+  .side .rail-item:hover {
+    background: var(--hover);
+  }
+  .side .rail-item:hover .rail-icon {
+    background: none;
+  }
+}
+.side .rail-indicator {
+  inset: 0 auto auto 0;
+  width: 100%;
+  height: 42px;
+  margin: 0;
+  border-radius: 12px;
+}
+.side .rail-item[aria-current='page'] .rail-icon,
+.side .rail-item[aria-current='page']:hover .rail-icon {
+  color: var(--accent-ink);
+}
+.side .rail-settings {
+  margin-top: 0;
+}
+
+/* Your playlists. */
+.side-lib {
+  display: flex;
+  flex: 1 1 0;
+  min-height: 0;
+  flex-direction: column;
+  border-top: 1px solid var(--rule);
+  padding-top: 10px;
+}
+.side-lib-head {
+  margin: 0;
+  padding: 0 12px 6px;
+  color: var(--muted);
+  font: 700 12px/16px var(--font-text);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.side-lib-list {
+  display: flex;
+  flex: 1 1 0;
+  min-height: 0;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-y: auto;
+}
+.side-pl {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 8px;
+  border-radius: 12px;
+  text-align: left;
+}
+@media (hover: hover) {
+  .side-pl:hover {
+    background: var(--hover);
+  }
+}
+.side-pl[aria-current='page'] {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+.side-pl-art {
+  position: relative;
+  display: grid;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 10px;
+}
+.side-pl-liked {
+  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  color: var(--on-accent);
+}
+.side-pl-text {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+}
+.side-pl-name {
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.side-pl-sub {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+/* Folded: icons and covers only. */
+.side[data-folded] .side-head {
+  flex-direction: column;
+}
+.side[data-folded] .rail-brand {
+  flex: none;
+  width: 44px;
+  padding: 0;
+  justify-content: center;
+}
+.side[data-folded] :is(.side-word, .rail-label, .side-lib-head, .side-pl-text) {
+  display: none;
+}
+.side[data-folded] .rail-item {
+  justify-content: center;
+  padding: 0;
+}
+.side[data-folded] .side-pl {
+  justify-content: center;
+  padding: 4px 0;
+}
+
+/* ---- The panel on the right ------------------------------------------------------------------------------------------ */
+.lane-card {
+  flex: none;
+  padding: 16px 16px 4px;
+}
+.lane-kicker {
+  margin: 0 0 10px;
+  color: var(--muted);
+  font: 700 12px/16px var(--font-text);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.lane-cover {
+  display: block;
+  position: relative;
+  width: min(100%, 34vh);
+  aspect-ratio: 1;
+  margin: 0 auto;
+  overflow: hidden;
+  border-radius: var(--r-lg);
+  box-shadow: 0 26px 44px -26px rgb(0 0 0 / 0.75);
+}
+.lane-card-text {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+}
+.lane-title {
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 26px;
+}
+.lane-card + .lane-head {
+  padding-top: 10px;
+}
+:root .shell[data-layout='wide'] .lane[data-drawer] {
+  top: 12px;
+}
+:root[data-panels='docked'] .shell[data-layout='wide'] .lane[data-drawer] {
+  top: 12px;
+}
+.lane[data-drawer] .lane-cover {
+  width: min(100%, 26vh);
+}
+
+/* ---- The player bar -------------------------------------------------------------------------------------------------- */
+.shell[data-layout='wide'] .deck {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: clamp(14px, 2vw, 32px);
+  height: 88px;
+  padding: 0 20px;
+}
+.shell[data-layout='wide'] .deck-empty {
+  display: flex;
+}
+.deck-lcd {
+  display: flex;
+  min-width: 0;
+  justify-content: center;
+}
+.deck-now {
+  display: flex;
+  width: 100%;
+  max-width: 780px;
+  min-width: 0;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 14px 8px 8px;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--fg) 8%, transparent);
+}
+.deck-lcd-body {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 0;
+}
+.deck-lcd-line {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+}
+.deck-lcd-line > p {
+  font-size: 14px;
+  line-height: 24px;
+}
+.shell[data-layout='wide'] .deck-lcd .deck-seekrow {
+  height: 22px;
+}
+@media (max-width: 979px) {
+  .shell[data-layout='wide'] .deck {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+}
+
+/* ---- Home: Jump back in (compact tiles, a click plays) ------------------------------------------------------------------ */
+.quick {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.quick-tile {
+  position: relative;
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  align-items: center;
+  gap: 14px;
+  padding: 0 14px 0 0;
+  overflow: hidden;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--fg) 7%, transparent);
+  text-align: left;
+  transition: background-color var(--dur-fast) var(--ease);
+}
+.quick-art {
+  display: block;
+  width: 64px;
+  height: 64px;
+  flex: none;
+}
+.quick-text {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 0;
+  flex-direction: column;
+}
+.quick-title {
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 20px;
+}
+.quick-artist {
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 18px;
+}
+.quick-play {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  place-items: center;
+  border-radius: var(--r-pill);
+  background: var(--accent);
+  color: var(--on-accent);
+  box-shadow: 0 10px 20px -8px rgb(0 0 0 / 0.6);
+  opacity: 0;
+  transform: translateX(6px);
+  transition: opacity var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
+}
+@media (hover: hover) {
+  .quick-tile:hover {
+    background: color-mix(in srgb, var(--fg) 13%, transparent);
+  }
+  .quick-tile:hover .quick-play {
+    opacity: 1;
+    transform: none;
+  }
+}
+.quick-tile:focus-visible .quick-play {
+  opacity: 1;
+  transform: none;
+}
+@media (hover: none) {
+  .quick-play {
+    display: none;
+  }
 }

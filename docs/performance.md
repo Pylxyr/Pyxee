@@ -1,9 +1,10 @@
 # Performance: what keeps the window busy, and how to measure it
 
 A music player should be quiet while a song plays. In Pyxee the page draws a frame only when something visibly
-changes: no animation runs without end, nothing is blurred at run time on a large area, the position is reported once
+changes: no animation runs without end, the position is reported once
 a second, and the page under Now Playing is not drawn while Now Playing covers it. These are guarded by
-`ui/src/lib/css-budget.test.ts` (never-ending animations and large blurs), `ui/src/lib/player-reactivity.svelte.test.ts`
+`ui/src/lib/css-budget.test.ts` (never-ending animations: the one CSS rule that is checked; anything that ends by itself, such as a
+one-shot animation, a transition, a shadow or a blur, is free), `ui/src/lib/player-reactivity.svelte.test.ts`
 (a position report re-runs only what shows the position) and the engine tests (one position report per second).
 
 ## Color blends are fades, not transitions of colors
@@ -11,8 +12,8 @@ a second, and the page under Now Playing is not drawn while Now Playing covers i
 When the colors taken from a cover change (Home's top card, Explore's "Tune in" cards, Now Playing's page), the new colors are a
 second opaque layer (`components/Wash.svelte`) that fades in over the first with `opacity`, and the first is removed when it
 is covered. That runs on the compositor. A transition of the colors themselves (a custom property) would restyle and redraw the
-whole area on the main thread for every frame it lasts, so `ui/src/lib/css-budget.test.ts` allows it nowhere but the accent's own
-glide on `:root`.
+whole area on the main thread for every frame it lasts, so it is avoided where a card can fade instead (nothing checks this any more; it
+is a guideline).
 
 ## Measuring on your PC
 
