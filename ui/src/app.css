@@ -4877,7 +4877,7 @@ input[type='range'].eq-band:focus-visible::-webkit-slider-thumb {
 .shell[data-layout='wide'] .page {
   grid-column: 2;
   grid-row: 1;
-  padding-top: 4px;
+  padding-top: 18px;
 }
 .shell[data-layout='wide'] .lane {
   grid-column: 3;

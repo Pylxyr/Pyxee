@@ -23,7 +23,7 @@ export const SURFACES = [
 ] as const satisfies readonly LookOption<string>[];
 
 export const PANELS = [
-  { id: 'floating', label: 'Floating', hint: 'In wide windows the bar, page, queue and player are separate cards with room between them.' },
+  { id: 'floating', label: 'Floating', hint: 'In wide windows the sidebar, page, panel and player bar are separate cards with room between them.' },
   { id: 'docked', label: 'Docked', hint: 'In wide windows, one surface cut by thin lines, with no gaps.' },
 ] as const satisfies readonly LookOption<string>[];
 

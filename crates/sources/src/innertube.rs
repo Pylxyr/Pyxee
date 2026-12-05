@@ -885,6 +885,13 @@ pub fn parse_player_as(client: &Client, body: &str, id: &str) -> Result<StreamIn
         .map(|a| a.strip_suffix(" - Topic").unwrap_or(a).trim())
         .filter(|a| !a.is_empty())
         .map(str::to_string);
+    // The title is what names a song behind a pasted link; playing a song never needs it.
+    let title = details
+        .get("title")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .map(str::to_string);
     Ok(StreamInfo {
         url: pick.url.to_string(),
         ext: pick.ext.to_string(),
@@ -892,7 +899,7 @@ pub fn parse_player_as(client: &Client, body: &str, id: &str) -> Result<StreamIn
         abr_kbps: Some(pick.kbps).filter(|k| *k > 0.0),
         headers: vec![("User-Agent".to_string(), client.user_agent.to_string())],
         meta: StreamMeta {
-            title: None,
+            title,
             artist,
             duration_secs,
             thumbnail: crate::ytdlp::thumbnail(
@@ -1340,6 +1347,7 @@ mod tests {
             (s.ext.as_str(), s.acodec.as_deref(), s.abr_kbps),
             ("webm", Some("opus"), Some(135.0))
         );
+        assert_eq!(s.meta.title.as_deref(), Some("Neon Harbor"));
         assert_eq!(s.meta.artist.as_deref(), Some("Lowtide"));
         assert_eq!(s.meta.duration_secs, Some(213.0));
         assert_eq!(
