@@ -96,7 +96,7 @@ it was put until the player's position reaches it, and the time labels show wher
   touch screen always shows them. Queue, Up next and playlists share `EditableRow`.
 - **The song that is playing is marked in every list** (accent title, bars), not only in the queue.
 - **Type**: Segoe UI Variable for text and Bahnschrift (installed with Windows 10 and 11; Segoe UI Variable Display is the fallback) for titles, in the
-  Windows 11 ramp (12/16, 14/20, 18/24, 20/28, 30/36, 40/52), sentence case, regular and semibold. Capitals are only for the few small kicker labels (`.page-kicker`, `.queue-now-kicker`, `.mix-kicker`, `.hero-label`); nothing else is in capitals or tracked out. Times use tabular figures.
+  Windows 11 ramp (12/16, 14/20, 18/24, 20/28, 30/36, 40/52), sentence case, regular and semibold. Capitals are for small kicker labels only; titles, body text and buttons are sentence case. Times use tabular figures.
 - **Stage** is the layout of a wide window: the window is a canvas (the theme's background with one soft pool of the playing cover's colour,
   `--canvas-tint`, set by `App.svelte`; Home sets `--page-tint` from its own top card while nothing plays) and the chrome floats on it as
   three raised pieces with big corners and no page box between them: the **sidebar** on the left (`Navigation layout="rail"`: the name, the

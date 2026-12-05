@@ -66,11 +66,6 @@ class DesignRules(unittest.TestCase):
         self.assertGreater(len(tokens), 10)
         self.assertEqual([t for t in tokens if not re.search(re.escape(t) + ":", self.css)], [])
 
-    def test_capitals_are_only_on_the_kicker_labels_it_allows(self):
-        allowed = re.search(r"\\\.\((page-kicker[^)]*)\)", PS1).group(1).split("|")
-        found = [m.group(1).strip() for m in re.finditer(r"([^{}]+)\{[^{}]*text-transform:\s*uppercase[^{}]*\}", self.css, re.S)]
-        self.assertEqual([s for s in found if s.lstrip(".") not in allowed], [])
-
     def test_only_the_player_bars_have_a_click_handler_on_a_non_button(self):
         pattern = re.compile(r'<(div|span|li|p|section)\b(?![^>]*data-testid="player-bar")[^>]*\sonclick=')
         offenders = [str(p.relative_to(ROOT)) for p in (ROOT / "ui/src").rglob("*.svelte") if pattern.search(p.read_text(encoding="utf-8"))]

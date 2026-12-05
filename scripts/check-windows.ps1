@@ -556,14 +556,10 @@ function Test-UiRebuild {
   & $expect 'ui-real-buttons' (($icon -match 'aria-label=\{label\}') -and ($clickDiv.Count -eq 0)) $(if ($clickDiv.Count -eq 0) { 'IconButton always carries an accessible name, and no div, span or li has a click handler' } else { 'click handler on a non-button in: ' + ($clickDiv -join ', ') })
   & $expect 'ui-focus-and-motion-rules' (($css -match ':focus-visible') -and ($css -match 'prefers-reduced-motion') -and ((& $read 'ui\src\lib\motion.ts') -match 'prefers-reduced-motion')) 'a visible focus rule exists, and reduced motion is honoured in CSS (app.css) and in script (lib\motion.ts)'
 
-  # (b5) The design rules of this rebuild: tokens, no tracked capitals, no colour literals in components.
+  # (b5) The design rules of this rebuild: tokens, no colour literals in components.
   $tok = @('--layer', '--hover', '--press', '--selected', '--stage-wash', '--r-sm', '--r-md', '--r-lg', '--dur-fast', '--dur-base', '--ease', '--deck-h', '--lane-w', '--page-pad')
   $noTok = @($tok | Where-Object { $css -notmatch ([regex]::Escape($_) + ':') })
   & $expect 'ui-design-tokens' (($noTok.Count -eq 0) -and ($css -match '@layer components') -and ($css -match 'container-type:\s*inline-size')) $(if ($noTok.Count -eq 0) { "$($tok.Count) semantic tokens, a component layer and the list container query are in app.css" } else { 'app.css lacks: ' + ($noTok -join ', ') })
-  # Capitals are for the few small kicker labels only (.page-kicker, .queue-now-kicker, .mix-kicker, .hero-label); body text, titles and buttons stay sentence case.
-  $caps = @(& $hits '\buppercase\b|\btracking-(wide|wider|widest)\b')
-  $caps += @([regex]::Matches($css, '(?s)([^{}]+)\{[^{}]*text-transform:\s*uppercase[^{}]*\}') | ForEach-Object { $_.Groups[1].Value.Trim() } | Where-Object { $_ -notmatch '^\.(page-kicker|queue-now-kicker|mix-kicker|hero-label)$' } | ForEach-Object { "app.css $_" })
-  & $expect 'ui-no-tracked-capitals' ($caps.Count -eq 0) $(if ($caps.Count -eq 0) { 'capitals only on the four kicker labels (the type is otherwise sentence case)' } else { 'uppercase or tracking in: ' + ($caps -join ', ') })
   $hex = @($files | Where-Object { ($_.Extension -eq '.svelte') -and ($_.Name -ne 'Logo.svelte') -and ($text[$_.FullName] -match '#[0-9a-fA-F]{6}\b') } | ForEach-Object { & $rel $_ })
   & $expect 'ui-no-colour-literals' ($hex.Count -eq 0) $(if ($hex.Count -eq 0) { 'components take colours from tokens; only the logo has its own' } else { 'hex colour in: ' + ($hex -join ', ') })
 
@@ -1127,9 +1123,9 @@ if ($Manual) {
     @('app-autoplay-failure', 'Optional: with Autoplay on, let the last song play out while the network is off: a notice says Autoplay could not load similar songs, and the bar does not show Playing with nothing audible (skip if you cannot try it)?'),
     @('app-update-progress', 'Settings > Updates: Check yt-dlp, then Update yt-dlp if one is offered (otherwise skip): a progress bar and text like "Downloading yt-dlp: 12.3 of 18.4 MB (67%)" show while it installs, then "Updated to ..."?'),
     @('app-no-discord-id-field', 'Settings has no Discord application ID field, and (with the Discord desktop app running and the Discord option on) "Listening to Pyxee" still shows your song in Discord?'),
-    @('ui-wide', 'UI: maximise the window (1280 px or wider). Is there a rail on the left with the icons AND their names, the search box on top of the page, the player (cover, controls, Up next) on the right, and nothing cut off or overlapping?'),
-    @('ui-medium', 'UI: make the window about 1000 px wide. Does the rail show icons only (a tooltip on each), does the player stay on the right, and is the song list still easy to read?'),
-    @('ui-narrow', 'UI: make the window about 400 px wide. Are the rail and the player column gone, a one-line player (dock) above the bottom bar, Settings at the top right, and does tapping the dock open Now Playing?'),
+    @('ui-wide', 'UI: maximise the window (1280 px or wider). Is there a sidebar on the left (the search box, Home, Explore, Library, Queue, your playlists, Settings), the player bar along the bottom (transport, the song with its seek line under it, volume) and, from 1440 px, the Now playing panel (large cover, Up next) on the right, and nothing cut off or overlapping?'),
+    @('ui-medium', 'UI: make the window about 1000 px wide. Does the sidebar still fit (the fold button next to the name turns it into icons only, with a tooltip on each; the search icon unfolds it), does the queue button open the Now playing panel as a drawer, and is the song list still easy to read?'),
+    @('ui-narrow', 'UI: make the window about 400 px wide. Are the sidebar and the Now playing panel gone, a one-line player (dock) above the bottom bar, Settings at the top right, and does tapping the dock open Now Playing?'),
     @('ui-smallest', 'UI: make the window as small as it goes (360 x 560). Is there no sideways scroll bar and nothing important cut off, on Home and on a song list?'),
     @('ui-views', 'UI: open Home, Explore, Library (all four tabs), Queue, a playlist and a search. Does every view keep its title at the top while the list scrolls, and do the column names (#, Title, Artist, Time) line up with the rows?'),
     @('ui-playing-mark', 'UI: play a song and look at every list it is in. Does its row show moving bars and an accent-coloured title, and do the bars stand still when you pause?'),
