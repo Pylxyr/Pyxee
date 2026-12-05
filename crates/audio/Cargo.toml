@@ -11,8 +11,11 @@ keywords.workspace = true
 categories.workspace = true
 
 [dependencies]
+# Integrated loudness and true peak (ITU-R BS.1770 / EBU R128): a Rust port of libebur128.
+ebur128 = "0.1.11"
 log.workspace = true
 rubato = "5.0.1"
+serde.workspace = true
 thiserror.workspace = true
 # native-certs: trust the OS certificate store (antivirus HTTPS scanning, corporate proxies)
 pyxee-net.workspace = true

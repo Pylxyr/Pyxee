@@ -82,8 +82,55 @@ pub struct PreparedTrack {
     /// How long the song is, if the caller knows (milliseconds), and where in it this track was opened.
     duration_ms: Option<u64>,
     start_ms: u64,
-    /// What this song is turned down by (volume levelling); `None` plays it as it is.
-    gain: Option<f32>,
+    /// What this song's level is multiplied by (volume levelling).
+    gain: Gain,
+}
+
+/// A song's own level. It can glide to a new value, so a song that is measured while it plays does not jump.
+#[derive(Debug, Clone, Copy)]
+struct Gain {
+    now: f32,
+    target: f32,
+    /// How much `now` moves per frame on its way to `target`.
+    step: f32,
+}
+
+impl Default for Gain {
+    fn default() -> Self {
+        Self {
+            now: 1.0,
+            target: 1.0,
+            step: 0.0,
+        }
+    }
+}
+
+/// The most a song is ever turned up or down by levelling (20 dB).
+const MAX_GAIN: f32 = 10.0;
+
+impl Gain {
+    fn clean(g: f32) -> Option<f32> {
+        g.is_finite().then(|| g.clamp(0.0, MAX_GAIN))
+    }
+
+    #[allow(clippy::float_cmp)] // exact values: 1.0 means "leave the samples alone"
+    fn apply(&mut self, samples: &mut [f32]) {
+        if self.now == 1.0 && self.target == 1.0 {
+            return;
+        }
+        for frame in samples.chunks_mut(CHANNELS) {
+            if self.now != self.target {
+                self.now = if self.now < self.target {
+                    (self.now + self.step).min(self.target)
+                } else {
+                    (self.now - self.step).max(self.target)
+                };
+            }
+            for s in frame {
+                *s *= self.now;
+            }
+        }
+    }
 }
 
 fn append_stereo(input: &[f32], channels: usize, out: &mut Vec<f32>) {
@@ -114,7 +161,7 @@ impl PreparedTrack {
             scratch: Vec::new(),
             duration_ms: None,
             start_ms: 0,
-            gain: None,
+            gain: Gain::default(),
         };
         let target = out_rate as usize * CHANNELS / PREFILL_DIVISOR;
         while !t.src_done && t.pending.len() < target {
@@ -136,11 +183,34 @@ impl PreparedTrack {
         self.start_ms = start_ms;
     }
 
-    /// Turns this song down to `gain` of its level (0 to 1) wherever it is heard: alone, joined to the next or in a
-    /// crossfade. It never turns a song up, so it cannot make one clip. 1 (or anything that is not a number) leaves the
-    /// song as it is.
+    /// Multiplies this song's level by `gain` wherever it is heard: alone, joined to the next or in a crossfade. A
+    /// gain above 1 turns it up, which the caller must only ask for when the song's peaks leave room (see levelling).
+    /// Anything that is not a number is ignored.
     pub fn set_gain(&mut self, gain: f32) {
-        self.gain = (gain.is_finite() && gain < 1.0).then_some(gain.max(0.0));
+        if let Some(g) = Gain::clean(gain) {
+            self.gain = Gain {
+                now: g,
+                target: g,
+                step: 0.0,
+            };
+        }
+    }
+
+    /// Moves this song's level to `gain` over `ms` of the song (0: at once), for a song that is already heard.
+    pub fn glide_gain(&mut self, gain: f32, ms: u32) {
+        let Some(g) = Gain::clean(gain) else { return };
+        let frames = (u64::from(ms) * u64::from(self.out_rate) / 1000).max(1) as f32;
+        self.gain.target = g;
+        self.gain.step = (g - self.gain.now).abs() / frames;
+        if ms == 0 {
+            self.gain.now = g;
+        }
+    }
+
+    /// The length the media itself states, when it does.
+    #[must_use]
+    pub fn media_duration_ms(&self) -> Option<u64> {
+        self.src.duration_ms()
     }
 
     /// How many frames this track is expected to produce in all, from the length it was given.
@@ -214,11 +284,7 @@ impl PreparedTrack {
             self.pos += take;
             n += take;
         }
-        if let Some(g) = self.gain {
-            for s in &mut out[..n] {
-                *s *= g;
-            }
-        }
+        self.gain.apply(&mut out[..n]);
         self.emitted += (n / CHANNELS) as u64;
         Ok(n)
     }
@@ -301,6 +367,21 @@ impl GaplessSource {
     /// Drops tracks waiting behind the current one (a cancelled prefetch) without touching what is playing.
     pub fn clear_queued(&mut self) {
         self.queue.clear();
+    }
+
+    /// Changes the level of the track `id`, wherever it is (playing, fading or queued). A queued track takes it at
+    /// once; one that is heard glides there over `glide_ms`. `false` when there is no such track here.
+    pub fn set_track_gain(&mut self, id: u64, gain: f32, glide_ms: u32) -> bool {
+        if let Some(t) = self.queue.iter_mut().find(|t| t.id == id) {
+            t.set_gain(gain);
+            return true;
+        }
+        let heard = self
+            .current
+            .iter_mut()
+            .chain(self.mix.iter_mut().map(|m| &mut m.incoming))
+            .find(|t| t.id == id);
+        heard.map(|t| t.glide_gain(gain, glide_ms)).is_some()
     }
 
     /// Seeks the track that is playing now (`id`) inside its open source, keeping whatever is queued behind it.

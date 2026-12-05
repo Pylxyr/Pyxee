@@ -12,7 +12,7 @@ A gapless music player for Windows and Linux that plays music found online and t
 [![CI](https://img.shields.io/github/actions/workflow/status/Pylxyr/Pyxee/ci.yml?branch=main&label=CI)](https://github.com/Pylxyr/Pyxee/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/github/license/Pylxyr/Pyxee?color=blue)](LICENSE)
 
-[Download](https://github.com/Pylxyr/Pyxee/releases/latest) &nbsp;|&nbsp; [Features](#features) &nbsp;|&nbsp; [Install](#install) &nbsp;|&nbsp; [Getting started](docs/getting-started.md) &nbsp;|&nbsp; [Privacy](docs/privacy.md) &nbsp;|&nbsp; [Help](docs/troubleshooting.md) &nbsp;|&nbsp; [Documentation](#documentation)
+[Download](https://github.com/Pylxyr/Pyxee/releases/latest) &nbsp;|&nbsp; [Features](#features) &nbsp;|&nbsp; [Credits](#credits) &nbsp;|&nbsp; [Install](#install) &nbsp;|&nbsp; [Getting started](docs/getting-started.md) &nbsp;|&nbsp; [Privacy](docs/privacy.md) &nbsp;|&nbsp; [Help](docs/troubleshooting.md) &nbsp;|&nbsp; [Documentation](#documentation)
 
 </div>
 
@@ -29,7 +29,7 @@ A gapless music player for Windows and Linux that plays music found online and t
 | **Artist pages** | **Go to artist** (in a song's menu) opens the artist's YouTube Music page: top songs, albums, singles, videos, playlists, similar artists and a biography. Play, Shuffle and Mix (a radio) start with their top songs; an album or single opens a page of its songs. |
 | **Gapless playback** | Queue songs up and let them play, one into the next. |
 | **Crossfade** | Optional: one song fades out as the next fades in (**Settings** -> **Playback**, 2 to 12 seconds). Off by default. |
-| **Even out the volume** | Turns songs that are mastered louder than most down to a common level, so the next song is not suddenly louder (**Settings** -> **Playback**). It never turns a song up. It uses the loudness YouTube states for a song, or the ReplayGain tag of a file on your PC. On by default. |
+| **Even out the volume** | Brings songs to a common loudness (**Settings** -> **Playback**, four targets). Pyxee measures each song (EBU R128) and until then uses the loudness YouTube states or the file's ReplayGain tag. A quiet song is turned up only as far as its peaks allow. On by default. |
 | **Equalizer** | Ten bands from 31 Hz to 16 kHz, a preamp and a few presets (**Settings** -> **Playback**). Off by default. |
 | **SponsorBlock** | Steps over the parts of a YouTube video that are not the song (talking, sponsor reads, subscribe reminders), as marked by the [SponsorBlock](https://sponsor.ajay.app) community. Pick the categories in **Settings** -> **Playback**. Off by default. |
 | **Your own music** | Play the music on your PC: **Library** -> **On this device**, add your music folders. Pyxee reads the tags of MP3, FLAC, Ogg, Opus, M4A, AAC and WAV files. |
@@ -108,12 +108,25 @@ The full guide covers installing, updating and troubleshooting, step by step for
 - [Windows shell integration](docs/shell.md): tray, notifications, Discord Rich Presence and Last.fm.
 - [Performance](docs/performance.md) and [measuring idle resource use](docs/measuring.md).
 
+## Credits
+
+What Pyxee builds on and learned from. The longer account is in [docs/credits.md](docs/credits.md).
+
+| Project | Licence | What Pyxee takes |
+|---|---|---|
+| [YumaPlayer](https://github.com/MuwMx/YumaPlayer) | GPL-3.0 | Ideas and behaviour: the features aimed for, how to reach YouTube's player. No code. |
+| [ArchiveTune](https://github.com/rukamori/ArchiveTune) | GPL-3.0 | Ideas and behaviour: player clients, spotting short previews, skipping SponsorBlock ranges. No code. |
+| [yt-dlp](https://github.com/yt-dlp/yt-dlp) | Unlicense | Data: its player-client table. Optionally run as a separate program; not included. |
+| [SponsorBlock](https://sponsor.ajay.app) | data CC BY-NC-SA 4.0 | Data: the marked ranges, read only. |
+| [LRCLIB](https://lrclib.net) | MIT (server) | Data: lyrics. |
+| [FFmpeg](https://ffmpeg.org) | LGPL-2.1+ | Code: decoding, linked into the app. |
+| [ebur128](https://github.com/sdroege/ebur128), a port of [libebur128](https://github.com/jiixyj/libebur128) | MIT | Code: loudness and true-peak measurement. |
+| [EBU R 128](https://tech.ebu.ch/publications/r128) and [ITU-R BS.1770](https://www.itu.int/rec/R-REC-BS.1770) | specifications | Method: how loudness is measured, the -23 LUFS and -1 dBTP levels. |
+| [Lipshitz, Wannamaker and Vanderkooy, 1992](https://www.aes.org/e-lib/browse.cfm?elib=7047) | paper | Method: dither for integer output. |
+| [Rust](https://www.rust-lang.org/), [Tauri 2](https://tauri.app/), [Svelte](https://svelte.dev/), [TypeScript](https://www.typescriptlang.org/), [Tailwind CSS](https://tailwindcss.com/) | MIT / Apache-2.0 | Code: what the app is built with. |
+
 ## License and contact
 
 Pyxee is MIT licensed (see [`LICENSE`](LICENSE)). It uses FFmpeg libraries under the LGPLv2.1 and does not include yt-dlp (if you install it, it runs as a separate program under its own licence). The full notices ship with the installer and every release.
-
-Built with [Rust](https://www.rust-lang.org/), [Tauri 2](https://tauri.app/), [Svelte](https://svelte.dev/), [TypeScript](https://www.typescriptlang.org/) and [Tailwind CSS](https://tailwindcss.com/).
-
-More in [Credits](docs/credits.md).
 
 Questions and bugs: [open an issue](https://github.com/Pylxyr/Pyxee/issues). Security problems: see [SECURITY.md](SECURITY.md).

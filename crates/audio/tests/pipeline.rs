@@ -409,35 +409,67 @@ fn volume_scales_exactly_what_the_device_receives() {
 }
 
 #[test]
-fn a_song_is_turned_down_by_its_own_gain_and_never_turned_up() {
+fn every_song_has_its_own_gain_down_or_up_and_garbage_is_ignored() {
     let (tx, _rx) = channel();
     let p = Pipeline::new(RATE, tx, Volume::new(100));
     let c = p.consumer();
     let mut loud = level_track(1, 1, 0.8);
     loud.set_gain(0.5);
-    let mut quiet = level_track(2, 1, 0.2);
-    quiet.set_gain(4.0); // asked to turn up: the song stays as it is
+    let mut quiet = level_track(2, 1, 0.1);
+    quiet.set_gain(3.0);
     let mut odd = level_track(3, 1, 0.2);
     odd.set_gain(f32::NAN);
     for t in [loud, quiet, odd] {
         p.push(t);
     }
-    sleep(Duration::from_millis(300));
-    let mut buf = vec![0f32; RATE as usize * 2];
-    assert_eq!(c.pull(&mut buf, 0), buf.len());
+    let second = RATE as usize * 2;
+    let mut buf = vec![0f32; second * 3];
+    let mut got = 0;
+    for _ in 0..500 {
+        got += c.pull(&mut buf[got..], 0);
+        if got == buf.len() {
+            break;
+        }
+        sleep(Duration::from_millis(5));
+    }
+    assert_eq!(got, buf.len());
+    for (part, want) in [(0, 0.4f32), (1, 0.3), (2, 0.2)] {
+        let range = part * second + 16..(part + 1) * second - 16;
+        assert!(
+            buf[range].iter().all(|s| (s - want).abs() < 1e-5),
+            "song {} should be at {want}",
+            part + 1
+        );
+    }
+}
+
+#[test]
+fn a_gain_that_arrives_while_a_song_is_heard_glides_instead_of_jumping() {
+    let (tx, _rx) = channel();
+    let p = Pipeline::new(RATE, tx, Volume::new(100));
+    let c = p.consumer();
+    p.push(level_track(1, 6, 0.4));
+    sleep(Duration::from_millis(200));
+    let mut before = vec![0f32; CHUNK * 2];
+    c.pull(&mut before, 0);
+    assert!(before.iter().all(|s| (s - 0.4).abs() < 1e-5));
+    p.set_track_gain(EntryId(1), 0.5, 1000);
+    // Whatever was already buffered plays as it was; then the level walks down to its new place.
+    let mut out = Vec::new();
+    let mut buf = vec![0f32; CHUNK * 2];
+    while out.len() < RATE as usize * 2 * 4 {
+        let n = c.pull(&mut buf, 0);
+        out.extend_from_slice(&buf[..n]);
+        sleep(Duration::from_millis(2));
+    }
     assert!(
-        buf[..RATE as usize * 2 - 16]
-            .iter()
-            .all(|s| (s - 0.4).abs() < 1e-5),
-        "0.8 x 0.5 = 0.4, got {:?}",
-        &buf[..4]
+        out.windows(3).all(|w| (w[2] - w[0]).abs() < 0.001),
+        "no jump anywhere"
     );
-    let mut rest = vec![0f32; RATE as usize * 4];
-    let got = c.pull(&mut rest, 0);
-    assert!(got > 0);
     assert!(
-        rest[..got].iter().all(|s| (s - 0.2).abs() < 1e-5),
-        "the next two songs play untouched"
+        (out[out.len() - 1] - 0.2).abs() < 1e-5,
+        "{}",
+        out[out.len() - 1]
     );
 }
 

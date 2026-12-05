@@ -252,6 +252,21 @@ describe('Playback settings', () => {
     await waitFor(() => expect(mock.leveling).toBe(true));
   });
 
+  it('the loudness target reaches the audio engine and is offered only while levelling is on', async () => {
+    prefs.setLeveling(true);
+    prefs.setLevelTarget(-14);
+    const section = await openPlayback();
+    const select = within(section).getByLabelText('Loudness target') as HTMLSelectElement;
+    expect(select.value).toBe('-14');
+    await fireEvent.change(select, { target: { value: '-23' } });
+    await waitFor(() => expect(mock.levelTarget).toBe(-23));
+    prefs.setLevelTarget(-5);
+    expect(prefs.levelTarget).toBe(-14);
+    prefs.setLeveling(false);
+    await waitFor(() => expect(within(section).queryByLabelText('Loudness target')).toBeNull());
+    prefs.setLeveling(true);
+  });
+
   it('only the offered lengths are kept, and a damaged stored value means off', () => {
     prefs.setCrossfade(7);
     expect([6, 8]).toContain(prefs.crossfade);

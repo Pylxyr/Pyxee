@@ -6,7 +6,7 @@
   import { sleep } from '$lib/sleep.svelte';
   import { sleepLabel } from '$lib/lyrics';
   import { shellSettings } from '$lib/shell.svelte';
-  import { CROSSFADE_SECONDS, prefs } from '$lib/prefs.svelte';
+  import { CROSSFADE_SECONDS, prefs, LEVEL_TARGETS } from '$lib/prefs.svelte';
   import { UI_SCALES, type UiScale } from '$lib/uiscale';
   import { hasOwnWindow } from '$lib/windowControls';
   import { platform } from '$lib/platform.svelte';
@@ -150,10 +150,19 @@
             </label>
             <Toggle
               label="Even out the volume"
-              hint="Turns songs that are mastered louder than most down to a common level, so the next song is not suddenly louder. It never turns a song up. It uses the loudness YouTube states for a song, or the ReplayGain tag of a file on this PC; a song with neither plays as it is. Heard from the next song on."
+              hint="Brings songs to a common loudness, so the next one is not suddenly louder or quieter. Pyxee measures each song as it loads (EBU R128) and remembers the result. Until then it goes by what YouTube states, or the ReplayGain tag of a file on this PC. A quiet song is turned up only as far as its peaks leave room, so nothing clips."
               checked={prefs.leveling}
               onchange={(on) => prefs.setLeveling(on)}
             />
+            {#if prefs.leveling}
+              <label class="setting-hint block px-3">
+                Loudness target
+                <select class="field mt-1" aria-label="Loudness target" value={String(prefs.levelTarget)} onchange={(e) => prefs.setLevelTarget(Number(e.currentTarget.value))}>
+                  {#each LEVEL_TARGETS as t (t.lufs)}<option value={String(t.lufs)}>{t.label}</option>{/each}
+                </select>
+                <span class="mt-1 block">Normal matches what most streaming services play at. Quieter targets keep more of the difference between a song's soft and loud parts.</span>
+              </label>
+            {/if}
             <OutputDevice />
           </section>
           <EqSection />

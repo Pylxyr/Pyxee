@@ -5,6 +5,7 @@ const KEY = 'pyxee.volume';
 const SCALE_KEY = 'pyxee.uiScale';
 const FADE_KEY = 'pyxee.crossfade';
 const LEVELING_KEY = 'pyxee.leveling';
+const LEVEL_TARGET_KEY = 'pyxee.levelTarget';
 const YTDLP_KEY = 'pyxee.useYtdlp';
 const UPDATE_START_KEY = 'pyxee.checkUpdatesAtStart';
 const SIDE_KEY = 'pyxee.sideCollapsed';
@@ -21,7 +22,25 @@ function loadFade(): number {
   }
 }
 
-/** Whether loud songs are turned down to a common level. On unless the person turned it off: it never turns a song up. */
+/** The loudness targets offered (LUFS), loudest first. -23 is the EBU R128 level for broadcast. */
+export const LEVEL_TARGETS = [
+  { lufs: -11, label: 'Loud (-11 LUFS)' },
+  { lufs: -14, label: 'Normal (-14 LUFS)' },
+  { lufs: -19, label: 'Quiet (-19 LUFS)' },
+  { lufs: -23, label: 'Broadcast (-23 LUFS, EBU R128)' },
+] as const;
+const DEFAULT_LEVEL_TARGET = -14;
+
+function loadLevelTarget(): number {
+  try {
+    const v = Number(localStorage.getItem(LEVEL_TARGET_KEY));
+    return LEVEL_TARGETS.some((t) => t.lufs === v) ? v : DEFAULT_LEVEL_TARGET;
+  } catch {
+    return DEFAULT_LEVEL_TARGET;
+  }
+}
+
+/** Whether songs are brought to a common level. On unless the person turned it off. */
 function loadLeveling(): boolean {
   try {
     return localStorage.getItem(LEVELING_KEY) !== 'false';
@@ -90,12 +109,23 @@ class Prefs {
       /* ignore */
     }
   }
-  /** Turn loud songs down to a common level (Settings -> Playback). Pushed to the audio engine; heard from the next song. */
+  /** Bring songs to a common level (Settings -> Playback). Pushed to the audio engine, which applies it at once. */
   leveling = $state(loadLeveling());
   setLeveling(on: boolean) {
     this.leveling = on;
     try {
       localStorage.setItem(LEVELING_KEY, String(on));
+      persist.touch();
+    } catch {
+      /* ignore */
+    }
+  }
+  /** The loudness songs are brought to while `leveling` is on (LUFS). */
+  levelTarget = $state(loadLevelTarget());
+  setLevelTarget(lufs: number) {
+    this.levelTarget = LEVEL_TARGETS.some((t) => t.lufs === lufs) ? lufs : DEFAULT_LEVEL_TARGET;
+    try {
+      localStorage.setItem(LEVEL_TARGET_KEY, String(this.levelTarget));
       persist.touch();
     } catch {
       /* ignore */

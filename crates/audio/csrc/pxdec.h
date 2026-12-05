@@ -19,6 +19,8 @@ typedef int64_t (*px_size_fn)(void *opaque);
 PxDec *px_open(void *opaque, px_read_fn rd, px_seek_fn sk, px_size_fn sz, int *err, int *io_failed);
 
 int px_sample_rate(const PxDec *d);
+/* The song's length as the container states it (FLAC, WAV, MP4, WebM...), or -1 when it would only be a guess. */
+int64_t px_duration_ms(const PxDec *d);
 int px_source_channels(const PxDec *d);
 /* 1 for AAC streams, whose containers often carry no (or incomplete) encoder delay/padding data. */
 int px_is_aac(const PxDec *d);

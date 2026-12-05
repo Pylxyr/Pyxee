@@ -24,6 +24,7 @@ function stub(initial: PlayerStateDto = EMPTY_STATE) {
     setVolume: async () => {},
     setCrossfade: async () => {},
     setLeveling: async () => {},
+    setLevelTarget: async () => {},
     setYtdlp: async () => {},
     devCatalog: async () => DEMO_TRACKS,
     search: async () => ({ items: [] }),

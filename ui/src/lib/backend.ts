@@ -102,8 +102,10 @@ export interface Backend extends LibraryBackend {
   setVolume(percent: number): Promise<void>;
   /** Seconds one song fades into the next, 0 (off) to 12. Songs that end by themselves fade; skips and seeks stay instant. */
   setCrossfade(seconds: number): Promise<void>;
-  /** Whether songs louder than the reference level are turned down to it, from the next song on. */
+  /** Whether songs are brought to a common loudness. What is playing follows at once. */
   setLeveling(on: boolean): Promise<void>;
+  /** The loudness (LUFS) they are brought to. */
+  setLevelTarget(lufs: number): Promise<void>;
   /** Whether a yt-dlp that is found may be run. Off by default. */
   setYtdlp(on: boolean): Promise<void>;
   /** Makes the native window frame and backdrop follow the chosen theme; `null` follows the system again. */
@@ -229,6 +231,7 @@ export async function tauriBackend(): Promise<Backend> {
     setVolume: (percent) => invoke<void>('set_volume', { percent: Math.round(percent) }),
     setCrossfade: (seconds) => invoke<void>('set_crossfade', { seconds: Math.round(seconds) }),
     setLeveling: (on) => invoke<void>('set_leveling', { on }),
+    setLevelTarget: (lufs) => invoke<void>('set_level_target', { lufs }),
     setYtdlp: (on) => invoke<void>('set_ytdlp', { on }),
     setWindowTheme: (theme) => invoke<void>('set_window_theme', { theme }).catch(() => {}),
     setWindowTint: (tint) =>

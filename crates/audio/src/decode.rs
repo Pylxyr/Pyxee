@@ -13,6 +13,11 @@ pub trait SampleSource: Send {
     fn channels(&self) -> usize;
     /// Appends decoded interleaved samples to `out`. `Ok(false)` means end of stream.
     fn read(&mut self, out: &mut Vec<f32>) -> Result<bool, AudioError>;
+    /// The song's length as the media itself states it (a FLAC's sample count, a container's duration). `None` when
+    /// it does not say, or would only be guessed from the bit rate.
+    fn duration_ms(&self) -> Option<u64> {
+        None
+    }
     /// Jumps to `ms` before further reads. Sources that cannot do it in place return an error
     /// and the caller re-opens them at the offset instead.
     fn seek_ms(&mut self, _ms: u64) -> Result<(), AudioError> {
@@ -31,6 +36,71 @@ pub trait ByteSource: Read + Seek + Send {
 impl ByteSource for std::fs::File {
     fn byte_len(&self) -> Option<u64> {
         self.metadata().ok().map(|m| m.len())
+    }
+}
+
+/// A whole file held in memory as the pieces it arrived in (see `crate::http::CompletionHook`), so it can be read
+/// again, for example to measure it, without copying or downloading it.
+pub struct ChunkSource {
+    chunks: Vec<std::sync::Arc<Vec<u8>>>,
+    /// Where each chunk starts.
+    starts: Vec<u64>,
+    len: u64,
+    pos: u64,
+}
+
+impl ChunkSource {
+    #[must_use]
+    pub fn new(chunks: &[std::sync::Arc<Vec<u8>>]) -> Self {
+        let mut len = 0u64;
+        let starts = chunks
+            .iter()
+            .map(|c| {
+                let at = len;
+                len += c.len() as u64;
+                at
+            })
+            .collect();
+        Self {
+            chunks: chunks.to_vec(),
+            starts,
+            len,
+            pos: 0,
+        }
+    }
+}
+
+impl Read for ChunkSource {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if self.pos >= self.len || buf.is_empty() {
+            return Ok(0);
+        }
+        // The last chunk that starts at or before the position (empty chunks never win over a later one).
+        let i = self.starts.partition_point(|s| *s <= self.pos) - 1;
+        let from = (self.pos - self.starts[i]) as usize;
+        let chunk = &self.chunks[i];
+        let n = buf.len().min(chunk.len() - from);
+        buf[..n].copy_from_slice(&chunk[from..from + n]);
+        self.pos += n as u64;
+        Ok(n)
+    }
+}
+
+impl Seek for ChunkSource {
+    fn seek(&mut self, from: SeekFrom) -> std::io::Result<u64> {
+        let to = match from {
+            SeekFrom::Start(n) => Some(n),
+            SeekFrom::Current(d) => self.pos.checked_add_signed(d),
+            SeekFrom::End(d) => self.len.checked_add_signed(d),
+        };
+        self.pos = to.ok_or_else(|| std::io::Error::other("seek before the start"))?;
+        Ok(self.pos)
+    }
+}
+
+impl ByteSource for ChunkSource {
+    fn byte_len(&self) -> Option<u64> {
+        Some(self.len)
     }
 }
 
@@ -57,6 +127,7 @@ mod ffi {
         ) -> *mut PxDec;
         pub fn px_sample_rate(d: *const PxDec) -> c_int;
         pub fn px_is_aac(d: *const PxDec) -> c_int;
+        pub fn px_duration_ms(d: *const PxDec) -> i64;
         pub fn px_read(
             d: *mut PxDec,
             samples: *mut *const f32,
@@ -341,6 +412,12 @@ impl SampleSource for LibavSource {
     }
     fn channels(&self) -> usize {
         crate::CHANNELS
+    }
+
+    fn duration_ms(&self) -> Option<u64> {
+        // SAFETY: `dec` is a live decoder.
+        let ms = unsafe { ffi::px_duration_ms(self.dec) };
+        u64::try_from(ms).ok().filter(|ms| *ms > 0)
     }
 
     fn seek_ms(&mut self, ms: u64) -> Result<(), AudioError> {

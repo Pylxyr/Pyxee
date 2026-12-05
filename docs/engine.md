@@ -55,13 +55,24 @@
    offset and the pre-decoded next track is re-queued.
 
 6. Volume levelling (on by default; **Settings -> Playback**, **Even out the volume**; `crates/app/src/leveling.rs`).
-   Songs are mastered at very different levels, so a song whose loudness is known and above the reference is turned down
-   by that much (at most 20 dB) as its track is opened (`PreparedTrack::set_gain`, applied where the samples leave the
-   decoder, so gapless joins and crossfades need nothing extra). It never turns a song up, so it cannot clip, and a song
-   whose loudness is unknown plays as it is. The loudness is `loudnessDb` from `YouTube`'s own answer (some clients
-   state it and some do not, see `docs/development.md`; a song that yt-dlp found has none), kept beside a song kept for offline play, or, for a file on this PC, its
-   ReplayGain track gain shifted 4 dB (ReplayGain aims for -18 LUFS, YouTube's reference is -14). The switch is read when a
-   song is opened, so a change is heard from the next song.
+   Every song is brought to a loudness target: -14 LUFS unless another is chosen (-11, -19, or -23, the EBU R128
+   broadcast level). The gain is applied where the samples leave the decoder (`PreparedTrack::set_gain`), so gapless
+   joins and crossfades need nothing extra. What is known about a song, best first:
+   - Pyxee's own measurement (below): the song is moved to the target, down by at most 20 dB or up by at most 12 dB,
+     and up only as far as its true peak stays at or below -1 dBTP.
+   - What the source states: `loudnessDb` from `YouTube`'s answer (relative to -14 LUFS; some clients state it and some
+     do not, see `docs/development.md`), kept beside a song kept for offline play, or, for a file on this PC, its
+     ReplayGain track gain shifted 4 dB (ReplayGain aims for -18 LUFS). Without a peak, this only ever turns down.
+   - Nothing: the song plays as it is.
+
+   **Measuring** (`crates/audio/src/analysis.rs`, `crates/app/src/analyzer.rs`): while levelling is on, a file on this PC
+   is measured when it is opened, and a stream once all of it has arrived (the whole of a song is downloaded ahead of
+   the decoder), on one background thread. Integrated loudness and true peak follow ITU-R BS.1770 / EBU R128 (the
+   `ebur128` crate). The same pass records where the sound begins and ends. Results are kept in the `analysis` cache
+   folder, one small file per *source* (a video's WebM and M4A streams are separate; a file is identified by path, size
+   and modified time), at most 4000. A song measured for the first time while it is heard eases to the new level over
+   4 s, unless the source stated a loudness: then it stays at that level for this play. Changing the setting or the
+   target is heard within the buffered couple of seconds.
 
 7. Crossfade (off by default; **Settings -> Playback**, 0 to 12 s; `Crossfade` in `crates/audio/src/pipeline.rs`, the mixing in
    `GaplessSource::fill_with`). During the last seconds of a song the queued one starts under it and the two are mixed with an
@@ -100,6 +111,14 @@ The slider (0-100) is sent to the engine at start-up and on every change (`set_v
 gain of percent squared (50% is -12 dB, which sounds like "half as loud") and ramps from the previous gain across each buffer,
 so changing it never clicks. While nothing is playing the gain simply follows the setting, so a quiet setting never blips loudly
 at the start of the next track (this bug was caught by a test). Muting keeps tracks advancing and announced; only the sound stops.
+
+## Output sample format
+Decoding and mixing are 32-bit float. When the device takes integers (8 or 16 bit, or packed 24 bit), the output adds
+triangular (TPDF) dither of one step before rounding, which keeps the rounding error from following the signal
+(Lipshitz, Wannamaker and Vanderkooy, "Quantization and Dither: A Theoretical Survey", J. Audio Eng. Soc. 40, 1992).
+A buffer that already sits exactly on the device's steps (a 16-bit file at full volume with nothing applied) is passed
+through bit for bit (`Dither` in `crates/audio/src/output.rs`). A FLAC file that states its length reports it from the
+decoder (`px_duration_ms`), so a file without tags can still crossfade.
 
 ## SponsorBlock
 Off by default (**Settings -> Playback**; `ShellSettings::sponsorblock` in `shell.json`: on/off, categories, optional server). For a

@@ -210,6 +210,57 @@ impl DeviceInfo {
     }
 }
 
+/// Triangular (TPDF) dither of one step of an integer device format, so that rounding to it adds a steady, faint noise
+/// instead of distortion that follows the music (see Lipshitz, Wannamaker and Vanderkooy, "Quantization and Dither",
+/// J. Audio Eng. Soc. 40, 1992). Audio that already sits exactly on the device's steps (a 16-bit file played at full
+/// volume on a 16-bit device, or silence) is passed on untouched, so it stays bit-exact.
+pub(crate) struct Dither {
+    /// The value of one step is `1 / scale`.
+    scale: f32,
+    state: u32,
+}
+
+impl Dither {
+    pub(crate) fn new(bits: u32) -> Self {
+        Self {
+            scale: (1u32 << (bits - 1)) as f32,
+            state: 0x9E37_79B9,
+        }
+    }
+
+    /// The dither for a device format that has integer steps coarse enough to matter (up to 24 bits).
+    fn for_format(format: SampleFormat) -> Option<Self> {
+        match format {
+            SampleFormat::I8 | SampleFormat::U8 => Some(Self::new(8)),
+            SampleFormat::I16 | SampleFormat::U16 => Some(Self::new(16)),
+            SampleFormat::I24 | SampleFormat::U24 => Some(Self::new(24)),
+            _ => None,
+        }
+    }
+
+    /// Uniform in [0, 1) (xorshift32: cheap, and its quality is far beyond what dither needs).
+    fn uniform(&mut self) -> f32 {
+        let mut x = self.state;
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        self.state = x;
+        (x >> 8) as f32 / (1u32 << 24) as f32
+    }
+
+    /// Rounds `samples` to the device's steps, with dither unless they are on the steps already.
+    pub(crate) fn apply(&mut self, samples: &mut [f32]) {
+        let scale = self.scale;
+        if samples.iter().all(|s| (s * scale).fract() == 0.0) {
+            return;
+        }
+        for s in samples {
+            let noise = self.uniform() - self.uniform();
+            *s = (*s * scale + noise).round() / scale;
+        }
+    }
+}
+
 /// What every device callback needs, whatever the device's sample format.
 struct Feed {
     consumer: Consumer,
@@ -227,6 +278,7 @@ fn build<T: SizedSample + Default>(
 ) -> Result<Stream, cpal::Error> {
     let ch = usize::from(cfg.channels);
     let mut scratch: Vec<f32> = Vec::with_capacity(16 * 1024);
+    let mut dither = Dither::for_format(T::FORMAT);
     device.build_output_stream(
         cfg,
         move |data: &mut [T], info| {
@@ -234,6 +286,9 @@ fn build<T: SizedSample + Default>(
             let latency = latency_frames(info, feed.rate);
             scratch.resize(data.len() / ch * 2, 0.0);
             feed.consumer.pull(&mut scratch, latency);
+            if let Some(d) = dither.as_mut() {
+                d.apply(&mut scratch);
+            }
             spread(&scratch, ch, data.chunks_exact_mut(ch), &conv);
         },
         fail,
@@ -419,5 +474,30 @@ mod tests {
     fn the_output_may_move_between_threads() {
         fn needs<T: Send + Sync>() {}
         needs::<Output>();
+    }
+
+    #[test]
+    fn dither_leaves_audio_on_the_device_steps_bit_exact() {
+        let mut d = Dither::new(16);
+        let mut s: Vec<f32> = (-5..5).map(|i| i as f32 / 32_768.0).collect();
+        let before = s.clone();
+        d.apply(&mut s);
+        assert_eq!(s, before);
+    }
+
+    #[test]
+    fn dither_keeps_a_level_below_one_step_alive_on_average() {
+        // A constant quarter of a step: rounding alone would turn it into silence; with TPDF dither its mean survives
+        // and every sample is on the device's steps.
+        let step = 1.0 / 32_768.0;
+        let mut d = Dither::new(16);
+        let mut s = vec![0.25 * step; 200_000];
+        d.apply(&mut s);
+        let mean = s.iter().sum::<f32>() / s.len() as f32 / step;
+        assert!((mean - 0.25).abs() < 0.01, "{mean}");
+        for v in &s {
+            let k = v / step;
+            assert!((k - k.round()).abs() < 1e-3 && k.abs() <= 2.0, "{k}");
+        }
     }
 }

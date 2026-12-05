@@ -23,6 +23,7 @@ function controllable() {
     setVolume: async () => {},
     setCrossfade: async () => {},
     setLeveling: async () => {},
+    setLevelTarget: async () => {},
     setYtdlp: async () => {},
     devCatalog: async () => [],
     search: (query, filter) => new Promise((resolve, reject) => void pending.push({ query, filter, resolve, reject })),

@@ -126,6 +126,19 @@ fail:
 }
 
 int px_sample_rate(const PxDec *d) { return d->rate; }
+
+/* The song's length in milliseconds as the container states it, or -1. FLAC (STREAMINFO's sample count), WAV, MP4 and
+ * Matroska/WebM write it down; for raw MP3 and ADTS libav only guesses it from the bit rate, so no length is given. */
+int64_t px_duration_ms(const PxDec *d) {
+    const char *name = d->fmt->iformat->name;
+    if (strcmp(name, "mp3") == 0 || strcmp(name, "aac") == 0) return -1;
+    const AVStream *st = d->fmt->streams[d->stream];
+    if (st->duration != AV_NOPTS_VALUE && st->duration > 0)
+        return av_rescale_q(st->duration, st->time_base, (AVRational){1, 1000});
+    if (d->fmt->duration != AV_NOPTS_VALUE && d->fmt->duration > 0)
+        return av_rescale(d->fmt->duration, 1000, AV_TIME_BASE);
+    return -1;
+}
 int px_source_channels(const PxDec *d) { return d->src_channels; }
 int px_is_aac(const PxDec *d) { return d->is_aac; }
 

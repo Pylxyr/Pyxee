@@ -94,6 +94,15 @@ pub fn lyrics_cache_dir(
         .map(|dir| dir.join(LYRICS_CACHE))
 }
 
+/// The folder that holds what was measured about songs, inside the folder it is given.
+pub const ANALYSIS: &str = "analysis";
+
+/// Where song measurements go: with the other caches (see [`audio_cache_dir`]). Losing them only means measuring again.
+#[must_use]
+pub fn analysis_dir(portable_data: Option<&Path>, system_cache: Option<&Path>) -> Option<PathBuf> {
+    portable_data.or(system_cache).map(|dir| dir.join(ANALYSIS))
+}
+
 /// The folder that holds yt-dlp's own cache, inside the folder it is given.
 pub const YTDLP_CACHE: &str = "yt-dlp";
 
@@ -333,6 +342,11 @@ mod tests {
         );
         assert_eq!(lyrics_cache_dir(None, None), None);
         assert_ne!(LYRICS_CACHE, AUDIO_CACHE, "they must not share a folder");
+        assert_eq!(
+            analysis_dir(None, Some(Path::new("c"))),
+            Some(Path::new("c").join(ANALYSIS))
+        );
+        assert_eq!(analysis_dir(None, None), None);
     }
 
     #[test]

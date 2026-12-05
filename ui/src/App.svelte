@@ -106,9 +106,12 @@
     if (player.ready) void player.setCrossfade(prefs.crossfade);
   });
 
-  // And whether loud songs are turned down to a common level (Settings -> Playback).
+  // And whether songs are brought to a common level, and which one (Settings -> Playback).
   $effect(() => {
     if (player.ready) void player.setLeveling(prefs.leveling);
+  });
+  $effect(() => {
+    if (player.ready) void player.setLevelTarget(prefs.levelTarget);
   });
 
   // And whether a yt-dlp that is found may be used (Settings -> Updates). Off until turned on.

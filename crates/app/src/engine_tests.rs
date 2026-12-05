@@ -2,8 +2,10 @@
 //! and a test "device" that pulls audio. Proves what the user would hear: order, gaplessness, skipping,
 //! seeking, failures, radio, and recovery from an expired stream URL.
 
+use crate::analyzer::Analyzer;
 use crate::audio_cache::AudioCache;
 use crate::engine::{Engine, Host};
+use crate::leveling::Leveling;
 use pyxee_audio::eq::EqControl;
 use pyxee_audio::gap::find_gaps;
 use pyxee_audio::pipeline::{Consumer, Crossfade, Volume};
@@ -1841,4 +1843,129 @@ fn a_part_that_runs_to_the_end_goes_on_to_the_next_song() {
         (2.9..3.6).contains(&heard),
         "1.1 s of the first and all 2 s of the second: heard {heard} s"
     );
+}
+
+// ---- loudness ---------------------------------------------------------------------------------
+
+/// The loudest sample in the part of what the device took that begins `from` (0.0 to 1.0) of the way through.
+fn peak_at(r: &Rig, from: f64) -> f32 {
+    let start = (r.samples.len() as f64 * from) as usize / 2 * 2;
+    r.samples[start..(start + 9_600).min(r.samples.len())]
+        .iter()
+        .fold(0.0, |m, s| m.max(s.abs()))
+}
+
+fn wav_stream(url: String) -> TestSource {
+    TestSource {
+        related: Vec::new(),
+        resolve: Box::new(move |_| {
+            Ok(StreamInfo {
+                url: url.clone(),
+                ext: "wav".into(),
+                ..Default::default()
+            })
+        }),
+    }
+}
+
+/// Plays a 20 s tone from a local server to its end, as the `YouTube` song `yt:loudloudlou`.
+fn play_tone(analyzer: &Arc<Analyzer>, leveling: &Leveling, during: impl Fn(&Rig)) -> Rig {
+    let url = serve(
+        make_wav(20),
+        usize::MAX,
+        Arc::new(AtomicBool::new(true)),
+        Duration::ZERO,
+    );
+    let mut r = Rig::new(wav_stream(url));
+    r.speed = 3.0;
+    r.engine.set_leveling(leveling.clone());
+    r.engine.set_analyzer(Arc::clone(analyzer));
+    r.cmd(Command::SetAutoplay(false));
+    let mut t = Track::new("yt:loudloudlou", "Tone", "x");
+    t.duration_ms = Some(20_000);
+    r.cmd(Command::PlayTracks {
+        tracks: vec![t],
+        start: 0,
+    });
+    assert!(r.run_until(10, |r| r.samples.len() > 48_000 * 2 * 8));
+    during(&r);
+    assert!(
+        r.run_until(30, |r| r.snapshot().transport == Transport::Idle
+            && !r.samples.is_empty())
+    );
+    r
+}
+
+#[test]
+fn a_song_is_measured_while_it_plays_and_starts_at_the_right_level_ever_after() {
+    let analyzer = Analyzer::new(None);
+    let leveling = Leveling::default();
+
+    // The first time nothing is known: it starts as it is, and eases to the target once it has been measured.
+    let first = play_tone(&analyzer, &leveling, |_| {});
+    let measured = analyzer
+        .get("yt-loudloudlou-wav")
+        .expect("the stream was measured once it had arrived");
+    let lufs = f64::from(measured.loudness_lufs.unwrap());
+    let wanted = 10f64.powf((-14.0 - lufs) / 20.0) as f32;
+    assert!(wanted < 0.7, "the tone is loud: {lufs} LUFS");
+    let (early, late) = (peak_at(&first, 0.001), peak_at(&first, 0.95));
+    assert!(
+        (late / early - wanted).abs() < 0.02,
+        "from {early} to {late}, wanted a factor of {wanted}"
+    );
+    // The loudest sample of each stretch of just over one period of the 440 Hz tone.
+    let envelope: Vec<f32> = first
+        .samples
+        .chunks(220)
+        .filter(|w| w.len() == 220)
+        .map(|w| w.iter().fold(0.0f32, |m, s| m.max(s.abs())))
+        .collect();
+    assert!(
+        envelope
+            .windows(2)
+            .all(|p| (p[1] - p[0]).abs() < early * 0.02),
+        "the level moves gradually, never in a step"
+    );
+
+    // Now it is known, so the very first sample is at the target.
+    let second = play_tone(&analyzer, &leveling, |_| {});
+    assert!(
+        (peak_at(&second, 0.001) / early - wanted).abs() < 0.02,
+        "{} vs {early}",
+        peak_at(&second, 0.001)
+    );
+
+    // And a new target is heard in the song that is playing.
+    let third = play_tone(&analyzer, &leveling, |_| leveling.set_target(-23.0));
+    let quieter = peak_at(&third, 0.95) / peak_at(&third, 0.001);
+    assert!(
+        (quieter - 10f32.powf(-9.0 / 20.0)).abs() < 0.02,
+        "9 dB quieter: {quieter}"
+    );
+}
+
+#[test]
+fn nothing_is_measured_while_levelling_is_off() {
+    let analyzer = Analyzer::new(None);
+    let r = play_tone(&analyzer, &Leveling::new(false), |_| {});
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(analyzer.get("yt-loudloudlou-wav").is_none());
+    assert!((peak_at(&r, 0.95) / peak_at(&r, 0.001) - 1.0).abs() < 0.01);
+}
+
+#[test]
+fn a_file_on_this_pc_is_measured_when_it_is_opened() {
+    let analyzer = Analyzer::new(None);
+    let mut r = Rig::new(TestSource::local());
+    r.engine.set_analyzer(Arc::clone(&analyzer));
+    r.cmd(Command::SetAutoplay(false));
+    let track = file_track("a_44k.flac");
+    let path = fixture("a_44k.flac").display().to_string();
+    let identity = crate::analyzer::identity(&track.key, &path, "flac").unwrap();
+    r.cmd(Command::PlayTracks {
+        tracks: vec![track],
+        start: 0,
+    });
+    assert!(r.run_until(20, |_| analyzer.get(&identity).is_some()));
 }

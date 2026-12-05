@@ -375,10 +375,16 @@ pub fn set_volume(state: State<AppState>, percent: u8) {
     state.volume.set_percent(percent);
 }
 
-/// Turns volume levelling on or off. It is applied to each song as it is opened, so it is heard from the next one.
+/// Turns volume levelling on or off. What is playing follows at once.
 #[tauri::command]
 pub fn set_leveling(state: State<AppState>, on: bool) {
     state.leveling.set(on);
+}
+
+/// The loudness (LUFS) levelling brings songs to. What is playing follows at once.
+#[tauri::command]
+pub fn set_level_target(state: State<AppState>, lufs: f64) {
+    state.leveling.set_target(lufs);
 }
 
 /// Lets Pyxee run a yt-dlp that is found (on) or never starts one (off, the default). Read before every run, so a

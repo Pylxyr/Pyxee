@@ -186,6 +186,7 @@ export class PlayerStore {
   setVolume = (percent: number): Promise<void> => this.#backend?.setVolume(percent) ?? Promise.resolve();
   setCrossfade = (seconds: number): Promise<void> => this.#backend?.setCrossfade(seconds) ?? Promise.resolve();
   setLeveling = (on: boolean): Promise<void> => this.#backend?.setLeveling(on) ?? Promise.resolve();
+  setLevelTarget = (lufs: number): Promise<void> => this.#backend?.setLevelTarget(lufs) ?? Promise.resolve();
   setYtdlp = (on: boolean): Promise<void> => this.#backend?.setYtdlp(on) ?? Promise.resolve();
   toggle = () => this.dispatch({ type: 'toggle' });
   next = () => this.dispatch({ type: 'next' });

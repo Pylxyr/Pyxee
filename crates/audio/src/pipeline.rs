@@ -166,6 +166,7 @@ struct Inner {
 enum Change {
     Push(Box<PreparedTrack>),
     ClearQueued,
+    Gain { id: u64, gain: f32, glide_ms: u32 },
 }
 
 /// What the producer thread sleeps on, on every OS: it blocks until something changes (a track was queued, the buffer
@@ -392,6 +393,17 @@ impl Pipeline {
         self.shared.wake.notify();
     }
 
+    /// Changes the level of a track that was pushed (see `GaplessSource::set_track_gain`). Like `push`, it takes
+    /// effect when the producer next looks, and never waits for it. A track that is gone is left alone.
+    pub fn set_track_gain(&self, id: EntryId, gain: f32, glide_ms: u32) {
+        lock(&self.shared.pending).push(Change::Gain {
+            id: id.0,
+            gain,
+            glide_ms,
+        });
+        self.shared.wake.notify();
+    }
+
     /// Drops everything queued and everything already buffered, immediately.
     pub fn flush(&self) {
         // The producer holds the source lock while it reads, and a read can wait on a stalled stream for a
@@ -513,6 +525,9 @@ fn apply_pending(s: &Shared, src: &mut GaplessSource) {
         match change {
             Change::Push(t) => src.push(*t),
             Change::ClearQueued => src.clear_queued(),
+            Change::Gain { id, gain, glide_ms } => {
+                src.set_track_gain(id, gain, glide_ms);
+            }
         }
     }
     s.queued_tracks.store(src.queued(), Ordering::Relaxed);

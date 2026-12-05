@@ -5,6 +5,7 @@
     windows_subsystem = "windows"
 )]
 
+mod analyzer;
 mod audio_cache;
 mod commands;
 mod dto;
@@ -290,6 +291,11 @@ fn main() {
                     system_cache.as_deref(),
                 )),
             ));
+            // What was measured about songs (loudness, where they start and end), so each is measured once.
+            app.manage(analyzer::Analyzer::new(pyxee_shell::datadir::analysis_dir(
+                portable_dir,
+                system_cache.as_deref(),
+            )));
             app.manage(shell::ShellState::load(
                 data_dir.as_ref().map(|d| d.join("shell.json")),
             ));
@@ -381,6 +387,7 @@ fn main() {
             commands::set_volume,
             commands::set_crossfade,
             commands::set_leveling,
+            commands::set_level_target,
             commands::set_ytdlp,
             commands::get_log_info,
             commands::perf_enabled,

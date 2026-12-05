@@ -5,6 +5,7 @@
 //! Heavy work (resolve, open, prefill) runs on short-lived worker threads and comes back through a
 //! channel tagged with a generation, so results for a track the user already skipped are dropped.
 
+use crate::analyzer::{self, Analyzer, Input};
 use crate::audio_cache::AudioCache;
 use crate::leveling::Leveling;
 use crate::sponsor::SponsorBlock;
@@ -38,6 +39,10 @@ const BUSY_AFTER_COMMAND: Duration = Duration::from_secs(2);
 const NEAR_END_MS: u64 = 4_000;
 /// A part to step over that ends this close to the end of the song takes the player to the next song instead.
 const END_JOIN_MS: u64 = 500;
+/// How long the level of a song that is already heard takes to move: after it was measured for the first time (slowly
+/// enough to pass unnoticed), and after the listener changed a levelling setting (quickly enough to answer them).
+const MEASURED_GLIDE_MS: u32 = 4_000;
+const SETTING_GLIDE_MS: u32 = 300;
 
 /// Where the engine reports to. The app forwards these to the `Player`.
 pub trait Host: Send + Sync + 'static {
@@ -119,7 +124,11 @@ enum Work {
         token: u64,
         id: EntryId,
         purpose: Purpose,
-        result: Result<Box<PreparedTrack>, Failure>,
+        result: Result<(Box<PreparedTrack>, SongLevel), Failure>,
+    },
+    /// A source finished being measured (see `crate::analyzer`).
+    Analyzed {
+        identity: String,
     },
     /// The stream's own metadata, sent as soon as a stream opened (even if the user has moved on).
     Details {
@@ -135,6 +144,31 @@ enum Work {
 }
 
 type UrlCache = Arc<Mutex<HashMap<String, (StreamInfo, Instant)>>>;
+
+/// What is known about how loud the source of an opened track is.
+#[derive(Debug, Clone, Default)]
+struct SongLevel {
+    /// The identity its measurement is kept under (see `crate::analyzer`).
+    identity: Option<String>,
+    /// How far above the reference level the source says it is.
+    hint_db: Option<f64>,
+}
+
+/// Where songs are sent to be measured.
+#[derive(Clone)]
+struct Measure {
+    analyzer: Arc<Analyzer>,
+    done: Sender<Work>,
+}
+
+impl Measure {
+    fn submit(&self, identity: &str, input: Input) {
+        let (done, name) = (self.done.clone(), identity.to_string());
+        self.analyzer.submit(identity.to_string(), input, move |_| {
+            let _ = done.send(Work::Analyzed { identity: name });
+        });
+    }
+}
 
 pub fn failure_from_source(e: &SourceError) -> Failure {
     match e {
@@ -222,8 +256,14 @@ pub struct Engine {
     skip_id: Option<EntryId>,
     /// Where `skipper`'s clock starts.
     started: Instant,
-    /// Whether songs are turned down to a common level (see `crate::leveling`).
+    /// Whether songs are brought to a common level (see `crate::leveling`).
     leveling: Leveling,
+    /// The settings of `leveling` as last applied: a change reaches what is already open.
+    leveling_seen: u64,
+    /// Measures songs and remembers the results (`None`: nothing is measured, as in most tests).
+    analyzer: Option<Arc<Analyzer>>,
+    /// What is known about the loudness of each opened track of this session.
+    levels: HashMap<EntryId, SongLevel>,
 }
 
 impl Engine {
@@ -251,6 +291,9 @@ impl Engine {
             cache: Arc::new(Mutex::new(HashMap::new())),
             audio_cache: None,
             leveling: Leveling::default(),
+            leveling_seen: 0,
+            analyzer: None,
+            levels: HashMap::new(),
             generation: 0,
             live_generation: Arc::new(AtomicU64::new(0)),
             prefetch_token: 0,
@@ -286,9 +329,64 @@ impl Engine {
         self.sponsor = Some(sponsor);
     }
 
-    /// Follows `leveling` from the next song on (see `leveling`).
+    /// Follows `leveling` (see `leveling`).
     pub fn set_leveling(&mut self, leveling: Leveling) {
+        self.leveling_seen = leveling.revision();
         self.leveling = leveling;
+    }
+
+    /// Songs are measured by `analyzer` as they are opened, while levelling is on.
+    pub fn set_analyzer(&mut self, analyzer: Arc<Analyzer>) {
+        self.analyzer = Some(analyzer);
+    }
+
+    /// What the track `id` is multiplied by, with what is known about it now.
+    fn gain_of(&self, id: EntryId) -> f32 {
+        let Some(level) = self.levels.get(&id) else {
+            return 1.0;
+        };
+        let measured = level
+            .identity
+            .as_deref()
+            .and_then(|i| self.analyzer.as_ref()?.get(i));
+        self.leveling.gain(measured.as_deref(), level.hint_db)
+    }
+
+    /// Brings the level of the track `id`, which may already be open, up to date.
+    fn relevel(&mut self, id: EntryId, glide_ms: u32) {
+        let gain = self.gain_of(id);
+        match &mut self.held_prefetch {
+            Some(t) if t.id() == id.0 => t.set_gain(gain),
+            _ => self.pipeline.set_track_gain(id, gain, glide_ms),
+        }
+    }
+
+    /// A source was measured: every open track that plays it takes the result. A song that is already heard at the
+    /// level its source stated stays there (a correction mid-song would be noticed more than it helps).
+    fn on_analyzed(&mut self, identity: &str) {
+        let ids: Vec<(EntryId, bool)> = self
+            .levels
+            .iter()
+            .filter(|(_, l)| l.identity.as_deref() == Some(identity))
+            .map(|(id, l)| (*id, l.hint_db.is_some()))
+            .collect();
+        for (id, stated) in ids {
+            if !(stated && self.audible.contains(&id)) {
+                self.relevel(id, MEASURED_GLIDE_MS);
+            }
+        }
+    }
+
+    fn follow_leveling(&mut self) {
+        let revision = self.leveling.revision();
+        if revision == self.leveling_seen {
+            return;
+        }
+        self.leveling_seen = revision;
+        let ids: Vec<EntryId> = self.levels.keys().copied().collect();
+        for id in ids {
+            self.relevel(id, SETTING_GLIDE_MS);
+        }
     }
 
     /// Hand this to the output device.
@@ -420,6 +518,7 @@ impl Engine {
                     start_ms
                 );
                 self.known.clear();
+                self.levels.retain(|k, _| *k == id);
                 self.last_heard_ms.clear();
                 // A song that was prefetched (the next one, reached by a skip) is already open and partly decoded.
                 if !(start_ms == 0 && self.start_prefetched(id, &track)) {
@@ -455,6 +554,7 @@ impl Engine {
                 self.bump_generation();
                 self.current = None;
                 self.known.clear();
+                self.levels.clear();
                 self.prefetch_req = None;
                 self.start_id = None;
                 self.held_prefetch = None;
@@ -582,7 +682,12 @@ impl Engine {
     /// side needs that to know when the end is near, for a crossfade. A song of unknown length is joined gaplessly.
     fn push_track(&self, mut t: Box<PreparedTrack>) {
         let id = EntryId(t.id());
-        let duration = self.known.get(&id).and_then(|k| k.duration_ms);
+        t.set_gain(self.gain_of(id));
+        let duration = self
+            .known
+            .get(&id)
+            .and_then(|k| k.duration_ms)
+            .or_else(|| t.media_duration_ms());
         t.set_duration_hint(duration, self.offsets.get(&id).copied().unwrap_or(0));
         self.pipeline.push(*t);
     }
@@ -611,7 +716,14 @@ impl Engine {
         );
         let (generation, token) = (self.generation, self.prefetch_token);
         let live = Arc::clone(&self.live_generation);
-        let level = self.leveling.is_on();
+        let measure = self
+            .analyzer
+            .as_ref()
+            .filter(|_| self.leveling.is_on())
+            .map(|a| Measure {
+                analyzer: Arc::clone(a),
+                done: self.work_tx.clone(),
+            });
         thread::spawn(move || {
             let details_tx = tx.clone();
             let on_meta = move |meta: StreamMeta| {
@@ -626,7 +738,7 @@ impl Engine {
                 id,
                 key: &key,
                 start_ms,
-                level,
+                measure,
             };
             let run = || {
                 prepare(
@@ -655,7 +767,7 @@ impl Engine {
             } else {
                 run()
             }
-            .map(Box::new);
+            .map(|(track, level)| (Box::new(track), level));
             let _ = tx.send(Work::Prepared {
                 generation,
                 token,
@@ -679,6 +791,7 @@ impl Engine {
 
     fn on_work(&mut self, w: Work) {
         match w {
+            Work::Analyzed { identity } => self.on_analyzed(&identity),
             Work::Quality { id, label } => self.host.quality(id.0, label),
             Work::Details { id, meta } => {
                 let details = TrackDetails {
@@ -713,8 +826,9 @@ impl Engine {
                     return; // the user moved on
                 }
                 match (purpose, result) {
-                    (Purpose::Start, Ok(t)) => {
+                    (Purpose::Start, Ok((t, level))) => {
                         log::info!("ready: {}", self.describe(id));
+                        self.levels.insert(id, level);
                         self.push_track(t);
                         self.start_queued = true;
                         // The next track may have been ready first (a seek re-opens the current track,
@@ -723,10 +837,12 @@ impl Engine {
                             self.push_track(next);
                         }
                     }
-                    (Purpose::Prefetch, Ok(t)) => {
+                    (Purpose::Prefetch, Ok((mut t, level))) => {
+                        self.levels.insert(id, level);
                         if self.start_queued || self.start_id.is_none() {
                             self.push_track(t);
                         } else {
+                            t.set_gain(self.gain_of(id));
                             self.held_prefetch = Some(t);
                         }
                         self.prefetched = Some(id);
@@ -1020,6 +1136,7 @@ impl Engine {
     }
 
     fn tick(&mut self) {
+        self.follow_leveling();
         let now = Instant::now();
         let underruns = self.pipeline.underruns();
         if let Some((id, ms)) = self.pipeline.heard_position() {
@@ -1165,8 +1282,22 @@ struct PrepareJob<'a> {
     id: EntryId,
     key: &'a str,
     start_ms: u64,
-    /// Turn the song down to the common level, when its loudness is known.
-    level: bool,
+    /// Where to send the song to be measured (`None`: it is not measured).
+    measure: Option<Measure>,
+}
+
+/// What the range reader calls when a stream has arrived completely: it is kept (when it should be) and measured.
+fn measure_when_whole(
+    measure: Measure,
+    identity: String,
+    keep: Option<CompletionHook>,
+) -> CompletionHook {
+    Arc::new(move |chunks: &[Arc<Vec<u8>>]| {
+        if let Some(keep) = &keep {
+            keep(chunks);
+        }
+        measure.submit(&identity, Input::Chunks(chunks.to_vec()));
+    })
 }
 
 fn prepare(
@@ -1177,24 +1308,41 @@ fn prepare(
     job: &PrepareJob,
     cancel: &Arc<AtomicBool>,
     report: &Reports,
-) -> Result<PreparedTrack, Failure> {
+) -> Result<(PreparedTrack, SongLevel), Failure> {
     let PrepareJob {
         id,
         key,
         start_ms,
-        level,
+        ref measure,
     } = *job;
-    let build = |stream: &StreamInfo, loudness: Option<f64>| -> Result<PreparedTrack, AudioError> {
+    let build = |stream: &StreamInfo,
+                 loudness: Option<f64>|
+     -> Result<(PreparedTrack, SongLevel), AudioError> {
+        let identity = analyzer::identity(key, &stream.url, &stream.ext);
+        let unmeasured = measure
+            .as_ref()
+            .zip(identity.as_ref())
+            .filter(|(m, i)| m.analyzer.get(i).is_none());
+        let remote = stream.url.starts_with("http");
+        // A stream is measured once all of it has arrived; the same moment it may be kept on disk.
         let keep = disk.and_then(|d| d.hook_for(key, &stream.ext, loudness));
-        let mut track = PreparedTrack::new(
+        let hook = match unmeasured.filter(|_| remote) {
+            Some((m, i)) => Some(measure_when_whole(m.clone(), i.clone(), keep)),
+            None => keep,
+        };
+        let track = PreparedTrack::new(
             id.0,
-            open_stream(stream, start_ms, cancel, keep.as_ref())?,
+            open_stream(stream, start_ms, cancel, hook.as_ref())?,
             rate,
         )?;
-        if let Some(gain) = level.then(|| crate::leveling::gain_for(loudness)).flatten() {
-            track.set_gain(gain);
+        if let Some((m, i)) = unmeasured.filter(|_| !remote) {
+            m.submit(i, Input::File(std::path::PathBuf::from(&stream.url)));
         }
-        Ok(track)
+        let level = SongLevel {
+            identity,
+            hint_db: loudness,
+        };
+        Ok((track, level))
     };
     // A song kept from an earlier play needs no network, no address and no yt-dlp.
     if let Some((path, ext)) = disk.and_then(|d| d.lookup(key)) {
@@ -1204,12 +1352,12 @@ fn prepare(
             ..StreamInfo::default()
         };
         match build(&kept, disk.and_then(|d| d.loudness(key))) {
-            Ok(track) => {
+            Ok(opened) => {
                 log::info!("{key}: playing the copy kept on this PC");
                 if let Some(label) = crate::quality::label(&kept) {
                     (report.quality)(label);
                 }
-                return Ok(track);
+                return Ok(opened);
             }
             Err(e) => {
                 log::warn!("{key}: the kept copy cannot be played ({e}); forgetting it");
@@ -1221,13 +1369,13 @@ fn prepare(
     }
     let stream = resolve_cached(source, cache, key, false).map_err(|e| failure_from_source(&e))?;
     match build(&stream, stream.meta.loudness_db) {
-        Ok(track) => {
+        Ok(opened) => {
             remember(cache, key, &stream);
             (report.meta)(stream.meta.clone());
             if let Some(label) = crate::quality::label(&stream) {
                 (report.quality)(label);
             }
-            Ok(track)
+            Ok(opened)
         }
         Err(AudioError::UrlExpired(code)) => {
             // The server refused this URL (stale, or refused for these headers): drop it and
@@ -1237,13 +1385,13 @@ fn prepare(
             let fresh =
                 resolve_cached(source, cache, key, true).map_err(|e| failure_from_source(&e))?;
             match build(&fresh, fresh.meta.loudness_db) {
-                Ok(track) => {
+                Ok(opened) => {
                     remember(cache, key, &fresh);
                     (report.meta)(fresh.meta.clone());
                     if let Some(label) = crate::quality::label(&fresh) {
                         (report.quality)(label);
                     }
-                    Ok(track)
+                    Ok(opened)
                 }
                 Err(e) => Err(failure_from_audio(&e)),
             }
@@ -1290,18 +1438,18 @@ mod tests {
         }
     }
 
-    /// The loudest sample of the first second of the song `Loud(loudness)` opens as.
-    fn peak(loudness: Option<f64>, level: bool, key: &str) -> f32 {
+    /// The loudest sample of the first second of the song `Loud(loudness)` opens as, levelled by `leveling`.
+    fn peak(loudness: Option<f64>, leveling: &Leveling, key: &str) -> f32 {
         let cache: UrlCache = Arc::new(Mutex::new(HashMap::new()));
         let job = PrepareJob {
             id: EntryId(1),
             key,
             start_ms: 0,
-            level,
+            measure: None,
         };
         let nothing = |_: StreamMeta| {};
         let none = |_: String| {};
-        let track = prepare(
+        let (mut track, level) = prepare(
             &Loud(loudness),
             &cache,
             None,
@@ -1314,6 +1462,7 @@ mod tests {
             },
         )
         .unwrap_or_else(|_| panic!("the fixture opens"));
+        track.set_gain(leveling.gain(None, level.hint_db));
         let mut g = GaplessSource::new();
         g.push(track);
         let mut out = vec![0f32; 48_000 * 2];
@@ -1323,16 +1472,17 @@ mod tests {
 
     #[test]
     fn a_loud_song_is_opened_turned_down_and_only_when_levelling_is_on() {
-        let plain = peak(None, true, "yt:aaaaaaaaaaa");
+        let on = Leveling::new(true);
+        let plain = peak(None, &on, "yt:aaaaaaaaaaa");
         assert!(plain > 0.01, "the fixture has sound: {plain}");
-        let down = peak(Some(6.0), true, "yt:bbbbbbbbbbb");
+        let down = peak(Some(6.0), &on, "yt:bbbbbbbbbbb");
         assert!(
             (down / plain - 0.501).abs() < 0.01,
             "6 dB down: {plain} -> {down}"
         );
-        assert!((peak(Some(6.0), false, "yt:ccccccccccc") - plain).abs() < 1e-6);
+        assert!((peak(Some(6.0), &Leveling::new(false), "yt:ccccccccccc") - plain).abs() < 1e-6);
         // At or below the reference, or unknown: untouched.
-        assert!((peak(Some(-4.0), true, "yt:ddddddddddd") - plain).abs() < 1e-6);
-        assert!((peak(Some(0.0), true, "yt:eeeeeeeeeee") - plain).abs() < 1e-6);
+        assert!((peak(Some(-4.0), &on, "yt:ddddddddddd") - plain).abs() < 1e-6);
+        assert!((peak(Some(0.0), &on, "yt:eeeeeeeeeee") - plain).abs() < 1e-6);
     }
 }
