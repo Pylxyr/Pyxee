@@ -172,28 +172,31 @@
 <style>
   .artist-banner {
     position: relative;
-    width: 100%;
-    max-height: 340px;
-    aspect-ratio: 12 / 5;
+    display: flex;
+    min-height: 200px;
+    align-items: center;
+    justify-content: center;
     overflow: hidden;
     border-radius: var(--r-md);
     margin-bottom: 8px;
   }
-  .artist-banner-fill,
-  .artist-banner-art {
+  .artist-banner-fill {
     position: absolute;
     inset: 0;
     width: 100%;
     height: 100%;
-  }
-  .artist-banner-fill {
     object-fit: cover;
     filter: blur(28px) saturate(1.2);
     transform: scale(1.25);
     opacity: 0.85;
   }
   .artist-banner-art {
-    object-fit: contain;
+    position: relative;
+    display: block;
+    width: auto;
+    height: auto;
+    max-width: 100%;
+    max-height: 420px;
   }
   .artist-about {
     white-space: pre-line;

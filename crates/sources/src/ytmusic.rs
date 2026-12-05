@@ -1013,8 +1013,30 @@ fn banner_of(thumbnails: Option<&Value>) -> Option<String> {
         })
         .filter(|(_, w)| *w <= 1440)
         .max_by_key(|(_, w)| *w)
-        .map(|(u, _)| u)
+        .map(|(u, _)| uncropped(&u))
         .filter(|u| crate::cover::is_cover_host(u))
+}
+
+/// The same picture without the crop `YouTube` asks for: its addresses end in size options (`=w1440-h600-p-l90-rj`), and a
+/// height (`h600`) or the crop mode (`p`, `c`) makes the image service cut the picture to 12:5 around the middle, often
+/// through the artist's face. Only the width stays, so the picture keeps its own shape.
+fn uncropped(url: &str) -> String {
+    let Some((base, options)) = url.rsplit_once('=') else {
+        return url.to_string();
+    };
+    if !options.starts_with('w') {
+        return url.to_string();
+    }
+    // `h` and then digits only: `hq` and the like are other options and stay.
+    let is_height = |o: &str| {
+        o.strip_prefix('h')
+            .is_some_and(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit()))
+    };
+    let kept: Vec<&str> = options
+        .split('-')
+        .filter(|o| !is_height(o) && !matches!(*o, "p" | "c"))
+        .collect();
+    format!("{base}={}", kept.join("-"))
 }
 
 fn text_of(runs: &[Value]) -> Option<String> {
@@ -2494,6 +2516,30 @@ mod tests {
         ));
     }
 
+    #[test]
+    fn the_banner_is_asked_for_without_a_height_or_a_crop() {
+        let base = "https://lh3.googleusercontent.com/abc";
+        assert_eq!(
+            uncropped(&format!("{base}=w1440-h600-p-l90-rj")),
+            format!("{base}=w1440-l90-rj")
+        );
+        assert_eq!(
+            uncropped(&format!("{base}=w540-h225-c-k-no")),
+            format!("{base}=w540-k-no")
+        );
+        assert_eq!(uncropped(&format!("{base}=w1440")), format!("{base}=w1440"));
+        // Not a size option list: left alone. A name that merely starts with h is kept.
+        assert_eq!(uncropped(&format!("{base}=s900")), format!("{base}=s900"));
+        assert_eq!(
+            uncropped(&format!("{base}=w1440-hq-l90")),
+            format!("{base}=w1440-hq-l90")
+        );
+        assert_eq!(
+            uncropped("https://lh3.googleusercontent.com/plain"),
+            "https://lh3.googleusercontent.com/plain"
+        );
+    }
+
     const RADIOHEAD: &str = include_str!("testdata/artist-radiohead.json");
     const KIKUO: &str = include_str!("testdata/artist-kikuo.json");
     const RADIOHEAD_ID: &str = "UCr_iyUANcn9OX_yy9piYoLw";
@@ -2505,7 +2551,7 @@ mod tests {
         assert_eq!(page.name, "Radiohead");
         assert_eq!(page.audience.as_deref(), Some("206M monthly audience"));
         let banner = page.banner.unwrap();
-        assert!(banner.contains("=w1440-h600"), "{banner}");
+        assert!(banner.ends_with("=w1440-l90-rj"), "{banner}");
         assert!(
             page.about
                 .unwrap()
