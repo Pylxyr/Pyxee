@@ -119,7 +119,11 @@
   {:else}
     <div class="shelves" data-testid="artist-page">
       {#if page.banner}
-        <img class="artist-banner" src={page.banner} alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" />
+        <!-- The whole picture, never cropped: its own blurred copy fills the sides when the page is wider than the picture. -->
+        <div class="artist-banner" data-testid="artist-banner">
+          <img class="artist-banner-fill" src={page.banner} alt="" aria-hidden="true" loading="lazy" decoding="async" referrerpolicy="no-referrer" />
+          <img class="artist-banner-art" src={page.banner} alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" />
+        </div>
       {/if}
 
       {#if top.length > 0}
@@ -167,13 +171,29 @@
 
 <style>
   .artist-banner {
-    display: block;
+    position: relative;
     width: 100%;
-    max-height: 160px;
+    max-height: 340px;
     aspect-ratio: 12 / 5;
-    object-fit: cover;
+    overflow: hidden;
     border-radius: var(--r-md);
     margin-bottom: 8px;
+  }
+  .artist-banner-fill,
+  .artist-banner-art {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+  .artist-banner-fill {
+    object-fit: cover;
+    filter: blur(28px) saturate(1.2);
+    transform: scale(1.25);
+    opacity: 0.85;
+  }
+  .artist-banner-art {
+    object-fit: contain;
   }
   .artist-about {
     white-space: pre-line;

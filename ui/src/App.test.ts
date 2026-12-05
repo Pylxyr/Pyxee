@@ -573,6 +573,10 @@ describe('search', () => {
     expect(screen.getByRole('list', { name: 'Top songs by Demo Artist' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Open First Album' })).toBeTruthy();
     expect(screen.getByTestId('artist-about').textContent).toContain('A demo artist.');
+    // The banner shows the whole picture (contained, never cropped) over a blurred copy of itself.
+    const banner = screen.getByTestId('artist-banner');
+    expect(banner.querySelectorAll('img').length).toBe(2);
+    expect(banner.querySelector('.artist-banner-art')).toBeTruthy();
   });
 
   it('Play on an artist page plays their top songs', async () => {
