@@ -39,10 +39,10 @@ ebur128 (loudness measurement, compiled into Pyxee)
   ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 
-Bricolage Grotesque (heading typeface, bundled with Pyxee)
-  https://github.com/ateliertriay/bricolage, packaged by https://fontsource.org
+Google Sans Flex (heading typeface, bundled with Pyxee)
+  https://github.com/google/fonts (the Google Fonts catalogue), packaged by https://fontsource.org
 
-  Copyright 2022 The Bricolage Grotesque Project Authors (https://github.com/ateliertriay/bricolage)
+  Copyright 2015 Google LLC. All Rights Reserved.
 
   This Font Software is licensed under the SIL Open Font License, Version 1.1.
   This license is copied below, and is also available with a FAQ at:

@@ -206,11 +206,9 @@ impl State {
     fn used(&mut self, now: Instant, cfg: GateConfig) -> usize {
         while self
             .started
-            .front()
-            .is_some_and(|&t| now.saturating_duration_since(t) >= cfg.budget_window)
-        {
-            self.started.pop_front();
-        }
+            .pop_front_if(|&mut t| now.saturating_duration_since(t) >= cfg.budget_window)
+            .is_some()
+        {}
         self.started.len()
     }
 

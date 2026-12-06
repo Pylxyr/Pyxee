@@ -19,7 +19,7 @@ thiserror.workspace = true
 pyxee-net.workspace = true
 ureq.workspace = true
 sha2.workspace = true
-lofty = "0.25.5"
+lofty = "0.26.0"
 
 [lints]
 workspace = true

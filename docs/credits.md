@@ -13,7 +13,7 @@ Pyxee is MIT licensed. These projects made it possible or showed how:
 | S. Lipshitz, R. Wannamaker, J. Vanderkooy, ["Quantization and Dither: A Theoretical Survey"](https://www.aes.org/e-lib/browse.cfm?elib=7047), JAES 40, 1992 | Why and how integer output is dithered (triangular, one step). |
 | [Oklab](https://bottosson.github.io/posts/oklab/) by Björn Ottosson (public domain, also offered under MIT) | The perceptual colour space cover colours are found and rebuilt in; `lib/tonal.ts` uses its published conversion matrices. |
 | [HCT, "The science of color and design"](https://material.io/blog/science-of-color-design) (Material Design, Google) | The idea behind the tonal palettes: take tone to be CIE L*, so the contrast of two colours is fixed by their tones whatever the hue. Pyxee pairs that with OKLCH hue and chroma; no Material code is used. |
-| [Bricolage Grotesque](https://github.com/ateliertriay/bricolage) by The Bricolage Grotesque Project Authors (SIL OFL 1.1), packaged by [Fontsource](https://fontsource.org) | The heading typeface, bundled with the app. |
+| [Google Sans Flex](https://github.com/google/fonts) by Google (SIL OFL 1.1, from the Google Fonts catalogue), packaged by [Fontsource](https://fontsource.org) | The heading typeface, bundled with the app. |
 | [FFmpeg](https://ffmpeg.org) (LGPLv2.1) | Decoding, linked into the app. |
 | [Rust](https://www.rust-lang.org/), [Tauri 2](https://tauri.app/), [Svelte](https://svelte.dev/), [Tailwind CSS](https://tailwindcss.com/) | What the app is built with. |
 

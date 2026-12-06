@@ -56,7 +56,7 @@
 
   /* Type: Segoe UI Variable (optical sizes switch on by themselves), one family, sentence case, regular and semibold. */
   --font-text: 'Segoe UI Variable Text', 'Segoe UI', system-ui, 'Inter', 'Noto Sans', 'Cantarell', 'Roboto', 'DejaVu Sans', sans-serif;
-  --font-display: 'Bricolage Grotesque Variable', 'Segoe UI Variable Display', 'Segoe UI', system-ui, 'Inter', 'Noto Sans', 'Cantarell', 'Roboto', 'DejaVu Sans', sans-serif;
+  --font-display: 'Google Sans Flex Variable', 'Segoe UI Variable Display', 'Segoe UI', system-ui, 'Inter', 'Noto Sans', 'Cantarell', 'Roboto', 'DejaVu Sans', sans-serif;
 
   /* Geometry: 6 px for small controls and thumbnails, 10 px for buttons, cards and tiles, 16 px for the big cover and the hero panel. */
   --r-sm: 6px;
@@ -4838,7 +4838,7 @@ input[type='range'].eq-band:focus-visible::-webkit-slider-thumb {
 }
 
 /* =====================================================================================================================
-   Type. Headings are set in Bricolage Grotesque (bundled; its optical sizes switch on by themselves), everything read in
+   Type. Headings are set in Google Sans Flex (bundled; its weight and width are variable), everything read in
    quantity in the system's text face. Labels are written in sentence case.
    ===================================================================================================================== */
 .page-head .t-title {

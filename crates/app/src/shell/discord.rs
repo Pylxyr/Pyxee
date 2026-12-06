@@ -209,11 +209,9 @@ impl RateLimit {
     fn ready_at(&mut self, now: Instant) -> Instant {
         while self
             .sent
-            .front()
-            .is_some_and(|t| now.saturating_duration_since(*t) >= RATE_WINDOW)
-        {
-            self.sent.pop_front();
-        }
+            .pop_front_if(|t| now.saturating_duration_since(*t) >= RATE_WINDOW)
+            .is_some()
+        {}
         let after_gap = self.sent.back().map_or(now, |t| *t + MIN_GAP);
         let after_window = if self.sent.len() >= RATE_MAX_IN_WINDOW {
             self.sent.front().map_or(now, |t| *t + RATE_WINDOW)

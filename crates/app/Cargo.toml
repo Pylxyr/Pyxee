@@ -19,7 +19,7 @@ pyxee-library.workspace = true
 pyxee-sources.workspace = true
 pyxee-lyrics.workspace = true
 pyxee-shell.workspace = true
-tauri = { version = "2.12.5", features = ["tray-icon", "image-png"] }
+tauri = { version = "2.13.0", features = ["tray-icon", "image-png"] }
 serde.workspace = true
 serde_json.workspace = true
 pyxee-net.workspace = true
@@ -27,12 +27,12 @@ ureq.workspace = true
 ts-rs = { version = "12.0.1", features = ["serde-compat"] }
 tauri-plugin-single-instance = "2.5.5"
 tauri-plugin-autostart = "2.7.0"
-tauri-plugin-notification = "2.8.0"
+tauri-plugin-notification = "2.8.1"
 souvlaki = { version = "0.9.3", default-features = false, features = ["use_zbus"] }
 discord-rich-presence = "1.1.0"
 md-5 = "0.11.0"
 sha2.workspace = true
-tauri-plugin-dialog = "2.8.4"
+tauri-plugin-dialog = "2.9.0"
 
 [target.'cfg(windows)'.dependencies]
 window-vibrancy = "0.8.1"
@@ -52,7 +52,7 @@ dev-tools = []
 pyxee-audio = { workspace = true, features = ["allow-insecure-http"] }
 
 [build-dependencies]
-tauri-build = { version = "2.7.4", features = [] }
+tauri-build = { version = "2.8.0", features = [] }
 
 [lints]
 workspace = true

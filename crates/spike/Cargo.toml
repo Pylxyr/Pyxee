@@ -25,7 +25,7 @@ path = "src/bin/probeclients.rs"
 [dependencies]
 pyxee-audio.workspace = true
 pyxee-sources.workspace = true
-anyhow = "1.0.104"
+anyhow = "1.0.105"
 log.workspace = true
 
 # cpal uses WASAPI on Windows. These are unconditional only so the spike also compiles in CI/sandbox.

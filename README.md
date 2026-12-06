@@ -125,7 +125,7 @@ What Pyxee builds on and learned from. The longer account is in [docs/credits.md
 | [Lipshitz, Wannamaker and Vanderkooy, 1992](https://www.aes.org/e-lib/browse.cfm?elib=7047) | paper | Method: dither for integer output. |
 | [Oklab](https://bottosson.github.io/posts/oklab/), Björn Ottosson | public domain / MIT | Code: the colour space the cover colours are worked out in (its conversion matrices). |
 | [Material Design's HCT](https://material.io/blog/science-of-color-design), Google | article | Idea: colours placed by tone (CIE L*) so contrast is known for any hue. No code. |
-| [Bricolage Grotesque](https://github.com/ateliertriay/bricolage), its project authors | OFL-1.1 | Font: headings, bundled with the app. |
+| [Google Sans Flex](https://github.com/google/fonts), Google | OFL-1.1 | Font: headings, bundled with the app. |
 | [Rust](https://www.rust-lang.org/), [Tauri 2](https://tauri.app/), [Svelte](https://svelte.dev/), [TypeScript](https://www.typescriptlang.org/), [Tailwind CSS](https://tailwindcss.com/) | MIT / Apache-2.0 | Code: what the app is built with. |
 
 ## License and contact
