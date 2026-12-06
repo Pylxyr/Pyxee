@@ -1,6 +1,7 @@
 <script lang="ts">
   import { player, describeFailure } from '$lib/player.svelte';
   import { nav } from '$lib/nav.svelte';
+  import { openByDrag } from '$lib/sheet';
   import { artistOf, titleOf } from '$lib/format';
   import Button from './Button.svelte';
   import IconButton from './IconButton.svelte';
@@ -21,7 +22,7 @@
 
 {#if entry}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <div class="dock" data-testid="player-bar" onclick={openQueue}>
+  <div class="dock" data-testid="player-bar" onclick={openQueue} use:openByDrag>
     <div class="dock-seek">
       <Seek positionMs={player.positionMs} durationMs={player.durationMs} onseek={player.seek} accent label="Seek" />
       <SeekWake songKey={entry.track.key} />

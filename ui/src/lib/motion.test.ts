@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { noteCoverOrigin } from './coverorigin';
 import { nav } from './nav.svelte';
 import { MOTION, crossfadeCover, motionMs, motionPx, prefersReducedMotion, springOut, springPop, swapOnChange, tokenEase, turn, turnOnChange, withViewTransition } from './motion';
 
@@ -97,6 +98,38 @@ describe('motion', () => {
         expect(started).toBe(true);
         await vi.waitFor(() => expect(fresh).not.toBeNull());
         await vi.waitFor(() => expect(fresh!.style.getPropertyValue('view-transition-name')).toBe(''));
+      });
+
+      it('flies from the cover that was pressed, when a row started the song, and slides in place for a skip', async () => {
+        system(false);
+        visible();
+        const seen: string[] = [];
+        doc.startViewTransition = fake();
+        const old = cover();
+        const row = document.createElement('span');
+        row.setAttribute('data-cover', '');
+        row.getBoundingClientRect = () => ({ width: 40, height: 40, top: 100, left: 10, bottom: 140, right: 50 }) as DOMRect;
+        document.body.append(row);
+        noteCoverOrigin(row);
+        let fresh: HTMLElement | null = null;
+        crossfadeCover(() => {
+          seen.push(`old:${old.style.getPropertyValue('view-transition-name') || '-'} row:${row.style.getPropertyValue('view-transition-name') || '-'} move:${document.documentElement.getAttribute('data-cover-move')}`);
+          old.remove();
+          fresh = cover('<span data-np-source>new</span>');
+          document.body.append(row);
+        }, 1);
+        await vi.waitFor(() => expect(fresh).not.toBeNull());
+        // the old state is the pressed row's cover, not the bar's old one
+        expect(seen[0]).toBe('old:- row:cover-now move:from');
+        await vi.waitFor(() => expect(fresh!.style.getPropertyValue('view-transition-name')).toBe(''));
+        expect(row.style.getPropertyValue('view-transition-name')).toBe('');
+        expect(document.documentElement.hasAttribute('data-cover-move')).toBe(false);
+
+        // the next song has no origin: the bar's own cover slides, backwards when asked
+        const skipped = cover();
+        crossfadeCover(() => seen.push(`move:${document.documentElement.getAttribute('data-cover-move')} dir:${document.documentElement.style.getPropertyValue('--axis-dir')}`), -1);
+        await vi.waitFor(() => expect(seen[1]).toBe('move:skip dir:-1'));
+        expect(skipped.isConnected).toBe(true);
       });
 
       it('just runs the update when there is no cover on screen, or with Now Playing over it', () => {

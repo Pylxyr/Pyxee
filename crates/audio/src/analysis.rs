@@ -8,6 +8,8 @@
 //! * intro end: the first one-second stretch within 6 dB of the body,
 //! * outro start: the end of the last such stretch (where the level falls away for good),
 //! * abrupt start or end: the first or last 200 ms of sound are already (or still) near the body level.
+//!
+//! The same envelope, cut into [`SHAPE_BINS`] equal stretches, is the song's *shape*: what the seek line draws.
 
 use crate::AudioError;
 use crate::decode::SampleSource;
@@ -15,7 +17,7 @@ use ebur128::{EbuR128, Mode};
 use serde::{Deserialize, Serialize};
 
 /// Bumped when the measurements change, so results kept on disk by an older version are measured again.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 /// Envelope steps per second.
 const STEPS_PER_SEC: u32 = 20;
 /// One second of steps: the window of the "settled" level.
@@ -30,6 +32,10 @@ const SILENCE_UNDER_BODY_DB: f32 = 45.0;
 const BODY_MARGIN_DB: f32 = 6.0;
 /// A start or end within this of the body level is abrupt.
 const ABRUPT_MARGIN_DB: f32 = 9.0;
+/// How many stretches a song's shape has (fewer only for a song shorter than that many steps).
+pub const SHAPE_BINS: usize = 160;
+/// The range of a shape: its loudest stretch is 255, and one this far below it (or further) is 0.
+const SHAPE_RANGE_DB: f32 = 30.0;
 /// The longest song measured (an hour-long mix is not a song, and is not buffered whole anyway).
 const MAX_SECS: u64 = 45 * 60;
 
@@ -48,6 +54,9 @@ pub struct TrackAnalysis {
     pub outro_start_ms: u64,
     pub starts_abruptly: bool,
     pub ends_abruptly: bool,
+    /// The level of each equal stretch of the song, first to last: 255 the loudest, 0 for `SHAPE_RANGE_DB` or more
+    /// below it. Empty only for an empty source.
+    pub shape: Vec<u8>,
 }
 
 fn db(mean_square: f32) -> f32 {
@@ -133,6 +142,7 @@ impl Collector {
             outro_start_ms: ms(cues.outro_start),
             starts_abruptly: cues.starts_abruptly,
             ends_abruptly: cues.ends_abruptly,
+            shape: shape(&self.envelope),
         })
     }
 }
@@ -202,6 +212,28 @@ impl Cues {
             ends_abruptly: db(mean(&envelope[end.saturating_sub(EDGE).max(start)..end])) >= near,
         }
     }
+}
+
+/// The shape of an envelope (see [`TrackAnalysis::shape`]).
+fn shape(envelope: &[f32]) -> Vec<u8> {
+    let bins = SHAPE_BINS.min(envelope.len());
+    let levels: Vec<f32> = (0..bins)
+        .map(|i| {
+            db(mean(
+                &envelope[i * envelope.len() / bins..(i + 1) * envelope.len() / bins],
+            ))
+        })
+        .collect();
+    let top = levels.iter().copied().fold(f32::MIN, f32::max);
+    levels
+        .iter()
+        .map(|level| {
+            if top <= SILENCE_DB {
+                return 0;
+            }
+            (((level - top) / SHAPE_RANGE_DB + 1.0).clamp(0.0, 1.0) * 255.0).round() as u8
+        })
+        .collect()
 }
 
 /// Reads `source` to its end and measures it. `keep_going` is asked now and then; `false` gives up (`Ok(None)`).
@@ -314,6 +346,39 @@ pub(crate) mod tests {
         close(a.intro_end_ms, 2900, 700);
         close(a.outro_start_ms, 28_500, 800);
         assert!(!a.starts_abruptly && !a.ends_abruptly);
+    }
+
+    #[test]
+    fn the_shape_follows_the_level_from_the_first_stretch_to_the_last() {
+        // 4 s quiet (20 dB under the loud part), 8 s loud, 8 s silent.
+        let mut s = tone(4.0, 0.03, 0.03);
+        s.extend(tone(8.0, 0.3, 0.3));
+        s.extend(vec![0.0; RATE as usize * 16]);
+        let a = measure(s);
+        assert_eq!(a.shape.len(), SHAPE_BINS);
+        // 20 s in all, so 125 ms a stretch: 32 quiet, 64 loud, 64 silent.
+        assert!(
+            a.shape[..31].iter().all(|&v| v.abs_diff(85) <= 3),
+            "{:?}",
+            &a.shape[..32]
+        );
+        assert!(
+            a.shape[33..95].iter().all(|&v| v >= 253),
+            "{:?}",
+            &a.shape[32..96]
+        );
+        assert!(
+            a.shape[97..].iter().all(|&v| v == 0),
+            "{:?}",
+            &a.shape[96..]
+        );
+    }
+
+    #[test]
+    fn a_short_song_has_one_stretch_per_step_and_silence_is_flat() {
+        assert_eq!(measure(tone(1.0, 0.1, 0.1)).shape.len(), 20);
+        assert_eq!(measure(vec![0.0; RATE as usize * 2]).shape, vec![0; 20]);
+        assert_eq!(measure(Vec::new()).shape, Vec::<u8>::new());
     }
 
     #[test]

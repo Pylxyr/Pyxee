@@ -68,9 +68,12 @@
    **Measuring** (`crates/audio/src/analysis.rs`, `crates/app/src/analyzer.rs`): while levelling is on, a file on this PC
    is measured when it is opened, and a stream once all of it has arrived (the whole of a song is downloaded ahead of
    the decoder), on one background thread. Integrated loudness and true peak follow ITU-R BS.1770 / EBU R128 (the
-   `ebur128` crate). The same pass records where the sound begins and ends. Results are kept in the `analysis` cache
+   `ebur128` crate). The same pass records where the sound begins and ends, and the song's shape: 160 equal stretches, each the
+   mean loudness of its part in dB below the loudest one (30 dB or more below is 0, the loudest 255). The shape is sent to the window
+   once (`song-shape`, `{ id, bins }`, like `stream-quality`) and drawn as the seek line of Now Playing. It is measured whether
+   or not levelling is on, because it only needs the one pass. Results are kept in the `analysis` cache
    folder, one small file per *source* (a video's WebM and M4A streams are separate; a file is identified by path, size
-   and modified time), at most 4000. A song measured for the first time while it is heard eases to the new level over
+   and modified time), at most 4000; a result from an older analysis version (`analysis::VERSION`) is measured again. A song measured for the first time while it is heard eases to the new level over
    4 s, unless the source stated a loudness: then it stays at that level for this play. Changing the setting or the
    target is heard within the buffered couple of seconds.
 

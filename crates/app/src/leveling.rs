@@ -143,6 +143,7 @@ mod tests {
             outro_start_ms: 200_000,
             starts_abruptly: false,
             ends_abruptly: false,
+            shape: Vec::new(),
         }
     }
 

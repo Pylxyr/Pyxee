@@ -24,6 +24,7 @@ import type { SleepSettingDto } from './bindings/SleepSettingDto';
 import type { SleepStateDto } from './bindings/SleepStateDto';
 import type { NoticeDto } from './bindings/NoticeDto';
 import type { QualityDto } from './bindings/QualityDto';
+import type { ShapeDto } from './bindings/ShapeDto';
 import type { HomeDto } from './bindings/HomeDto';
 import type { LibrarySnapshotDto } from './bindings/LibrarySnapshotDto';
 import type { PlaylistDto } from './bindings/PlaylistDto';
@@ -140,6 +141,8 @@ export interface Backend extends LibraryBackend {
   onNotice(cb: (message: string) => void): Promise<() => void>;
   /** What audio a queue entry's stream carries (for example "Opus · 139 kbps"), sent when its stream has opened. */
   onQuality(cb: (q: QualityDto) => void): Promise<() => void>;
+  /** How loud a queue entry's song is from start to end (for the seek line's waveform), sent once its source has been measured. */
+  onShape(cb: (s: ShapeDto) => void): Promise<() => void>;
   /** Rejects with a `SearchErrorDto` (offline, rate limited, tool missing, ...). */
   search(query: string, filter: SearchFilterDto): Promise<SearchResponseDto>;
   /** Live suggestions; never rejects (no suggestions beats an error while typing). */
@@ -197,6 +200,7 @@ export const LIBRARY_EVENT = 'library-changed';
 export const LOCAL_EVENT = 'local-changed';
 export const NOTICE_EVENT = 'notice';
 export const QUALITY_EVENT = 'stream-quality';
+export const SHAPE_EVENT = 'song-shape';
 export const UPDATE_PROGRESS_EVENT = 'update-progress';
 export const IMPORT_PROGRESS_EVENT = 'import-progress';
 export const SLEEP_EVENT = 'sleep-state';
@@ -255,6 +259,7 @@ export async function tauriBackend(): Promise<Backend> {
     onImportProgress: async (cb) => listen<ImportProgressDto>(IMPORT_PROGRESS_EVENT, (e) => cb(e.payload)),
     onNotice: async (cb) => listen<NoticeDto>(NOTICE_EVENT, (e) => cb(e.payload.message)),
     onQuality: async (cb) => listen<QualityDto>(QUALITY_EVENT, (e) => cb(e.payload)),
+    onShape: async (cb) => listen<ShapeDto>(SHAPE_EVENT, (e) => cb(e.payload)),
     search: (query, filter) => invoke<SearchResponseDto>('search', { query, filter }),
     suggest: (prefix) => invoke<string[]>('suggest', { prefix }).catch(() => []),
     searchFilters: () => invoke<FilterInfoDto[]>('search_filters'),

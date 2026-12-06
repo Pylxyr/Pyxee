@@ -15,6 +15,7 @@ describe('the 4 Hz position pushes', () => {
       onState: async (cb: (s: PlayerStateDto) => void) => ((pushState = cb), () => {}),
       onPosition: async (cb: (p: PositionDto) => void) => ((pushPos = cb), () => {}),
       onQuality: async () => () => {},
+      onShape: async () => () => {},
       getState: async () => EMPTY_STATE,
       devCatalog: async () => [],
     } as unknown as Backend;

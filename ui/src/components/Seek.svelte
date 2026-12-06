@@ -2,9 +2,10 @@
   import { formatTime } from '$lib/format';
   import { player, STALE_AFTER_MS } from '$lib/player.svelte';
   import { seekMode } from '$lib/seekmode.svelte';
+  import { waveMask } from '$lib/waveform';
   import { DRIFT_RESYNC_MS, animatedPositionMs, devicePixels, nextPixelDelayMs, pixelPct, stepsFor } from '$lib/seekbar';
 
-  let { positionMs, durationMs, onseek, label = 'Seek', accent = false, disabled = false, scrub = $bindable(null), preview = true }: {
+  let { positionMs, durationMs, onseek, label = 'Seek', accent = false, disabled = false, scrub = $bindable(null), preview = true, shape = null }: {
     positionMs: number;
     durationMs: number | null;
     onseek: (ms: number) => void;
@@ -15,6 +16,8 @@
     scrub?: number | null;
     /** The time under the pointer, in a small bubble above the bar (a mouse or pen only; it is drawn while the pointer is over the bar). */
     preview?: boolean;
+    /** The song's loudness shape (see `waveform.ts`): the bar is drawn as a waveform, played part in colour. Without it, or while the length is unknown, the plain line. */
+    shape?: readonly number[] | null;
   } = $props();
 
   // Arrow keys move the song by 5 s (10 s with Shift), as the global Left/Right keys do.
@@ -172,6 +175,8 @@
   }
   const leaveBar = () => (tip = null);
 
+  const wave = $derived(durationMs ? waveMask(shape) : null);
+
   const pct = $derived(glide ? 0 : mode === 'pixel' && hold == null && px > 0 ? pixelPct(shownMs, max, px) : exactPct);
 </script>
 
@@ -204,7 +209,7 @@
 />
 {/snippet}
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="seek-host" onpointermove={trackPointer} onpointerleave={leaveBar} onpointercancel={leaveBar}>
+<div class="seek-host" class:waved={wave != null} style:--wave={wave} onpointermove={trackPointer} onpointerleave={leaveBar} onpointercancel={leaveBar}>
 {#if glide}
   <div class="seek-wrap">
     <div class="seek-clip"><div class="seek-fill {accent ? 'accent' : ''}" bind:this={fill}></div></div>

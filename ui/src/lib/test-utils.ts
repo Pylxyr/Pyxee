@@ -47,6 +47,7 @@ export const noDiagnostics = {
   openReleasePage: async () => {},
   onNotice: async () => () => {},
   onQuality: async () => () => {},
+  onShape: async () => () => {},
   onUpdateProgress: async () => () => {},
   onImportProgress: async () => () => {},
   updateCheckApp: async () => ({ current: '0.1.0', latest: '0.1.0', available: false, notesUrl: '', notes: '', installable: false, portable: false }),

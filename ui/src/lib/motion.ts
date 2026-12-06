@@ -1,4 +1,7 @@
 import { tick } from 'svelte';
+import { takeCoverOrigin, watchCoverOrigin } from './coverorigin';
+
+watchCoverOrigin();
 
 /**
  * Motion for the parts that Svelte animates from script (sheets, Now Playing, snackbars). The CSS side reads the same
@@ -151,12 +154,16 @@ export function listChangeMs(ms: number): number {
 }
 
 /**
- * Runs `update` (the state change that brings another song's cover) as a view transition in which the old cover and the
- * new one are the same named element, `cover-now`, so the browser dissolves one into the other on the compositor
- * (a pair of snapshots fading, nothing re-laid-out). The cover is the one on the deck or the dock; with Now Playing open
- * it is not on screen and `update` just runs, as it does without view transitions.
+ * Runs `update` (the state change that brings another song's cover) as a view transition on the cover of the bar (the
+ * deck or the dock); with Now Playing open it is not on screen and `update` just runs, as it does without view transitions.
+ *
+ * Two ways it moves, by what caused the song:
+ * - The song was started from a cover on the page (a row, a tile; see coverorigin.ts): that picture is the old half of
+ *   the named element `cover-now` and the bar's new cover the other, so the cover flies from the list to the bar.
+ * - Otherwise (skip, previous, a song that ended): the old cover and the new one are the same element in place, and
+ *   slide past each other along `dir` (1: forward, -1: back), the way pages do.
  */
-export function crossfadeCover(update: () => void): boolean {
+export function crossfadeCover(update: () => void, dir: 1 | -1 = 1): boolean {
   const cover = () => {
     const el = document.querySelector<HTMLElement>('[data-np-source]');
     return el && el.getClientRects().length > 0 && !el.closest('[inert]') ? el : null;
@@ -165,13 +172,26 @@ export function crossfadeCover(update: () => void): boolean {
     update();
     return false;
   }
+  const from = takeCoverOrigin();
+  const root = document.documentElement;
   let named: HTMLElement | null = null;
-  const name = () => {
+  const name = (el: HTMLElement | null) => {
     named?.style.removeProperty('view-transition-name');
-    named = cover();
+    named = el;
     named?.style.setProperty('view-transition-name', 'cover-now');
   };
-  return withViewTransition(update, { before: name, during: name, after: () => named?.style.removeProperty('view-transition-name') });
+  return withViewTransition(update, {
+    dir,
+    before: () => {
+      root.setAttribute('data-cover-move', from ? 'from' : 'skip');
+      name(from ?? cover());
+    },
+    during: () => name(cover()),
+    after: () => {
+      named?.style.removeProperty('view-transition-name');
+      root.removeAttribute('data-cover-move');
+    },
+  });
 }
 
 /** A CSS easing token (`--spring`, `--ease-out`...) for script; `fallback` where the page cannot give it (a test, an old webview). */

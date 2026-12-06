@@ -1,3 +1,4 @@
+import { tick } from 'svelte';
 import type { TrackDto } from './bindings/TrackDto';
 import { withViewTransition } from './motion';
 
@@ -72,6 +73,8 @@ class NavStore {
 
   /** True while a view transition carries the cover into (or out of) Now Playing; its own slide then stands down. */
   morphing = $state(false);
+  /** A hand (or the spring it let go into) is moving Now Playing: the sheet drag of `sheet.ts`. Opening and closing by button wait for it. */
+  sheetBusy = $state(false);
 
   /** Shows a page, sliding it past the old one along the axis the pages are ordered on. */
   #show(route: Route, before?: () => void) {
@@ -135,7 +138,7 @@ class NavStore {
   }
   /** The cover on the deck or dock grows into the big one: a container transform, where the browser can. */
   openNowPlaying() {
-    if (this.nowPlayingOpen) return;
+    if (this.nowPlayingOpen || this.sheetBusy) return;
     const source = () => document.querySelector<HTMLElement>('[data-np-source]');
     withViewTransition(
       () => (this.nowPlayingOpen = true),
@@ -149,9 +152,32 @@ class NavStore {
       },
     );
   }
+  /**
+   * A drag takes hold of Now Playing: opening it from below the screen (the page it covers is not yet hidden), or
+   * pulling it down. Its own slide and the cover's view transition stand down (`morphing`), the hand places it.
+   */
+  beginSheet(from: 'closed' | 'open') {
+    this.sheetBusy = true;
+    this.morphing = true;
+    this.npCovering = false;
+    if (from === 'closed') this.nowPlayingOpen = true;
+  }
+  /** The drag is over and the sheet has come to rest, open or closed. */
+  async endSheet(open: boolean) {
+    const source = () => document.querySelector<HTMLElement>('[data-np-source]');
+    this.nowPlayingOpen = open;
+    this.npCovering = open;
+    this.sheetBusy = false;
+    await tick(); // Now Playing leaves the page with no slide of its own (`morphing` is still on)
+    this.morphing = false;
+    if (!open) {
+      const opener = source()?.closest<HTMLElement>('button') ?? source();
+      if (opener?.isConnected && !opener.closest('[inert]')) opener.focus({ preventScroll: true });
+    }
+  }
   /** And back: the big cover shrinks into the deck's. Given a page, it closes onto that page. */
   closeNowPlaying(then?: Route) {
-    if (!this.nowPlayingOpen) return;
+    if (!this.nowPlayingOpen || this.sheetBusy) return;
     this.npCovering = false;
     const source = () => document.querySelector<HTMLElement>('[data-np-source]');
     withViewTransition(

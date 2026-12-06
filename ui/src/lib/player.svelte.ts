@@ -84,6 +84,11 @@ export class PlayerStore {
   /** What audio each queue entry's stream carries ("Opus · 139 kbps"), by entry id, as the backend reported it once the stream opened. */
   qualities = $state<Record<number, string>>({});
   #qualityOrder: number[] = [];
+  /** How loud each queue entry's song is from start to end (0-255 per stretch), by entry id, once its source has been measured. */
+  shapes = $state<Record<number, number[]>>({});
+  #shapeOrder: number[] = [];
+  /** The shown song's loudness shape, or null until it is measured (and for a stream that could not be). */
+  shape = $derived(this.shown ? (this.shapes[this.shown.id] ?? null) : null);
   /** The quality of the shown song's stream, once known. */
   quality = $derived(this.shown ? (this.qualities[this.shown.id] ?? null) : null);
   upNext = $derived(this.state.upcoming.map((id) => this.entry(id)).filter((e): e is EntryDto => e != null));
@@ -103,6 +108,8 @@ export class PlayerStore {
     this.state = EMPTY_STATE; // a new backend counts its states from the start
     this.qualities = {};
     this.#qualityOrder = [];
+    this.shapes = {};
+    this.#shapeOrder = [];
     const stopState = await backend.onState((s) => {
       perfCounters.state++;
       this.#apply(s);
@@ -123,10 +130,18 @@ export class PlayerStore {
       }
       this.qualities[q.id] = q.label;
     });
+    const stopShape = await backend.onShape((s) => {
+      if (!(s.id in this.shapes)) {
+        this.#shapeOrder.push(s.id);
+        while (this.#shapeOrder.length > 16) delete this.shapes[this.#shapeOrder.shift()!];
+      }
+      this.shapes[s.id] = s.bins;
+    });
     this.#unlisten = () => {
       stopState();
       stopPosition();
       stopQuality();
+      stopShape();
     };
     if (typeof document !== 'undefined') {
       document.removeEventListener('visibilitychange', this.#wake);
@@ -162,11 +177,15 @@ export class PlayerStore {
         this.#seq = newer.seq;
       }
     };
-    // Another song's cover is coming up: let the browser dissolve the old cover into the new one.
+    // Another song's cover is coming up: the browser carries it in (from the list it was started from, or past the old one).
     const was = this.shown?.track.key ?? null;
     const next = this.#shownIn(s)?.track.key ?? null;
-    if (was !== null && next !== null && was !== next) crossfadeCover(commit);
-    else commit();
+    if (was !== null && next !== null && was !== next) {
+      // Which way the queue moved: a song further down is forward, one further up is back.
+      const from = this.state.queue.findIndex((e) => e.track.key === was);
+      const to = s.queue.findIndex((e) => e.track.key === next);
+      crossfadeCover(commit, from >= 0 && to >= 0 && to < from ? -1 : 1);
+    } else commit();
   }
 
   /** Takes the backend's state again (what is shown stays if it cannot be read). */

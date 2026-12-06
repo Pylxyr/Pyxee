@@ -324,6 +324,44 @@ ends by itself, moves only `transform` or `opacity`, does nothing while a song p
   reveal themselves as above. A filter change keeps the same container (results stay up, dimmed, while the next load). Nothing
   new in CSS; reduced motion already stills `.route-in`.
 
+## The player as a sheet
+
+The bar at the bottom (the dock in a narrow window, the deck in a wide one) and Now Playing are one sheet (`lib/sheet.ts`,
+`lib/spring.ts`).
+
+- **Pull up, pull down.** Drag the bar up and Now Playing rises under the pointer (the page behind stays visible and is covered only
+  once the sheet is at rest); drag Now Playing down by its top or its cover (`data-sheet-grab`) and it follows. Moves under 8 px are
+  still a click, a mostly sideways drag, a press on a slider and a secondary button are left alone, and the click a drag ends with
+  is dropped. Past the top or the bottom the sheet gives way less and less (`rubber`).
+- **Letting go.** The release speed is measured over the last 90 ms. A flick (900 px/s or more) goes the way it was thrown; slower, the
+  place the sheet would coast to in 180 ms decides, against the middle (a third for closing). The settle is a damped spring
+  (stiffness 340, damping 30: about 1.5 % overshoot) carrying that speed, simulated once in script and played as ONE Web Animations
+  transform with a `linear()` easing; no per-frame script, and it ends by itself. A webview without `linear()` plays a plain ease
+  out; under reduced motion the sheet is placed without travelling.
+- **While it is held**, Now Playing's own slide and the cover's view transition stand down (`nav.morphing`), and `nav.sheetBusy`
+  makes the buttons that open and close it wait. Pressing with touch is told apart from scrolling by `touch-action: none` on the bar,
+  the top and the cover only.
+- **Not verified here:** how it feels under a real finger or a high-refresh display; the gesture is exercised with a mouse
+  in Chromium and with synthetic pointer events in the tests.
+
+## The seek line as a waveform
+
+Now Playing's seek line is the song's loudness shape (`lib/waveform.ts`, from `song-shape`; see `docs/engine.md`): 160 mirrored bars,
+the unplayed part in a soft tone of the text colour and the played part in the accent. It is one static SVG used as a CSS mask
+(`--wave`) over the same colours the plain line uses, in all three progress modes (the glide mode's scaled rectangle is inside the
+mask), so playing adds no frames. The thumb becomes a thin playhead shown on hover and focus; the slider underneath is unchanged
+(keyboard, `aria-valuetext`). A song not measured yet, a silent one, or one of unknown length keeps the plain line, and the dock and
+deck keep the thin line. Forced colours use the system colours.
+
+## Covers that travel
+
+- **From a list to the bar.** A press on a control that holds a cover (a row's play button, a tile; `lib/coverorigin.ts`, one capture
+  listener) is remembered for 2.5 s. If the bar then shows another song, that picture and the bar's new cover are the two ends of
+  the named element `cover-now` and the browser carries the first into the second on a spring (a view transition). A picture that
+  scrolled away or was removed is nothing to fly from.
+- **Skip.** Otherwise the old cover slides out the way the queue moved (`--axis-dir`: forward or back) and the new one slides in from
+  the other side. Both are compositor snapshots and one shot each.
+
 ## Output device recovery
 
 Earbuds switched off: the stream ends and playback moves to the speakers (paused first when the stream broke, resumed after). The device the

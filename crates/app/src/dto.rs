@@ -719,6 +719,17 @@ pub struct QualityDto {
     pub label: String,
 }
 
+/// The loudness of a queue entry's song from start to end in equal stretches (255 the loudest, 0 for 30 dB or more
+/// below it), sent once its source has been measured.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ShapeDto {
+    #[ts(type = "number")]
+    pub id: u64,
+    pub bins: Vec<u8>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]

@@ -53,6 +53,8 @@ pub trait Host: Send + Sync + 'static {
     fn notice(&self, _message: String) {}
     /// What audio the stream of queue entry `id` carries (for example `Opus · 139 kbps`), once it has opened.
     fn quality(&self, _id: u64, _label: String) {}
+    /// The shape of the song of queue entry `id` (see `TrackAnalysis::shape`), once it is open and measured.
+    fn shape(&self, _id: u64, _bins: Vec<u8>) {}
 }
 
 fn clock(ms: u64) -> String {
@@ -335,9 +337,21 @@ impl Engine {
         self.leveling = leveling;
     }
 
-    /// Songs are measured by `analyzer` as they are opened, while levelling is on.
+    /// Songs are measured by `analyzer` as they are opened: their loudness (see `leveling`) and shape.
     pub fn set_analyzer(&mut self, analyzer: Arc<Analyzer>) {
         self.analyzer = Some(analyzer);
+    }
+
+    /// Tells the host the shape of the track `id`, if it has been measured.
+    fn tell_shape(&self, id: EntryId) {
+        let measured = self
+            .levels
+            .get(&id)
+            .and_then(|l| l.identity.as_deref())
+            .and_then(|i| self.analyzer.as_ref()?.get(i));
+        if let Some(a) = measured.filter(|a| !a.shape.is_empty()) {
+            self.host.shape(id.0, a.shape.clone());
+        }
     }
 
     /// What the track `id` is multiplied by, with what is known about it now.
@@ -371,6 +385,7 @@ impl Engine {
             .map(|(id, l)| (*id, l.hint_db.is_some()))
             .collect();
         for (id, stated) in ids {
+            self.tell_shape(id);
             if !(stated && self.audible.contains(&id)) {
                 self.relevel(id, MEASURED_GLIDE_MS);
             }
@@ -716,14 +731,10 @@ impl Engine {
         );
         let (generation, token) = (self.generation, self.prefetch_token);
         let live = Arc::clone(&self.live_generation);
-        let measure = self
-            .analyzer
-            .as_ref()
-            .filter(|_| self.leveling.is_on())
-            .map(|a| Measure {
-                analyzer: Arc::clone(a),
-                done: self.work_tx.clone(),
-            });
+        let measure = self.analyzer.as_ref().map(|a| Measure {
+            analyzer: Arc::clone(a),
+            done: self.work_tx.clone(),
+        });
         thread::spawn(move || {
             let details_tx = tx.clone();
             let on_meta = move |meta: StreamMeta| {
@@ -829,6 +840,7 @@ impl Engine {
                     (Purpose::Start, Ok((t, level))) => {
                         log::info!("ready: {}", self.describe(id));
                         self.levels.insert(id, level);
+                        self.tell_shape(id);
                         self.push_track(t);
                         self.start_queued = true;
                         // The next track may have been ready first (a seek re-opens the current track,
@@ -839,6 +851,7 @@ impl Engine {
                     }
                     (Purpose::Prefetch, Ok((mut t, level))) => {
                         self.levels.insert(id, level);
+                        self.tell_shape(id);
                         if self.start_queued || self.start_id.is_none() {
                             self.push_track(t);
                         } else {

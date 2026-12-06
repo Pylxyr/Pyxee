@@ -1,6 +1,7 @@
 <script lang="ts">
   import { player, describeFailure } from '$lib/player.svelte';
   import { nav } from '$lib/nav.svelte';
+  import { openByDrag } from '$lib/sheet';
   import { artistOf, formatTime, titleOf } from '$lib/format';
   import { flipList } from '$lib/flip';
   import { reorder } from '$lib/reorder';
@@ -129,7 +130,7 @@
 
 {#if entry}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-  <section class="deck" aria-label="Player" data-testid="player-bar" onclick={openQueue}>
+  <section class="deck" aria-label="Player" data-testid="player-bar" onclick={openQueue} use:openByDrag>
     <div class="deck-transport">
       <IconButton icon="shuffle" label="Shuffle" iconSize={18} pressed={player.state.shuffle} onclick={player.toggleShuffle} />
       <IconButton icon="prev" label="Previous" size="lg" strong iconSize={22} onclick={player.previous} />

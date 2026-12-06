@@ -5,6 +5,7 @@ import type { CommandDto } from './bindings/CommandDto';
 import type { EntryDto } from './bindings/EntryDto';
 import type { PlayerStateDto } from './bindings/PlayerStateDto';
 import type { QualityDto } from './bindings/QualityDto';
+import type { ShapeDto } from './bindings/ShapeDto';
 import type { PerfReportDto } from './bindings/PerfReportDto';
 import type { PositionDto } from './bindings/PositionDto';
 import type { ImportedPlaylistDto } from './bindings/ImportedPlaylistDto';
@@ -196,6 +197,15 @@ export class MockBackend extends MockLibrary implements Backend {
   async onQuality(cb: (q: QualityDto) => void) {
     this.#qualityListeners.add(cb);
     return () => void this.#qualityListeners.delete(cb);
+  }
+  #shapeListeners = new Set<(s: ShapeDto) => void>();
+  async onShape(cb: (s: ShapeDto) => void) {
+    this.#shapeListeners.add(cb);
+    return () => void this.#shapeListeners.delete(cb);
+  }
+  /** Simulates the backend sending how loud an entry's song is from start to end. */
+  emitShape(id: number, bins: number[]) {
+    for (const cb of this.#shapeListeners) cb({ id, bins });
   }
   /** Simulates the backend saying what audio a queue entry's stream carries. */
   emitQuality(id: number, label: string) {
@@ -480,6 +490,7 @@ export class MockBackend extends MockLibrary implements Backend {
         this.#newListen();
         s.audible = s.transport.id; s.loading = null;
         s.transport = { state: 'playing', id: s.audible };
+        this.#announceShape(s.audible);
       }
     } else if (s.transport.state === 'playing') {
       s.positionMs += ms;
@@ -495,6 +506,19 @@ export class MockBackend extends MockLibrary implements Backend {
       return;
     }
     this.#publish();
+  }
+
+  /** A song-shaped loudness curve for the demo (quiet intro, verses, louder choruses, a fade), steady per entry id. */
+  #announceShape(id: number) {
+    const bins = Array.from({ length: 160 }, (_, i) => {
+      const x = i / 160;
+      const section = Math.floor(x * 8) % 2 === 1 ? 1 : 0.72; // alternating chorus and verse
+      const intro = Math.min(1, 0.35 + x * 6);
+      const outro = Math.min(1, (1 - x) * 8);
+      const wobble = 0.82 + 0.18 * Math.sin(i * 1.7 + id * 2.3) * Math.cos(i * 0.31 + id);
+      return Math.round(255 * Math.min(1, section * intro * outro * wobble));
+    });
+    this.emitShape(id, bins);
   }
 
   #entry(id: number | null) { return this.#s.queue.find((e) => e.id === id); }
@@ -545,6 +569,7 @@ export class MockBackend extends MockLibrary implements Backend {
     // Gapless: the next track becomes audible immediately.
     this.#newListen();
     s.current = next.id; s.audible = next.id; s.positionMs = 0;
+    this.#announceShape(next.id);
     s.transport = { state: 'playing', id: next.id };
   }
 

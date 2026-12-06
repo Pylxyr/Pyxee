@@ -311,6 +311,59 @@ input[type='range'].slider:disabled {
   cursor: default;
   opacity: 0.5;
 }
+/* A seek line drawn as the song's waveform (Now Playing; see waveform.ts). The picture is a mask (--wave, one static SVG)
+   over the same colours the plain line uses: the unplayed part in a soft tone of the text colour, the played part in the
+   accent. In `glide` the colour is still the scaled rectangle inside .seek-clip; otherwise it is the range's own track, so
+   nothing here adds a frame to playing. The thumb becomes a thin playhead that shows on hover and focus, as it did. */
+.seek-host.waved {
+  --wave-h: 44px;
+  --wave-dim: color-mix(in srgb, var(--fg) 34%, transparent);
+}
+.seek-host.waved .seek-wrap,
+.seek-host.waved input[type='range'].slider {
+  height: var(--wave-h);
+}
+.seek-host.waved .seek-clip {
+  inset: 0;
+  height: auto;
+  border-radius: 0;
+  background: var(--wave-dim);
+  -webkit-mask: var(--wave) center / 100% 100% no-repeat;
+  mask: var(--wave) center / 100% 100% no-repeat;
+}
+.seek-host.waved input[type='range'].slider:not(.glide)::-webkit-slider-runnable-track {
+  height: var(--wave-h);
+  border-radius: 0;
+  background: linear-gradient(to right, var(--fg) var(--pct), var(--wave-dim) var(--pct));
+  -webkit-mask: var(--wave) center / 100% 100% no-repeat;
+  mask: var(--wave) center / 100% 100% no-repeat;
+}
+.seek-host.waved input[type='range'].slider.accent:not(.glide)::-webkit-slider-runnable-track {
+  background: linear-gradient(to right, var(--accent-fill) var(--pct), var(--wave-dim) var(--pct));
+}
+.seek-host.waved input[type='range'].slider::-webkit-slider-thumb {
+  width: 3px;
+  height: var(--wave-h);
+  margin-top: 0;
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--bg) 60%, transparent);
+}
+.seek-host.waved input[type='range'].slider:hover::-webkit-slider-thumb,
+.seek-host.waved input[type='range'].slider:focus-visible::-webkit-slider-thumb,
+.seek-host.waved input[type='range'].slider:active::-webkit-slider-thumb {
+  transform: none;
+}
+@media (forced-colors: active) {
+  .seek-host.waved {
+    --wave-dim: GrayText;
+  }
+  .seek-host.waved .seek-fill {
+    background: Highlight;
+  }
+  .seek-host.waved input[type='range'].slider:not(.glide)::-webkit-slider-runnable-track {
+    background: linear-gradient(to right, Highlight var(--pct), GrayText var(--pct));
+  }
+}
 
 /* Registered so they can be animated: the accent, and the cover's other colours with it, glide to the next cover instead
    of snapping, and a progress bar fills smoothly between the position updates. All inherit, as plain custom properties do. */
@@ -432,10 +485,37 @@ input[type='range'].slider:disabled {
   height: 100%;
   object-fit: cover;
 }
-/* A new song's cover: the old one dissolves into the new one in place. */
+/* A new song's cover. Started from a cover on the page (data-cover-move='from'): the group is the box that flies from the
+   list's picture to the bar's, on a spring, and the two pictures inside it just cross over. Skipped to (='skip'): the
+   cover stays where it is and the old one slides out the way the queue moved while the new one slides in from the other
+   side (--axis-dir, set with the transition: 1 forward, -1 back). Compositor snapshots, one shot each. */
 ::view-transition-group(cover-now) {
   animation-duration: 420ms;
   animation-timing-function: var(--ease-out);
+}
+:root[data-cover-move='from']::view-transition-group(cover-now) {
+  animation-duration: 560ms;
+  animation-timing-function: var(--spring);
+}
+:root[data-cover-move='skip']::view-transition-old(cover-now) {
+  animation: cover-slide-out 200ms var(--ease) both;
+  mix-blend-mode: normal;
+}
+:root[data-cover-move='skip']::view-transition-new(cover-now) {
+  animation: cover-slide-in 460ms var(--spring) both;
+  mix-blend-mode: normal;
+}
+@keyframes cover-slide-out {
+  to {
+    opacity: 0;
+    transform: translateX(calc(var(--axis-dir, 1) * -22%)) scale(0.92);
+  }
+}
+@keyframes cover-slide-in {
+  from {
+    opacity: 0;
+    transform: translateX(calc(var(--axis-dir, 1) * 22%)) scale(0.92);
+  }
 }
 ::view-transition-old(cover-now),
 ::view-transition-new(cover-now) {
@@ -4876,4 +4956,12 @@ input[type='range'].eq-band:focus-visible::-webkit-slider-thumb {
   .hero .hero-title {
     font-size: clamp(72px, min(9cqw, 11vh), 148px);
   }
+}
+
+/* The player sheet (sheet.ts): the bar at the bottom is pulled up into Now Playing, and Now Playing is pulled down by its
+   top and its cover. The browser must not take those vertical drags for a pan; everything else in them keeps its own touch. */
+.dock,
+.deck,
+[data-sheet-grab] {
+  touch-action: none;
 }

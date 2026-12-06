@@ -18,6 +18,8 @@ pub const LIBRARY_EVENT: &str = "library-changed";
 pub const NOTICE_EVENT: &str = "notice";
 /// What audio a song's stream carries ("Opus · 139 kbps"), sent once its stream is open.
 pub const QUALITY_EVENT: &str = "stream-quality";
+/// The loudness shape of a queue entry's song, for the seek line, sent once it is open and measured.
+pub const SHAPE_EVENT: &str = "song-shape";
 
 pub struct AppState {
     pub log: crate::logging::LogInfo,

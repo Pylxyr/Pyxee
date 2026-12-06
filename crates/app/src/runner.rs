@@ -105,6 +105,16 @@ impl Host for AppHost {
         }
     }
 
+    fn shape(&self, id: u64, bins: Vec<u8>) {
+        if let Err(e) = crate::shell::emit_noted(
+            &self.app,
+            crate::state::SHAPE_EVENT,
+            crate::dto::ShapeDto { id, bins },
+        ) {
+            log::warn!("could not send a song's shape to the window: {e}");
+        }
+    }
+
     fn command(&self, c: Command) {
         publish(&self.app, |p| p.command(c));
     }

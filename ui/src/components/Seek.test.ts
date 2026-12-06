@@ -198,3 +198,30 @@ describe('seek bar, keyboard and release', () => {
     expect(input.valueAsNumber).toBe(10_000);
   });
 });
+
+describe('seek bar, waveform', () => {
+  const shape = Array.from({ length: 160 }, (_, i) => (i * 37) % 256);
+  const host = (c: HTMLElement) => c.querySelector<HTMLElement>('.seek-host')!;
+
+  it('draws the shape as a mask on the bar, in each way the bar can move', () => {
+    for (const mode of ['step', 'pixel', 'glide'] as const) {
+      seekMode.value = mode;
+      const { container, unmount } = render(Seek, { positionMs: 0, durationMs: DUR, onseek: () => {}, shape });
+      expect(host(container).classList.contains('waved')).toBe(true);
+      expect(host(container).style.getPropertyValue('--wave')).toContain('data:image/svg+xml');
+      expect(container.querySelector('input')!.getAttribute('aria-label')).toBe('Seek'); // still one slider
+      unmount();
+    }
+  });
+
+  it('stays the plain line without a shape, with a useless one, or while the length is unknown', () => {
+    for (const props of [{ shape: null }, { shape: [] as number[] }, { shape: new Array(160).fill(0) }]) {
+      const { container, unmount } = render(Seek, { positionMs: 0, durationMs: DUR, onseek: () => {}, ...props });
+      expect(host(container).classList.contains('waved')).toBe(false);
+      unmount();
+    }
+    const { container } = render(Seek, { positionMs: 0, durationMs: null, onseek: () => {}, shape });
+    expect(container.querySelector('.seek-host')).toBeNull();
+    expect(container.querySelector('[role="progressbar"]')).not.toBeNull();
+  });
+});

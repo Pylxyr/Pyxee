@@ -48,6 +48,7 @@ struct Shared {
     prefetches: Mutex<Vec<String>>,
     /// What the engine said each opened stream carries, as (queue entry id, label).
     qualities: Mutex<Vec<(u64, String)>>,
+    shapes: Mutex<Vec<(u64, Vec<u8>)>>,
 }
 
 struct TestHost(Arc<Shared>);
@@ -79,6 +80,9 @@ impl Host for TestHost {
     }
     fn quality(&self, id: u64, label: String) {
         self.0.qualities.lock().unwrap().push((id, label));
+    }
+    fn shape(&self, id: u64, bins: Vec<u8>) {
+        self.0.shapes.lock().unwrap().push((id, bins));
     }
 }
 
@@ -147,6 +151,7 @@ impl Rig {
             positions: Mutex::new(Vec::new()),
             prefetches: Mutex::new(Vec::new()),
             qualities: Mutex::new(Vec::new()),
+            shapes: Mutex::new(Vec::new()),
         });
         let engine = Engine::new(
             Arc::new(TestHost(shared.clone())),
@@ -1946,12 +1951,16 @@ fn a_song_is_measured_while_it_plays_and_starts_at_the_right_level_ever_after() 
 }
 
 #[test]
-fn nothing_is_measured_while_levelling_is_off() {
+fn with_levelling_off_a_song_is_still_measured_for_its_shape_but_plays_as_it_is() {
     let analyzer = Analyzer::new(None);
     let r = play_tone(&analyzer, &Leveling::new(false), |_| {});
-    std::thread::sleep(Duration::from_millis(200));
-    assert!(analyzer.get("yt-loudloudlou-wav").is_none());
+    assert!(analyzer.get("yt-loudloudlou-wav").is_some());
     assert!((peak_at(&r, 0.95) / peak_at(&r, 0.001) - 1.0).abs() < 0.01);
+    // The window is told the shape of the song that plays: a steady tone is level from end to end.
+    let shapes = r.shared.shapes.lock().unwrap().clone();
+    let (_, bins) = shapes.last().expect("a shape was sent");
+    assert_eq!(bins.len(), pyxee_audio::analysis::SHAPE_BINS);
+    assert!(bins.iter().all(|&v| v > 250), "{bins:?}");
 }
 
 #[test]
