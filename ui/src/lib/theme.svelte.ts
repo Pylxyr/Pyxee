@@ -19,7 +19,7 @@ export interface ThemeSettings {
   themeId: string;
   lightId: string;
   darkId: string;
-  /** Take the accent from the current album art. */
+  /** Colour the whole theme from the cover of the song that is playing. On unless turned off. */
   dynamicColor: boolean;
   /** With `dynamicColor` on: one colour from the cover (the accent, the rest turned from it) or several (see `paletteFromRoles`). */
   dynamicMode: DynamicMode;
@@ -33,7 +33,7 @@ const BUILTIN_IDS = new Set(BUILTIN_THEMES.map((t) => t.id));
 type Store = Pick<Storage, 'getItem' | 'setItem'>;
 
 function defaults(): ThemeSettings {
-  return { followSystem: true, themeId: DEFAULT_DARK_ID, lightId: DEFAULT_LIGHT_ID, darkId: DEFAULT_DARK_ID, dynamicColor: false, dynamicMode: 'several', custom: [] };
+  return { followSystem: true, themeId: DEFAULT_DARK_ID, lightId: DEFAULT_LIGHT_ID, darkId: DEFAULT_DARK_ID, dynamicColor: true, dynamicMode: 'several', custom: [] };
 }
 
 function load(storage: Store | null): ThemeSettings {
@@ -61,7 +61,8 @@ function load(storage: Store | null): ThemeSettings {
       themeId: legacy ? (v.mode as string) : pick(v.themeId, null, DEFAULT_DARK_ID),
       lightId: pick(v.lightId, 'light', DEFAULT_LIGHT_ID),
       darkId: pick(v.darkId, 'dark', DEFAULT_DARK_ID),
-      dynamicColor: v.dynamicColor === true,
+      // A choice that was saved stands; settings from before there was one get the default.
+      dynamicColor: typeof v.dynamicColor === 'boolean' ? v.dynamicColor : fallback.dynamicColor,
       // Someone who already has the colour on keeps the one-colour look until they choose; everyone else starts with several.
       dynamicMode: v.dynamicMode === 'single' || v.dynamicMode === 'several' ? v.dynamicMode : v.dynamicColor === true ? 'single' : 'several',
       custom,

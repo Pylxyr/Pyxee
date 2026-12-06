@@ -40,6 +40,7 @@ describe('choosing a theme crossfades the window', () => {
   it('crossfades for following the system and the cover colour too, and not for a change that is no change', async () => {
     const start = fakeTransitions();
     const t = store();
+    t.settings = { ...t.settings, dynamicColor: false };
     t.update({ dynamicColor: true });
     t.update({ followSystem: false });
     expect(start).toHaveBeenCalledTimes(2);

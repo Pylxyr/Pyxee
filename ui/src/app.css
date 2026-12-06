@@ -56,7 +56,7 @@
 
   /* Type: Segoe UI Variable (optical sizes switch on by themselves), one family, sentence case, regular and semibold. */
   --font-text: 'Segoe UI Variable Text', 'Segoe UI', system-ui, 'Inter', 'Noto Sans', 'Cantarell', 'Roboto', 'DejaVu Sans', sans-serif;
-  --font-display: 'Bahnschrift', 'Segoe UI Variable Display', 'Segoe UI', system-ui, 'Inter', 'Noto Sans', 'Cantarell', 'Roboto', 'DejaVu Sans', sans-serif;
+  --font-display: 'Bricolage Grotesque Variable', 'Segoe UI Variable Display', 'Segoe UI', system-ui, 'Inter', 'Noto Sans', 'Cantarell', 'Roboto', 'DejaVu Sans', sans-serif;
 
   /* Geometry: 6 px for small controls and thumbnails, 10 px for buttons, cards and tiles, 16 px for the big cover and the hero panel. */
   --r-sm: 6px;
@@ -741,7 +741,8 @@ input[type='range'].slider:disabled {
     border-radius: var(--r-md);
     background: transparent;
     color: var(--fg);
-    font-family: var(--font-display);
+    font-family: var(--font-text);
+    font-weight: 600;
     font-size: 14px;
     line-height: 20px;
     white-space: nowrap;
@@ -1970,72 +1971,6 @@ input[type='range'].slider:disabled {
 }
 
 @layer components {
-  /* The feature at the top of Home: the cover, large and lit, over a blurred wash of itself. */
-  .hero {
-    --stage: clamp(150px, 13vw, 240px);
-    position: relative;
-    isolation: isolate;
-    display: flex;
-    align-items: flex-end;
-    gap: 28px;
-    min-height: clamp(220px, 22vw, 320px);
-    padding: 28px;
-    overflow: hidden;
-    border: 1px solid var(--rule);
-    border-radius: var(--r-lg);
-    background: var(--surface);
-  }
-  .hero-bg {
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    width: 100%;
-    height: 100%;
-    opacity: 0.55;
-    animation: fade-in 900ms ease-out both;
-  }
-  .hero::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    background: linear-gradient(to right, color-mix(in srgb, var(--layer) 78%, transparent), transparent 85%);
-  }
-  /* The cover and, behind it, whatever the chosen look puts there (the record of "Vinyl"). */
-  .hero-stage {
-    position: relative;
-    flex: none;
-    width: var(--stage);
-    aspect-ratio: 1;
-  }
-  .hero-art {
-    position: relative;
-    width: 100%;
-    aspect-ratio: 1;
-    overflow: hidden;
-    border-radius: var(--r-md);
-    box-shadow: var(--shadow-art), 0 0 56px -12px var(--glow);
-    animation: settle var(--dur-slow) var(--ease-out) both;
-  }
-  .hero-art::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 14%, transparent);
-    pointer-events: none;
-  }
-  .hero-label {
-    color: var(--accent);
-    font-size: 13px;
-    font-weight: 600;
-  }
-  .hero .t-title {
-    margin-top: 4px;
-    font-size: clamp(30px, 3.4vw, 56px);
-    line-height: 1.05;
-    letter-spacing: -0.01em;
-  }
   /* Synced lyrics: the line being sung steps forward and the rest fall away with their distance from it. (Opacity and
      scale only: a blur per line made every line its own filtered layer, redrawn at each change of line.) */
   .lyric {
@@ -2108,14 +2043,6 @@ input[type='range'].slider:disabled {
     line-height: 1.05;
     letter-spacing: -0.01em;
   }
-  /* Home: the picks, a shelf of covers, one section under the other. */
-  .home-cols {
-    display: grid;
-    gap: 36px;
-  }
-  .hero + .home-cols {
-    margin-top: 36px;
-  }
   /* Quick picks: the table's rows laid out in as many columns as fit, a bigger target than a one-line row. */
   .picks .tracklist-head {
     display: none;
@@ -2145,12 +2072,12 @@ input[type='range'].slider:disabled {
     grid-auto-flow: column;
     grid-auto-columns: clamp(148px, 10.5vw, 220px);
     gap: 16px;
-    margin-inline: calc(var(--page-pad) * -1);
-    padding: 4px var(--page-pad) 14px;
+    margin-inline: calc(var(--bleed, 0px) * -1);
+    padding: 4px var(--bleed, 0px) 14px;
     overflow-x: auto;
     overscroll-behavior-x: contain;
     scroll-snap-type: x proximity;
-    scroll-padding-inline: var(--page-pad);
+    scroll-padding-inline: var(--bleed, 0px);
   }
   .shelves .cover-grid > li {
     scroll-snap-align: start;
@@ -2413,15 +2340,6 @@ input[type='range'].slider:disabled {
   border-color: transparent;
   color: var(--on-accent);
 }
-
-/* Page titles: big, with the accent running through them. */
-.page-kicker {
-  margin-bottom: 2px;
-  color: var(--accent-ink);
-  font-size: 14px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-}
 .page-head {
   border-bottom: 0;
 }
@@ -2466,30 +2384,6 @@ input[type='range'].slider:disabled {
 .cover-tile .cover-play {
   border-radius: var(--r-pill);
   background: var(--gradient-accent);
-}
-
-/* The feature card at the top of Home. */
-.hero {
-  min-height: clamp(220px, min(24vw, 32vh), 340px);
-  padding: 32px;
-  border-color: color-mix(in srgb, var(--accent) 38%, var(--rule));
-  border-radius: var(--r-xl);
-  box-shadow: 0 34px 60px -40px var(--glow);
-}
-.hero-art {
-  border-radius: var(--r-lg);
-  transform: rotate(-3deg);
-}
-.hero-label {
-  align-self: flex-start;
-  display: inline-block;
-  margin-bottom: 6px;
-  padding: 4px 12px;
-  border-radius: var(--r-pill);
-  background: var(--gradient-accent);
-  color: var(--on-accent);
-  font-size: 12px;
-  letter-spacing: 0.04em;
 }
 
 /* Home: "Tune in", the cards that start a radio. Each takes its colours from its song. */
@@ -2558,10 +2452,8 @@ input[type='range'].slider:disabled {
   padding: 3px 10px;
   border-radius: var(--r-pill);
   background: rgb(255 255 255 / 0.2);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: 12px;
+  font-weight: 600;
 }
 .mix-title {
   display: -webkit-box;
@@ -2629,29 +2521,6 @@ input[type='range'].slider:disabled {
 }
 
 /* Short windows: a lower feature card, so "Tune in" is in view. Small windows: the card stacks, the cover on top. */
-@media (min-width: 900px) and (max-height: 760px) {
-  .hero {
-    min-height: 196px;
-    padding: 22px 26px;
-  }
-  .hero {
-    --stage: 148px;
-  }
-}
-@media (max-width: 560px) {
-  .hero {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 16px;
-    padding: 20px;
-  }
-  .hero {
-    --stage: 132px;
-  }
-  .hero-label {
-    white-space: nowrap;
-  }
-}
 
 @media (min-width: 900px) and (max-height: 760px) {
   .page-head {
@@ -2898,12 +2767,6 @@ input[type='range'].eq-band:focus-visible::-webkit-slider-thumb {
     radial-gradient(70% 120% at 0% 110%, color-mix(in srgb, var(--hero-b) 34%, transparent), transparent 70%),
     var(--surface);
 }
-.hero[data-hero='plain']::after {
-  display: none;
-}
-.hero[data-hero='vinyl']::after {
-  display: none;
-}
 .hero[data-hero='vinyl'] .hero-stage {
   margin-right: calc(var(--stage) * 0.5);
 }
@@ -3014,12 +2877,12 @@ input[type='range'].eq-band:focus-visible::-webkit-slider-thumb {
   grid-template-columns: none;
   grid-auto-flow: column;
   grid-auto-columns: clamp(210px, 17vw, 270px);
-  margin-inline: calc(var(--page-pad) * -1);
-  padding: 4px var(--page-pad) 14px;
+  margin-inline: calc(var(--bleed, 0px) * -1);
+  padding: 4px var(--bleed, 0px) 14px;
   overflow-x: auto;
   overscroll-behavior-x: contain;
   scroll-snap-type: x proximity;
-  scroll-padding-inline: var(--page-pad);
+  scroll-padding-inline: var(--bleed, 0px);
   scrollbar-width: none;
 }
 .shelves .mix-grid::-webkit-scrollbar {
@@ -3029,29 +2892,6 @@ input[type='range'].eq-band:focus-visible::-webkit-slider-thumb {
   scroll-snap-align: start;
 }
 @media (max-height: 960px) {
-  .home-body .hero {
-    --stage: clamp(104px, 11vw, 132px);
-    align-items: center;
-    min-height: 0;
-    padding: 16px 24px;
-    gap: 22px;
-  }
-  .home-body .hero .t-title {
-    font-size: clamp(26px, 2.6vw, 34px);
-    line-height: 1.1;
-  }
-  .home-body .hero .mt-4 {
-    margin-top: 10px;
-  }
-  .home-body .hero-label {
-    margin-bottom: 2px;
-  }
-  .hero + .home-cols {
-    margin-top: 20px;
-  }
-  .home-cols {
-    gap: 20px;
-  }
   .page-head {
     margin-bottom: 4px;
     padding-top: 10px;
@@ -3067,31 +2907,8 @@ input[type='range'].eq-band:focus-visible::-webkit-slider-thumb {
   .shelves .mix-art {
     width: 84px;
   }
-  .shelves .mix-grid + *,
-  .home-cols .mb-3 {
+  .shelves .mix-grid + * {
     margin-bottom: 6px;
-  }
-}
-@media (max-height: 800px) {
-  .home-cols > section > p.muted {
-    display: none;
-  }
-}
-@media (min-width: 1800px) {
-  .hero {
-    --stage: clamp(240px, 12vw, 300px);
-    padding: 40px 44px;
-    gap: 40px;
-  }
-  .hero .t-title {
-    font-size: clamp(40px, 3vw, 60px);
-    line-height: 1.05;
-  }
-}
-@media (min-width: 1800px) and (max-height: 960px) {
-  .home-body .hero {
-    --stage: 140px;
-    padding: 20px 32px;
   }
 }
 
@@ -3105,9 +2922,6 @@ input[type='range'].eq-band:focus-visible::-webkit-slider-thumb {
    ===================================================================================================================== */
 
 /* ---- Pages --------------------------------------------------------------------------------------------------- */
-.page-kicker {
-  display: none;
-}
 .page-head {
   margin-bottom: 4px;
   padding-top: 14px;
@@ -3127,120 +2941,6 @@ input[type='range'].eq-band:focus-visible::-webkit-slider-thumb {
 }
 
 /* ---- Home ---------------------------------------------------------------------------------------------------- */
-.home-body {
-  container: home / inline-size;
-}
-.home-top {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 14px;
-}
-.home-top + .home-cols {
-  margin-top: 22px;
-}
-.home-body .hero {
-  display: flex;
-  align-items: center;
-  gap: 24px;
-  min-height: clamp(150px, 25vh, 300px);
-  padding: 20px 28px;
-  --stage: clamp(104px, min(13vw, 22vh), 220px);
-}
-.home-body .hero .t-title {
-  font-size: clamp(26px, min(3vw, 5vh), 52px);
-}
-.home-body .hero-art {
-  transform: rotate(-2deg);
-}
-.home-body .hero .mt-4,
-.hero-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin-top: 14px;
-}
-.home-tiles {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-}
-.home-tile {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  min-width: 0;
-  padding: 14px 16px;
-  border: 1px solid var(--rule);
-  border-radius: var(--r-lg);
-  background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 26%, var(--surface)), var(--surface));
-  color: var(--fg);
-  text-align: left;
-  transition: transform 260ms var(--spring-pop), border-color 160ms;
-}
-.home-tile > svg:first-child {
-  flex: none;
-  color: var(--accent);
-}
-.home-tile > svg:last-child {
-  flex: none;
-  margin-left: auto;
-  color: var(--muted);
-}
-.home-tile-text {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-.home-tile-title {
-  font-weight: 650;
-}
-.home-tile-sub {
-  color: var(--muted);
-  font-size: 13px;
-}
-@media (hover: hover) {
-  .home-tile:hover {
-    transform: translateY(-2px);
-    border-color: var(--accent);
-  }
-}
-.home-tile-mix .mix-card {
-  height: 100%;
-  min-height: 74px;
-  padding: 12px 16px;
-}
-.home-tile-mix .mix-sub {
-  display: none;
-}
-.home-tile-mix .mix-dice svg {
-  width: 30px;
-  height: 30px;
-}
-@container home (min-width: 820px) {
-  .home-top {
-    grid-template-columns: minmax(0, 1fr) clamp(230px, 27cqw, 400px);
-    align-items: stretch;
-  }
-  .home-top[data-single] {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .home-tiles {
-    grid-template-columns: minmax(0, 1fr);
-    grid-auto-rows: minmax(0, 1fr);
-  }
-  .home-tile-mix .mix-card {
-    min-height: 0;
-  }
-}
-@media (max-width: 560px) {
-  .home-body .hero {
-    align-items: stretch;
-  }
-  .home-tile {
-    padding: 12px;
-  }
-}
 /* A tall window has room for a bigger Tune in and bigger covers; a wide one for more of both. */
 @media (min-height: 961px) {
   .shelves .mix-card {
@@ -3255,11 +2955,6 @@ input[type='range'].eq-band:focus-visible::-webkit-slider-thumb {
   .shelves .mix-grid {
     grid-auto-columns: clamp(250px, 14vw, 360px);
     gap: 20px;
-  }
-}
-@media (min-width: 1800px) {
-  .hero {
-    display: flex;
   }
 }
 
@@ -3481,9 +3176,7 @@ input[type='range'].eq-band:focus-visible::-webkit-slider-thumb {
 }
 .queue-now-kicker {
   color: var(--accent-ink);
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  font-weight: 600;
 }
 .queue-now-controls {
   display: flex;
@@ -3656,31 +3349,12 @@ input[type='range'].eq-band:focus-visible::-webkit-slider-thumb {
     padding: 0 12px 24px;
   }
 }
-
-/* Home keeps its rows close, so the covers of Recently played show in a 1080p window too. */
-.home-body .hero {
-  min-height: clamp(150px, 22vh, 260px);
-}
-.home-cols {
-  gap: 14px;
-}
-.home-top + .home-cols {
-  margin-top: 16px;
-}
-.home-cols .section-head {
-  margin-top: 0;
-}
 .shelves .mix-grid {
   padding-bottom: 6px;
 }
 @media (min-height: 961px) {
   .shelves .mix-card {
     min-height: 140px;
-  }
-}
-@media (max-height: 1100px) {
-  .home-cols > section > p.muted {
-    display: none;
   }
 }
 
@@ -3692,23 +3366,6 @@ input[type='range'].eq-band:focus-visible::-webkit-slider-thumb {
     border-radius: 0;
   }
 }
-@media (min-width: 2400px) {
-  .home-body .hero {
-    --stage: clamp(200px, 9vw, 320px);
-    gap: 40px;
-    min-height: clamp(240px, 20vh, 360px);
-    padding: 28px 44px;
-  }
-  .home-body .hero .t-title {
-    font-size: clamp(44px, 2.6vw, 72px);
-  }
-  .home-tile {
-    padding: 20px 24px;
-  }
-  .home-tile-title {
-    font-size: 20px;
-  }
-}
 
 /* =====================================================================================================================
    Home in a narrow window (a column docked beside other work, about 360 px wide and as tall as the screen). Width is the
@@ -3717,59 +3374,6 @@ input[type='range'].eq-band:focus-visible::-webkit-slider-thumb {
    puts the cover beside its words, and Tune in stays one short row of cards that scrolls sideways.
    ===================================================================================================================== */
 @container home (max-width: 460px) {
-  .home-body .hero {
-    flex-direction: row;
-    align-items: center;
-    gap: 14px;
-    min-height: 0;
-    padding: 14px;
-    --stage: 92px;
-  }
-  .home-body .hero .t-title {
-    font-size: 22px;
-    line-height: 1.15;
-  }
-  .home-body .hero-label {
-    margin-bottom: 2px;
-    font-size: 11px;
-  }
-  .home-body .hero .mt-4,
-  .home-body .hero-actions {
-    margin-top: 10px;
-  }
-  .home-body .hero-actions .btn {
-    min-height: 32px;
-    padding-inline: 14px;
-  }
-
-  /* The two quick starts: one line each, the chevron and the small label left out, so nothing wraps or collides. */
-  .home-tile {
-    gap: 10px;
-    padding: 12px;
-  }
-  .home-tile > svg:last-child,
-  .home-tile-mix .mix-kicker {
-    display: none;
-  }
-  .home-tile-title {
-    white-space: nowrap;
-  }
-  .home-tile-mix .mix-card {
-    padding: 12px;
-  }
-  .home-tile-mix .mix-title {
-    font-size: 18px;
-  }
-
-  /* Songs first, then the radios. */
-  .home-cols {
-    display: flex;
-    flex-direction: column;
-    gap: 18px;
-  }
-  .home-cols > section:has(.cover-grid) {
-    order: -1;
-  }
 
   /* Recently played: rows of a small cover, the title and the artist. */
   .shelves .cover-grid {
@@ -3781,45 +3385,6 @@ input[type='range'].eq-band:focus-visible::-webkit-slider-thumb {
     padding: 0;
     overflow: visible;
     scroll-snap-type: none;
-  }
-  .home-cols > section:has(.cover-grid) .shelf-nav {
-    display: none;
-  }
-  .home-body .cover-grid .cover-tile {
-    display: grid;
-    grid-template-columns: 48px minmax(0, 1fr);
-    grid-template-rows: auto auto;
-    align-content: center;
-    column-gap: 12px;
-    padding: 6px 8px;
-    border-radius: var(--r-md);
-  }
-  .home-body .cover-grid .cover-tile .cover-art {
-    grid-row: 1 / span 2;
-    width: 48px;
-    border-radius: var(--r-sm);
-  }
-  .home-body .cover-grid .cover-tile .cover-play {
-    display: none;
-  }
-  .home-body .cover-grid .cover-tile .trow-title,
-  .home-body .cover-grid .cover-tile .trow-artist {
-    margin-top: 0;
-    align-self: center;
-  }
-  .home-body .cover-grid .cover-tile .trow-title {
-    align-self: end;
-  }
-  .home-body .cover-grid .cover-tile .trow-artist {
-    align-self: start;
-  }
-  @media (hover: hover) {
-    .home-body .cover-grid .cover-tile:hover {
-      background: var(--hover);
-    }
-  }
-  .home-body .cover-grid .cover-tile:active {
-    background: var(--press);
   }
 
   /* Tune in: shorter cards, the cover a small corner badge instead of covering the title. */
@@ -4173,7 +3738,7 @@ input[type='range'].eq-band:focus-visible::-webkit-slider-thumb {
 }
 /* The page's content is one centred column; the scroll bar stays at the page's edge. */
 .shell[data-layout='wide'] .page-pad {
-  padding-inline: max(var(--gutter), calc((100% - 1220px) / 2));
+  padding-inline: max(var(--gutter), calc((100% - var(--page-max, 1220px)) / 2));
 }
 
 /* ---- The dock ---------------------------------------------------------------------------------------------------------- */
@@ -4359,10 +3924,6 @@ input[type='range'].eq-band:focus-visible::-webkit-slider-thumb {
   letter-spacing: -0.01em;
   color: var(--muted);
 }
-.page-kicker {
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-}
 .section-head {
   margin: 48px 0 14px;
 }
@@ -4430,108 +3991,6 @@ input[type='range'].eq-band:focus-visible::-webkit-slider-thumb {
 }
 
 /* ---- Home: the song as a poster ---------------------------------------------------------------------------------------- */
-.home-body {
-  container: home / inline-size;
-}
-.home-body .hero {
-  --stage: clamp(150px, min(21vw, 36vh), 300px);
-  align-items: flex-end;
-  gap: clamp(22px, 3vw, 48px);
-  min-height: 0;
-  margin-top: 6px;
-  padding: 18px 0 6px;
-  overflow: visible;
-  border: 0;
-  border-radius: 0;
-  background: none;
-  box-shadow: none;
-}
-.home-body .hero::after {
-  display: none;
-}
-/* The look chosen in Settings (blur, aurora, gradient, vinyl) still paints behind it: a wash that bleeds off the page's edges and fades out below. */
-.home-body .hero-bg,
-.home-body .hero-wash {
-  inset: -14px calc(var(--gutter) * -1) -30px;
-  width: calc(100% + var(--gutter) * 2);
-  height: calc(100% + 44px);
-  border-radius: 0;
-  opacity: 0.55;
-  -webkit-mask-image: linear-gradient(90deg, transparent, #000 14%, #000 78%, transparent), linear-gradient(180deg, transparent, #000 26%, #000 55%, transparent);
-  -webkit-mask-composite: source-in;
-  mask-image: linear-gradient(90deg, transparent, #000 14%, #000 78%, transparent), linear-gradient(180deg, transparent, #000 26%, #000 55%, transparent);
-  mask-composite: intersect;
-}
-.home-body .hero-wash {
-  opacity: 0.8;
-}
-.home-body .hero-art {
-  border-radius: 6px;
-  box-shadow: 0 30px 60px -18px rgb(0 0 0 / 0.6), 0 0 0 1px color-mix(in srgb, var(--fg) 10%, transparent);
-  transform: none;
-}
-.home-body .hero-art::after {
-  display: none;
-}
-.hero-main {
-  padding-bottom: 4px;
-}
-.hero-label {
-  display: block;
-  margin: 0 0 10px;
-  padding: 0;
-  background: none;
-  color: var(--accent-ink);
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-}
-.home-body .hero .hero-title {
-  display: -webkit-box;
-  margin: 0;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  font-family: var(--font-display);
-  font-size: clamp(34px, min(6.4vw, 11vh, 7cqw), 96px);
-  font-weight: 800;
-  line-height: 0.98;
-  letter-spacing: -0.05em;
-  text-wrap: balance;
-}
-.hero-artist {
-  margin: 10px 0 0;
-  color: color-mix(in srgb, var(--fg) 72%, transparent);
-  font-size: clamp(16px, 1.5vw, 22px);
-  font-weight: 500;
-  letter-spacing: -0.01em;
-}
-.home-body .hero-actions {
-  gap: 10px;
-  margin-top: 24px;
-}
-.home-body .hero-actions .btn {
-  min-height: 44px;
-}
-.hero-count {
-  margin-left: 2px;
-  padding: 1px 8px;
-  border-radius: var(--r-pill);
-  background: color-mix(in srgb, var(--fg) 14%, transparent);
-  font-size: 12px;
-  line-height: 18px;
-}
-@media (max-width: 640px) {
-  .home-body .hero {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 18px;
-  }
-  .home-body .hero .hero-stage {
-    width: min(62vw, 260px);
-  }
-}
 
 /* ---- Shelves: covers as sleeves ---------------------------------------------------------------------------------------- */
 .shelves .cover-grid {
@@ -4557,81 +4016,6 @@ input[type='range'].eq-band:focus-visible::-webkit-slider-thumb {
 }
 
 /* ---- Home: the chart --------------------------------------------------------------------------------------------------- */
-.chart {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 2px 48px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-@container home (min-width: 900px) {
-  .chart {
-    grid-auto-flow: column;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-template-rows: repeat(var(--rows, 5), auto);
-  }
-}
-.chart-row {
-  display: grid;
-  width: 100%;
-  grid-template-columns: 48px 48px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 14px;
-  padding: 8px 14px 8px 0;
-  border-radius: 14px;
-  text-align: left;
-  transition: background-color var(--dur-fast) var(--ease);
-}
-@media (hover: hover) {
-  .chart-row:hover {
-    background: var(--hover);
-  }
-  .chart-row:hover .chart-rank {
-    color: var(--accent);
-  }
-}
-.chart-row:active {
-  background: var(--press);
-}
-.chart-rank {
-  color: color-mix(in srgb, var(--fg) 32%, transparent);
-  font-family: var(--font-display);
-  font-size: 24px;
-  font-weight: 800;
-  letter-spacing: -0.04em;
-  text-align: right;
-}
-.chart li:nth-child(-n + 3) .chart-rank {
-  color: var(--accent-ink);
-}
-.chart-art {
-  display: block;
-  width: 48px;
-  height: 48px;
-  overflow: hidden;
-  border-radius: 6px;
-}
-.chart-text {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-}
-.chart-title {
-  display: block;
-  font-size: 15px;
-  font-weight: 650;
-  line-height: 20px;
-}
-.chart-artist,
-.chart-time {
-  color: var(--muted);
-  font-size: 13px;
-  line-height: 18px;
-}
-.chart-artist {
-  display: block;
-}
 
 /* The play button is one flat accent, like the other filled buttons (the cover-coloured gradient is for the washes). */
 .play-btn {
@@ -4791,13 +4175,6 @@ input[type='range'].eq-band:focus-visible::-webkit-slider-thumb {
   margin-block: -0.1em -0.16em;
   padding-block: 0.1em 0.16em;
 }
-/* Two lines at most: little room below, or the top of a third line would show in it. */
-.home-body .hero .hero-title {
-  margin-block: -0.1em;
-  padding-block: 0.1em;
-  line-height: 1.04;
-}
-.hero-artist,
 .top-title {
   line-height: 1.3;
 }
@@ -4832,17 +4209,6 @@ input[type='range'].eq-band:focus-visible::-webkit-slider-thumb {
 }
 .np-root .np-times {
   color: color-mix(in srgb, var(--fg) 82%, transparent);
-}
-.home-body .hero .hero-label {
-  color: color-mix(in srgb, var(--accent) 40%, var(--fg));
-}
-.home-body .hero .hero-artist {
-  color: color-mix(in srgb, var(--fg) 84%, transparent);
-}
-
-/* A song title with a word longer than the line (no spaces) breaks across the two lines and ends in an ellipsis. */
-.home-body .hero .hero-title {
-  overflow-wrap: anywhere;
 }
 
 /* =====================================================================================================================
@@ -4997,9 +4363,7 @@ input[type='range'].eq-band:focus-visible::-webkit-slider-thumb {
   margin: 0;
   padding: 0 12px 6px;
   color: var(--muted);
-  font: 700 12px/16px var(--font-text);
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  font: 600 13px/16px var(--font-text);
 }
 .side-lib-list {
   display: flex;
@@ -5089,13 +4453,6 @@ input[type='range'].eq-band:focus-visible::-webkit-slider-thumb {
   flex: none;
   padding: 16px 16px 4px;
 }
-.lane-kicker {
-  margin: 0 0 10px;
-  color: var(--muted);
-  font: 700 12px/16px var(--font-text);
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-}
 .lane-cover {
   display: block;
   position: relative;
@@ -5105,6 +4462,14 @@ input[type='range'].eq-band:focus-visible::-webkit-slider-thumb {
   overflow: hidden;
   border-radius: var(--r-lg);
   box-shadow: 0 26px 44px -26px rgb(0 0 0 / 0.75);
+}
+/* The panel's cover answers the music: it steps back while paused and springs forward when the song goes on. */
+.lane-cover {
+  transition: transform 520ms var(--spring), box-shadow var(--dur-slow) var(--ease);
+}
+.lane-cover[data-paused='true'] {
+  transform: scale(0.9);
+  box-shadow: 0 14px 28px -22px rgb(0 0 0 / 0.6);
 }
 .lane-card-text {
   display: flex;
@@ -5175,6 +4540,27 @@ input[type='range'].eq-band:focus-visible::-webkit-slider-thumb {
   font-size: 14px;
   line-height: 24px;
 }
+.deck-song {
+  min-width: 0;
+  flex: 1 1 0;
+}
+.deck-title,
+.deck-artist {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.deck-title {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 19px;
+}
+.deck-artist {
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 17px;
+}
 .shell[data-layout='wide'] .deck-lcd .deck-seekrow {
   height: 22px;
 }
@@ -5184,80 +4570,310 @@ input[type='range'].eq-band:focus-visible::-webkit-slider-thumb {
   }
 }
 
-/* ---- Home: Jump back in (compact tiles, a click plays) ------------------------------------------------------------------ */
-.quick {
+/* =====================================================================================================================
+   Home. The song you are on, large, then what you played before it and what you come back to. One block: every Home rule
+   is here (the washes of the "looks" in Settings and the record of "Vinyl" are beside the other washes above).
+   ===================================================================================================================== */
+.home-body {
+  container: home / inline-size;
+}
+.hero {
+  --stage: clamp(160px, min(27cqw, 36vh), 340px);
+  position: relative;
+  isolation: isolate;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr));
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: end;
+  gap: clamp(20px, 3.4cqw, 52px);
+  padding: 12px 0 4px;
+}
+.hero-stage {
+  position: relative;
+  width: var(--stage);
+  aspect-ratio: 1;
+}
+.hero[data-hero='vinyl'] .hero-stage {
+  margin-right: calc(var(--stage) * 0.5);
+}
+.hero-art {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border-radius: var(--r-md);
+  box-shadow: 0 34px 60px -24px rgb(0 0 0 / 0.55), 0 0 0 1px color-mix(in srgb, var(--fg) 10%, transparent);
+  animation: settle var(--dur-slow) var(--ease-out) both;
+}
+/* The chosen look paints behind the song: it reaches the page's side edges and fades out before the shelves. */
+.hero-bg,
+.hero-wash {
+  position: absolute;
+  z-index: -1;
+  top: -16px;
+  left: calc(var(--bleed, 0px) * -1);
+  width: calc(100% + var(--bleed, 0px) * 2);
+  height: calc(100% + 64px);
+  opacity: 0.8;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 14%, #000 78%, transparent), linear-gradient(180deg, transparent, #000 24%, #000 52%, transparent);
+  -webkit-mask-composite: source-in;
+  mask-image: linear-gradient(90deg, transparent, #000 14%, #000 78%, transparent), linear-gradient(180deg, transparent, #000 24%, #000 52%, transparent);
+  mask-composite: intersect;
+}
+.hero-bg {
+  opacity: 0.5;
+  animation: fade-in 900ms ease-out both;
+}
+.hero-main {
+  min-width: 0;
+}
+/* The title is the page's picture in type: heavy and narrow, so a long name still stands large on two lines. */
+.hero .hero-title {
+  display: -webkit-box;
+  margin: -0.08em 0;
+  padding: 0.08em 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-family: var(--font-display);
+  font-size: clamp(36px, min(9cqw, 12.5vh), 116px);
+  font-stretch: 80%;
+  font-weight: 800;
+  letter-spacing: -0.012em;
+  line-height: 1;
+  text-wrap: balance;
+}
+.hero-artist {
+  margin: 8px 0 0;
+  color: color-mix(in srgb, var(--fg) 86%, transparent);
+  font-size: clamp(17px, 2cqw, 24px);
+  font-weight: 500;
+  line-height: 1.3;
+}
+.hero-label {
+  margin: 4px 0 0;
+  color: color-mix(in srgb, var(--accent) 40%, var(--fg));
+  font-size: 13px;
+  line-height: 18px;
+}
+.hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 10px;
+  margin-top: 20px;
+}
+.hero-actions .btn {
+  min-height: 42px;
+}
+.hero-actions .hero-more {
+  width: 42px;
+  padding: 0;
+}
+/* A column that is not wide: tighter buttons, so the ways in stay on one line. */
+@container home (min-width: 461px) and (max-width: 760px) {
+  .hero-actions {
+    gap: 8px;
+  }
+  .hero-actions .btn:not(.hero-more) {
+    padding-inline: 14px;
+  }
+}
+.hero-count {
+  margin-left: 2px;
+  padding: 1px 8px;
+  border-radius: var(--r-pill);
+  background: color-mix(in srgb, var(--fg) 14%, transparent);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+/* On repeat: a real ranking, so it is numbered; two columns, read down then across, when there is room. */
+.chart {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px 48px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
-.quick-tile {
-  position: relative;
-  display: flex;
+@container home (min-width: 820px) {
+  .chart {
+    grid-auto-flow: column;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: repeat(var(--rows, 5), auto);
+  }
+}
+.chart-row {
+  display: grid;
   width: 100%;
-  min-width: 0;
+  grid-template-columns: 34px 48px minmax(0, 1fr) auto;
   align-items: center;
   gap: 14px;
-  padding: 0 14px 0 0;
-  overflow: hidden;
-  border-radius: 14px;
-  background: color-mix(in srgb, var(--fg) 7%, transparent);
+  padding: 8px 14px 8px 0;
+  border-radius: var(--r-md);
   text-align: left;
   transition: background-color var(--dur-fast) var(--ease);
 }
-.quick-art {
-  display: block;
-  width: 64px;
-  height: 64px;
-  flex: none;
+@media (hover: hover) {
+  .chart-row:hover {
+    background: var(--hover);
+  }
 }
-.quick-text {
+.chart-row:active {
+  background: var(--press);
+}
+.chart-rank {
+  color: var(--muted);
+  font-family: var(--font-display);
+  font-size: 30px;
+  font-stretch: 75%;
+  font-weight: 700;
+  line-height: 1;
+  text-align: right;
+}
+.chart li:nth-child(-n + 3) .chart-rank {
+  color: var(--accent-ink);
+}
+.chart-art {
+  display: block;
+  width: 48px;
+  height: 48px;
+  overflow: hidden;
+  border-radius: var(--r-sm);
+}
+.chart-text {
   display: flex;
   min-width: 0;
-  flex: 1 1 0;
   flex-direction: column;
 }
-.quick-title {
-  font-size: 14px;
-  font-weight: 700;
+.chart-title {
+  display: block;
+  font-size: 15px;
+  font-weight: 600;
   line-height: 20px;
 }
-.quick-artist {
+.chart-artist {
+  display: block;
+}
+.chart-artist,
+.chart-time {
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 18px;
 }
-.quick-play {
-  display: grid;
-  width: 34px;
-  height: 34px;
-  flex: none;
-  place-items: center;
-  border-radius: var(--r-pill);
-  background: var(--accent);
-  color: var(--on-accent);
-  box-shadow: 0 10px 20px -8px rgb(0 0 0 / 0.6);
-  opacity: 0;
-  transform: translateX(6px);
-  transition: opacity var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
-}
-@media (hover: hover) {
-  .quick-tile:hover {
-    background: color-mix(in srgb, var(--fg) 13%, transparent);
+
+/* A narrow column (a window docked beside other work): the cover beside the words, and the songs as rows. */
+@container home (max-width: 460px) {
+  .hero {
+    --stage: 96px;
+    align-items: center;
+    gap: 14px;
   }
-  .quick-tile:hover .quick-play {
-    opacity: 1;
-    transform: none;
+  .hero[data-hero='vinyl'] .hero-stage {
+    margin-right: 0;
   }
-}
-.quick-tile:focus-visible .quick-play {
-  opacity: 1;
-  transform: none;
-}
-@media (hover: none) {
-  .quick-play {
+  .hero[data-hero='vinyl'] .hero-disc {
     display: none;
+  }
+  .hero .hero-title {
+    font-size: 28px;
+  }
+  .hero-artist {
+    margin-top: 2px;
+    font-size: 15px;
+  }
+  .hero-label {
+    margin-top: 0;
+    font-size: 12px;
+  }
+  .hero-actions {
+    gap: 6px;
+    margin-top: 10px;
+  }
+  .hero-actions .btn {
+    min-height: 32px;
+    padding-inline: 12px;
+  }
+  .hero-actions .hero-more {
+    width: 32px;
+    padding: 0;
+  }
+  .home-body .shelf-nav {
+    display: none;
+  }
+  .home-body .cover-grid .cover-tile {
+    display: grid;
+    grid-template-columns: 48px minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    align-content: center;
+    column-gap: 12px;
+    padding: 6px 8px;
+    border-radius: var(--r-md);
+  }
+  .home-body .cover-grid .cover-tile .cover-art {
+    grid-row: 1 / span 2;
+    width: 48px;
+    border-radius: var(--r-sm);
+  }
+  .home-body .cover-grid .cover-tile .cover-play {
+    display: none;
+  }
+  .home-body .cover-grid .cover-tile .trow-title {
+    margin-top: 0;
+    align-self: end;
+  }
+  .home-body .cover-grid .cover-tile .trow-artist {
+    margin-top: 0;
+    align-self: start;
+  }
+  @media (hover: hover) {
+    .home-body .cover-grid .cover-tile:hover {
+      background: var(--hover);
+    }
+  }
+  .home-body .cover-grid .cover-tile:active {
+    background: var(--press);
+  }
+}
+
+/* =====================================================================================================================
+   Type. Headings are set in Bricolage Grotesque (bundled; its optical sizes switch on by themselves), everything read in
+   quantity in the system's text face. Labels are written in sentence case.
+   ===================================================================================================================== */
+.page-head .t-title {
+  font-stretch: 86%;
+  letter-spacing: -0.015em;
+}
+.page-head[data-quiet] .t-title {
+  font-family: var(--font-text);
+  font-stretch: normal;
+  letter-spacing: -0.005em;
+}
+.section-head .t-lead {
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.lane-title {
+  font-weight: 700;
+  letter-spacing: -0.005em;
+}
+/* The room a shelf may reach into on each side: exactly the page's own padding, so nothing ever scrolls sideways. */
+.page-pad {
+  --bleed: var(--page-pad);
+}
+.shell[data-layout='wide'] .page-pad {
+  --bleed: var(--gutter);
+}
+/* A very large window gets a wider column, and Home's top card grows with it. */
+@media (min-width: 2200px) {
+  :root {
+    --page-max: 1560px;
+  }
+  .hero {
+    --stage: clamp(300px, min(27cqw, 32vh), 440px);
+  }
+  .hero .hero-title {
+    font-size: clamp(72px, min(9cqw, 11vh), 148px);
   }
 }

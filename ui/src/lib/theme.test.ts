@@ -83,6 +83,7 @@ describe('ThemeStore', () => {
 
   it('makes the whole palette from the art colour only when dynamic colour is on, and it stays readable', () => {
     const t = new ThemeStore(memory(), fakeMq(true).mq);
+    t.update({ dynamicColor: false });
     t.art = '#101030';
     expect(t.colors).toEqual(t.active.colors);
     t.update({ dynamicColor: true });
@@ -99,6 +100,7 @@ describe('ThemeStore', () => {
   it('spreads the cover roles over the palette only while the cover colours the app', () => {
     const roles: CoverRoles = { primary: '#fcd755', secondary: '#ee516f', tertiary: '#f7f1ec', dark: null, light: '#f7f1ec', hued: true, colourShare: 0.88 };
     const t = new ThemeStore(memory(), fakeMq(true).mq);
+    t.update({ dynamicColor: false });
     t.roles = roles;
     expect(t.rolePalette).toBeNull(); // dynamic colour is off
     t.update({ dynamicColor: true });
@@ -111,6 +113,15 @@ describe('ThemeStore', () => {
     t.preview = null;
     t.roles = null;
     expect(t.rolePalette).toBeNull();
+  });
+
+  it('colours the app from the cover unless that was turned off', () => {
+    expect(new ThemeStore(memory(), null).settings.dynamicColor).toBe(true);
+    expect(new ThemeStore(memory({ 'pyxee.theme': '{"followSystem":true}' }), null).settings.dynamicColor).toBe(true);
+    expect(new ThemeStore(memory({ 'pyxee.theme': '{"dynamicColor":false}' }), null).settings.dynamicColor).toBe(false);
+    const store = memory();
+    new ThemeStore(store, null).update({ dynamicColor: false });
+    expect(new ThemeStore(store, null).settings.dynamicColor).toBe(false);
   });
 
   it('starts with several colours, and leaves someone who already has the colour on with one until they choose', () => {
@@ -185,6 +196,7 @@ describe('ThemeStore', () => {
 
   it('the native window takes a border and title bar colour from the palette only while the cover colours the app', () => {
     const t = new ThemeStore(memory(), fakeMq(true).mq);
+    t.update({ dynamicColor: false });
     t.art = '#e03060';
     expect(t.nativeTint).toBeNull();
     t.update({ dynamicColor: true });

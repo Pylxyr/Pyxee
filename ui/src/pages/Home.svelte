@@ -85,17 +85,13 @@
   }
   // "Recently played": the songs you played last, as a shelf of covers, without the song the top card is already showing (a
   // second copy right below it says nothing). The whole history is one click away in Library > History.
-  const TILES = 6;
-  const RECENT_ROWS = 14;
+  const RECENT_ROWS = 18;
   const earlier = $derived((home?.recent ?? []).filter((t) => t.key !== hero?.track.key));
-  // "Jump back in": the last six songs as compact tiles (a click plays from there); the shelf below carries on with the ones before.
-  // With only a few songs in the history the shelf alone shows them; the tiles come once there is enough to fill both.
-  const tileRows = $derived(earlier.length > TILES ? earlier.slice(0, TILES) : []);
-  const recentRows = $derived(earlier.slice(tileRows.length, tileRows.length + RECENT_ROWS));
+  const recentRows = $derived(earlier.slice(0, RECENT_ROWS));
   // "On repeat": what you play most and like, as a numbered chart, minus what the shelf above and the top card show.
   const FAVOURITES = 10;
   const favourites = $derived.by(() => {
-    const shown = new Set([...tileRows, ...recentRows].map((t) => t.key));
+    const shown = new Set(recentRows.map((t) => t.key));
     if (hero) shown.add(hero.track.key);
     return (home?.quickPicks ?? []).filter((t) => !shown.has(t.key)).slice(0, FAVOURITES);
   });
@@ -149,10 +145,10 @@
           {/if}
           <div class="hero-art"><Thumb src={hero.track.thumbnail} seed={hero.track.key} size={280} fill rounded="r-sm" /></div>
         </div>
-        <div class="hero-main min-w-0 flex-1">
-          <p class="hero-label">{hero.label}</p>
+        <div class="hero-main">
           <p class="t-title hero-title" dir="auto">{titleOf(hero.track)}</p>
           <p class="hero-artist truncate" dir="auto">{artistOf(hero.track)}</p>
+          <p class="hero-label">{hero.label}</p>
           <div class="hero-actions">
             <Button variant="primary" aria-label="{button.text} {titleOf(hero.track)}" onclick={() => heroClick(hero)}>
               {#if button.icon}<Icon name={button.icon} size={16} fill={button.icon === 'play'} />{/if}{button.text}
@@ -163,26 +159,10 @@
               </Button>
             {/if}
             <Button aria-label="Surprise me" data-tile="surprise" onclick={surprise}><Icon name="shuffle" size={16} />Surprise me</Button>
-            <Button aria-label="More about {titleOf(hero.track)}" onclick={(e) => openTrackMenu(hero.track, { button: e.currentTarget })}>More</Button>
+            <Button class="hero-more" aria-label="More about {titleOf(hero.track)}" onclick={(e) => openTrackMenu(hero.track, { button: e.currentTarget })}><Icon name="more" size={18} /></Button>
           </div>
         </div>
       </div>
-    {/if}
-    {#if tileRows.length > 0}
-      <section class="min-w-0">
-        <SectionHead>Jump back in</SectionHead>
-        <ul class="quick" aria-label="Jump back in">
-          {#each tileRows as t, i (t.key)}
-            <li oncontextmenu={(e) => openTrackMenu(t, { event: e, opener: e.currentTarget.querySelector<HTMLElement>('button') })}>
-              <button class="quick-tile" aria-label="Play {titleOf(t)}" onclick={() => void playPick(tileRows, i)}>
-                <span class="quick-art"><Thumb src={t.thumbnail} seed={t.key} size={64} fill rounded="r-sm" /></span>
-                <span class="quick-text"><span class="quick-title truncate" dir="auto">{titleOf(t)}</span><span class="quick-artist truncate" dir="auto">{artistOf(t)}</span></span>
-                <span class="quick-play" aria-hidden="true"><Icon name="play" size={16} fill /></span>
-              </button>
-            </li>
-          {/each}
-        </ul>
-      </section>
     {/if}
     {#if recentRows.length > 0}
       <section class="min-w-0">

@@ -27,8 +27,7 @@ The **sidebar** on the left, the **page** in the middle, the **panel** on the ri
   the whole right group under 980 px). Before anything plays the bar says so and keeps its height.
 - **Narrow**: page, then the dock (a one-line player with the seek line along its top edge), then the bottom bar. The search
   box and Settings are at the top of the page.
-- **Home** leads with the top card (what plays, or the last song), then **Jump back in** (the last six songs as tiles; a click plays
-  from there; only once the history has more than six songs), **Recently played** (the ones before), and **On repeat**.
+- **Home**: the top card (what plays, or the last song), **Recently played** and **On repeat** (see *Identity* below).
 Page margins grow at 1600 and 1920 px, and Now Playing has no width cap (a bigger cover and a wider queue column at 1280 and 1536 px).
 Click the cover (deck or dock) to open Now Playing (Up next / Lyrics / Related). The Lyrics tab follows the song line by line; a line whose lyrics carry word timing (enhanced LRC, `<mm:ss.xx>` before each word) lights up word by word (`lyrics.words`, one timer for the next word or line, whichever is first). LRCLIB only gives line timing, so word timing comes from a lyrics file beside a song on this PC (`Song.lrc` next to `Song.flac`, UTF-8, at most 512 KiB, read before the network is asked). Under its seek bar a small chip names the codec and bitrate of the stream that is playing (`Opus · 139 kbps`); the app reports it once the stream has opened (`stream-quality`, from what the source resolved), and no chip is shown until then. The same four destinations (`lib/destinations.ts`)
 feed the dock and the bottom bar (`Navigation.svelte`, `layout="rail" | "bar"`).
@@ -58,7 +57,18 @@ above it and is the place to change the look):
 CSS variables on `<html>`: `data-theme` (dark/light, follows the system unless overridden) and `data-backdrop`.
 On Windows 11 the app asks for Mica (`window-vibrancy`); if that succeeds the backend reports `mica` and the page
 background becomes transparent with translucent panels. On Windows 10 (or if Mica fails) it stays solid.
-"Color from album art" makes the whole theme from the cover of the song that is playing (`paletteFromArt` in `lib/color.ts`: background, panels, lines, text and accent all take its hue, and text and accent are nudged until they read). The chosen theme still decides light or dark (the theme list, Match system and the light and dark pickers stay usable while it is on, so you can switch between a light and a dark base without turning it off), and with no cover the chosen theme shows.
+### Colour from the cover
+
+On by default ("Color from album art"; a choice saved earlier is kept). The whole theme is made from the cover of the song that is
+playing (`paletteFromArt` and `paletteFromRoles` in `lib/color.ts`): background, panels, lines, text and accents take its hues, and
+the chosen theme still decides dark or light. With no cover the chosen theme shows.
+
+Colours are placed by **tone** (`lib/tonal.ts`): a hue and chroma in OKLCH at a lightness that equals CIE L*. L* depends on
+luminance only, so the WCAG contrast between two tones is known before the colour is: every surface and text colour has a fixed
+tone (`SURFACE_TONES`, `ACCENT_TONES`), and body text, secondary text and accents read on every cover. `tonal.test.ts` checks this
+over every 12 degrees of hue, grey to saturated, one-colour and three-colour covers, both schemes. A colour a screen cannot show
+keeps its tone and gives up chroma. Yellows turn toward amber as they darken, and orange-to-olive hues take less colour on dark
+surfaces, where they otherwise read as mud. Cover art itself is never recoloured.
 
 ## Mica-safe colours (fixed after the first Windows run)
 Under Mica the page background (`--bg`) is deliberately transparent, so nothing that must stay readable or opaque may use it.
@@ -95,32 +105,36 @@ it was put until the player's position reaches it, and the time labels show wher
   *list* is wide enough (a container query), whatever the window does. Row buttons (like, menu) appear on hover or focus; a
   touch screen always shows them. Queue, Up next and playlists share `EditableRow`.
 - **The song that is playing is marked in every list** (accent title, bars), not only in the queue.
-- **Type**: Segoe UI Variable for text and Bahnschrift (installed with Windows 10 and 11; Segoe UI Variable Display is the fallback) for titles, in the
-  Windows 11 ramp (12/16, 14/20, 18/24, 20/28, 30/36, 40/52), sentence case, regular and semibold. Capitals are for small kicker labels only; titles, body text and buttons are sentence case. Times use tabular figures.
+- **Type**: Segoe UI Variable for everything read in quantity (rows, labels, buttons), **Bricolage Grotesque** for headings: bundled
+  with the app (`@fontsource-variable/bricolage-grotesque`, the weight, width and optical-size axes; nothing is fetched), narrow
+  and heavy for the song title on Home and the rank numbers of On repeat. Sizes follow 12/16, 14/20, 18/24, 20/28, 30/36, 40/52 and
+  larger display sizes that scale with the window. Everything is written in sentence case; there are no all-capital labels. Times use
+  tabular figures. Scripts the face does not cover fall back to the system's.
 - **Stage** is the layout of a wide window: the window is a canvas (the theme's background with one soft pool of the playing cover's colour,
   `--canvas-tint`, set by `App.svelte`; Home sets `--page-tint` from its own top card while nothing plays) and the chrome floats on it as
   three raised pieces with big corners and no page box between them: the **sidebar** on the left (`Navigation layout="rail"`: the name, the
   search box (`/` focuses it), Home, Explore, Library and Queue as rows, your playlists and Settings; a pill behind the chosen row slides with one
-  transform), the **player bar** along the bottom (see below) and, from 1440 px, the **Now playing panel** on the right. The page's content is one centred column (max 1220 px) straight on the canvas. In a
+  transform), the **player bar** along the bottom (see below) and, from 1440 px, the **Now playing panel** on the right. The page's content is one centred column (max 1220 px; 1560 px from a 2200 px window) straight on the canvas. In a
   narrow window the bottom bar holds the four places, Settings sits beside Search and the mini player is a floating strip above the bar.
-- **Home** leads with the song as a poster (`.hero`): a large cover and the title in display type (up to 96 px, two lines), with
-  the ways in as buttons under it: Resume/Pause, Liked songs (with the count), Surprise me (a radio from one of your songs at random) and
-  More. Then **Recently played** (a shelf of covers: the songs you played last, without the one in the top card; History opens
-  Library > History, Play recent queues them; on a phone it is six rows) and **On repeat** (a numbered chart of what you play most and
-  like, without what is already above; two columns when the page is 900 px wide or more). Nothing is listed twice on the page. The look
-  chosen in Settings (blur, aurora, gradient, vinyl) still paints behind the top card, faded out on every side. **Clicking a song on Home
-  or in an Explore shelf starts a radio from it** (`playPick` in `lib/radio.ts`: the song plays and similar songs are queued behind it, the
-  rest of the shelf is not); a file on this PC has no radio, so a click there plays the list from that file. The buttons that say Play all or
-  Play recent still play the whole list. "Tune in" (`TuneIn.svelte`, a row of `MixCard`s, one per song you come back to; the
-  song playing now is left out, an artist is shown once) starts a radio too.
-- **Look**: the default themes are Studio (dark: violet-black, coral accent `#ff6b5e`) and Daylight (light: warm paper, vermilion
-  `#a63d12`); the 0.7 palettes are still there as Ink and Frost. The accent is one plain colour on fills and buttons (the second colour
-  around the wheel is for washes only). Headings are display type in weight 800 with tight tracking; section titles 24 px; covers have a
-  6 px corner like a record sleeve; buttons and chips are pills.
-- **The player bar** is the memorable part: one row (the transport, then a display with the cover, the song, its like and the seek line between its two times under them, then lyrics,
-  queue, volume and expand), a cover lit by the accent (of the theme, or of the
-  cover with "Color from album art"), and the same accent washing down the lane. The hero, the flyout and the mini player use the wash.
-- Studio (violet-black, coral) is the default theme, Daylight (warm paper, vermilion) the default light one; Ink and Frost are the 0.7 palettes. The logo keeps its own red; the UI accent does not (a test keeps the defaults away from YouTube red).
+- **Home** leads with the song as a poster (`.hero`): a large cover and, beside its foot, the title set large (up to 116 px, two
+  lines, scaled by the width and height of the window), the artist, whether it plays, and the ways in: Resume/Pause, Liked songs (with
+  the count), Surprise me (a radio from one of your songs at random) and More. Then **Recently played** (one shelf of covers: the
+  songs you played last, without the one in the top card; History opens Library > History, Play recent queues them; in a narrow
+  column it is rows) and **On repeat** (a numbered chart of what you play most and like, without what is already above; two columns
+  when the page is 820 px wide or more). Nothing is listed twice on the page, and nothing on it scrolls sideways except the shelves
+  (their bleed is `--bleed`, the page's own padding). The look chosen in Settings (blur, aurora, gradient, vinyl) paints behind the
+  top card, faded out on every side. **Clicking a song on Home or in an Explore shelf starts a radio from it** (`playPick` in
+  `lib/radio.ts`: the song plays and similar songs are queued behind it, the rest of the shelf is not); a file on this PC has no radio,
+  so a click there plays the list from that file. The buttons that say Play all or Play recent still play the whole list. "Tune in"
+  (`TuneIn.svelte`, a row of `MixCard`s, one per song you come back to; the song playing now is left out, an artist is shown once)
+  starts a radio too.
+- **Look**: the app takes its colour from the cover of the playing song (see *Colour from the cover*). With that off, or before a
+  cover is known, the chosen theme shows: Studio (dark: violet-black, coral accent `#ff6b5e`) by default, Daylight (light: warm paper,
+  vermilion `#a63d12`) as the default light one; Ink and Frost are the 0.7 palettes. The logo keeps its own red; the UI accent does
+  not (a test keeps the defaults away from YouTube red). Covers have a small corner like a record sleeve; buttons and chips are pills.
+- **The player bar** has three parts: the transport, a display with the cover, the song over its artist, its like and the seek line
+  between its two times, then lyrics, queue, volume and expand. The Now playing panel's cover steps back while paused and springs
+  forward when the song goes on.
 
 ## Design tokens
 `app.css` has three tiers. (1) The seven theme colours, written by `theme.apply()` as `--t-*` (and the opaque `--solid`,
@@ -210,7 +224,7 @@ has no attribute, so the base rules are the default look and each option is one 
 | Home top card and Now Playing | Blur, Aurora, Gradient, Vinyl, Plain | Blur is the canvas of before; the others are painted with CSS from the cover's colors (`--hero-a/b/c`). Vinyl slides a record out from behind the cover once per song (`disc-out`). Now Playing's page follows the same choice (`data-wash` on `.np-root`, softer so the text stays readable; Vinyl is its two-glow wash without the record); **Flat surfaces always give it a plain page**. Aurora, Gradient and Vinyl are one opaque layer (`components/Wash.svelte`: `.hero-wash` on the card, `.np-wash` on Now Playing); a new cover's colors fade a new layer in over the old one (opacity only), so nothing is repainted while it blends. The "Tune in" cards do the same with `.mix-bg` |
 | Explore: Tune in cards | Album colors, Theme color | The cards take the cover's two colors (`--mix-a/b`), deepened until white words read (4.5:1, `cardTones`) |
 
-A cover's colors (`lib/color.ts`, read from a 32x32 copy of the picture's centred square: YouTube's 16:9 stills have the square art in the middle and two bars of a dark colour beside it, almost half the picture, which are not the cover and once turned a grey cover brown) are found in OKLCH, where equal steps look equal. Every pixel with some chroma (the floor is lower for dark pixels) votes for its hue with the size of its chroma, so a broad area of a muted colour does not lose to a speck, and the faint warm or cool cast of a grey sleeve does not count at all. The strongest hue is the main colour, the next one at least 45 degrees away is the second, and a third hue the third; a hue needs 4 % of the picture. If the picture has too little colour altogether (the chroma of its coloured pixels, summed, under 0.008 per pixel: measured on real covers, grey sleeves with a cast are under 0.004, a black cover with a red logo is 0.011), it has no hue: its main colour is a grey and its theme is neutral (a hue taken from stray pixels turned a grey cover pink). The second colour, when no other hue exists, is the near-black beside the main one (a yellow sleeve with black type is yellow and black) or the same colour a little darker. Nothing is turned around the colour wheel: that made a yellow cover green. A yellow that is darkened is turned toward amber (`deepHue`), as at a low lightness the hue of yellow reads as olive, and `--accent-2` (the gradient's second colour, a step of +58 degrees in OKLCH) steps the other way for a yellow or gold accent. Material's own seed scoring (`@material/material-color-utilities`) was tried on the same covers and not adopted: it picks the faint pink cast of a grey cover, falls back to Google blue (`#4285F4`) for a cover without colour, and its yellow theme is olive.
+A cover's colors (`lib/color.ts`, read from a 32x32 copy of the picture's centred square: YouTube's 16:9 stills have the square art in the middle and two bars of a dark colour beside it, almost half the picture, which are not the cover and once turned a grey cover brown) are found in OKLCH, where equal steps look equal. Every pixel with some chroma (the floor is lower for dark pixels) votes for its hue with the size of its chroma, so a broad area of a muted colour does not lose to a speck, and the faint warm or cool cast of a grey sleeve does not count at all. The strongest hue is the main colour, the next one at least 45 degrees away is the second, and a third hue the third; a hue needs 4 % of the picture. If the picture has too little colour altogether (the chroma of its coloured pixels, summed, under 0.008 per pixel: measured on real covers, grey sleeves with a cast are under 0.004, a black cover with a red logo is 0.011), it has no hue: its main colour is a grey and its theme is neutral (a hue taken from stray pixels turned a grey cover pink). The second colour, when no other hue exists, is the near-black beside the main one (a yellow sleeve with black type is yellow and black) or the same colour a little darker. Nothing is turned around the colour wheel: that made a yellow cover green. A yellow that is darkened is turned toward amber (`deepHue`, and `warmedHue` for tonal colours), as at a low lightness the hue of yellow reads as olive, and `--accent-2` (the gradient's second colour, a step of +58 degrees in OKLCH) steps the other way for a yellow or gold accent. Material's own seed scoring (`@material/material-color-utilities`) was tried on the same covers and not adopted: it picks the faint pink cast of a grey cover, falls back to Google blue (`#4285F4`) for a cover without colour, and its yellow theme is olive.
 | Progress bar | Smooth glide, Steps, Once a second | `seekMode` (`lib/seekmode.svelte.ts`), saved as `pyxee.seek`; see `docs/performance.md` |
 
 The cover's colors come from `coverColors` (`lib/color.ts`: a 32 x 32 sample, the strongest hue and the strongest one of another
@@ -220,11 +234,11 @@ over 700 ms; the registered `<color>` properties do that, they end by
 themselves and repaint only the card while they last.
 
 ## Home at every size
-The point of Home is that one glance shows the feature card and the ways back into your music, in a window that is not
-maximized too. ("Tune in", Explore's, is one row that scrolls sideways: the buttons in its heading page it; `SectionHead` finds the shelf past
-the one-line hint.) The page gets compact when the window is under 960 px high: a lower feature card with a smaller cover and
-title, a smaller page title, shorter cards, and under 800 px the hint line is hidden. The card stacks below 560 px wide and is larger
-from 1800 px. `?home` on the standalone demo's address gives it a listening history and a few likes so Home shows its full layout.
+The top card's cover is sized by the window's width and height (`--stage`: 160 to 340 px) and its title with it, so a window that is
+not maximized still shows the card and the shelf under it. A column 460 px wide or less (a window docked beside other work) puts a
+96 px cover beside the words and lists the recent songs as rows. ("Tune in", Explore's, is one row that scrolls sideways: the buttons
+in its heading page it; `SectionHead` finds the shelf past the one-line hint.) `?home` on the standalone demo's address gives it a
+listening history and a few likes so Home shows its full layout.
 
 ## Not verified here
 Everything runs in tests (jsdom) and compiles against Tauri on Linux, but the sandbox has no Windows WebView2, so the

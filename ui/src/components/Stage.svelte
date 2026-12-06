@@ -64,8 +64,8 @@
   <aside class="lane" data-drawer={drawer ? '' : undefined} aria-label="Up next" data-testid="queue-lane" onkeydown={(e) => { if (drawer && e.key === 'Escape') { e.stopPropagation(); nav.queueDrawer = false; } }}>
     {#key entry.track.key}
       <div class="lane-card track-in" role="presentation" oncontextmenu={(ev) => openTrackMenu(entry.track, { event: ev, extras: queueMenu(entry), queue: true })}>
-        <p class="lane-kicker">{player.isPlaying ? 'Now playing' : 'Paused'}</p>
-        <button class="lane-cover" aria-label="Open Now Playing" onclick={() => { nav.queueDrawer = false; nav.openNowPlaying(); }}>
+        <p class="sr-only">{player.isPlaying ? 'Now playing' : 'Paused'}</p>
+        <button class="lane-cover" data-paused={!player.isPlaying} aria-label="Open Now Playing" onclick={() => { nav.queueDrawer = false; nav.openNowPlaying(); }}>
           <Thumb src={entry.track.thumbnail} seed={entry.track.key} size={320} fill rounded="r-md" />
         </button>
         <div class="lane-card-text">
@@ -139,7 +139,7 @@
         {#if player.state.repeat === 'one'}<span class="absolute right-1 top-1 text-[10px] font-semibold">1</span>{/if}
       </IconButton>
     </div>
-    <!-- The display: the cover, the song and its artist on the first line, the seek line between its two times under them. -->
+    <!-- The display: the cover, the song over its artist, and the seek line between its two times under them. -->
     <div class="deck-lcd">
       {#key entry.track.key}
       <div class="deck-now track-in">
@@ -154,7 +154,10 @@
                 <Button variant="primary" size="sm" onclick={player.retry}>Retry</Button>
               </p>
             {:else}
-              <p class="min-w-0 flex-1 truncate" dir="auto" title="{titleOf(entry.track)} – {artistOf(entry.track)}"><span class="t-strong">{titleOf(entry.track)}</span><span class="muted deck-sep" aria-hidden="true">&nbsp;–&nbsp;</span><span class="muted deck-artist">{artistOf(entry.track)}</span></p>
+              <p class="deck-song" title="{titleOf(entry.track)} – {artistOf(entry.track)}">
+                <span class="deck-title" dir="auto">{titleOf(entry.track)}</span>
+                <span class="deck-artist" dir="auto">{artistOf(entry.track)}</span>
+              </p>
             {/if}
             <LikeButton track={entry.track} />
           </div>

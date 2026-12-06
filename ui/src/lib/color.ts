@@ -1,5 +1,6 @@
 import type { Scheme, ThemeColors } from './themes';
 import { isKnownMissing, isMissingStill, noteMissing, thumbCandidates } from './thumb';
+import { hexFromOklab, toneChromaHue, toneColor, toOklab, type Oklch } from './tonal';
 
 /** The colours a cover is known by: its main one, one that sets itself apart from it, and sometimes a third. */
 export interface CoverColors {
@@ -38,56 +39,6 @@ function swatches(data: Uint8ClampedArray): Swatch[] {
       const [h, s, l] = toHsl(hex);
       return { hex, share: e.n / total, h, s, l };
     });
-}
-
-/** sRGB (0-255) to OKLab, the colour space where equal steps look equal. */
-function toOklab(r: number, g: number, b: number): [number, number, number] {
-  const lin = (v: number) => {
-    const c = v / 255;
-    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-  };
-  const [lr, lg, lb] = [lin(r), lin(g), lin(b)];
-  const l = Math.cbrt(0.4122214708 * lr + 0.5363325363 * lg + 0.0514459929 * lb);
-  const m = Math.cbrt(0.2119034982 * lr + 0.6806995451 * lg + 0.1073969566 * lb);
-  const s = Math.cbrt(0.0883024619 * lr + 0.2817188376 * lg + 0.6299787005 * lb);
-  return [
-    0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
-    1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
-    0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s,
-  ];
-}
-
-/** OKLab to linear sRGB (0-1; outside that range when the colour does not exist on a screen). */
-function oklabToLinear(L: number, a: number, b: number): [number, number, number] {
-  const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3;
-  const m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3;
-  const s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3;
-  return [
-    4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
-    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
-    -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s,
-  ];
-}
-
-/** An OKLab colour as hex; one a screen cannot show keeps its lightness and hue and gives up chroma until it fits. */
-function hexFromOklab(L: number, a: number, b: number): string {
-  const fits = (k: number) => oklabToLinear(L, a * k, b * k).every((v) => v >= -0.0005 && v <= 1.0005);
-  let k = 1;
-  if (!fits(1)) {
-    let lo = 0, hi = 1;
-    for (let i = 0; i < 14; i++) {
-      const mid = (lo + hi) / 2;
-      if (fits(mid)) lo = mid;
-      else hi = mid;
-    }
-    k = lo;
-  }
-  const gamma = (v: number) => {
-    const c = Math.max(0, Math.min(1, v));
-    return (c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055) * 255;
-  };
-  const [r, g, bl] = oklabToLinear(L, a * k, b * k);
-  return toHex(gamma(r), gamma(g), gamma(bl));
 }
 
 /**
@@ -481,56 +432,65 @@ export function mixHex(a: string, b: string, t: number): string {
   return toHex(ar + (br - ar) * t, ag + (bg - ag) * t, ab + (bb - ab) * t);
 }
 
-/** How much of a cover's colour the surfaces take: a grey cover stays grey, a coloured one is clearly tinted. */
-const surfaceTint = (s: number, ceiling: number) => (s < 0.08 ? s : clamp(s * 0.8, 0.22, ceiling));
+/** The OKLCH chroma below which a colour is grey for a theme: its roles then have none. */
+const GREY_CHROMA = 0.02;
+/** How much chroma an accent may have: enough to be a colour, not so much that it buzzes. */
+const accentChroma = (c: number) => (c < GREY_CHROMA ? c * 0.5 : clamp(c * 1.1, 0.085, 0.18));
+/** The OKLCH chroma of the surfaces of a fully coloured theme. */
+const SURFACE_CHROMA = { dark: 0.032, light: 0.016 } as const;
 
 /**
- * How saturated the accent is for a cover of saturation `s`: strong for a colourful cover, and only as much as the cover
- * has for a grey one. A grey, black or white sleeve has no hue (it reads as 0 degrees, red), so lifting it to a strong
- * colour made a grey cover a red-orange theme.
+ * The tone of every surface and text colour, by scheme. With `ACCENT_TONES` they fix every contrast in advance: text is
+ * at least 55 tones from the raised panels, secondary text and accents at least 40 (`tonal.ts` says why that is enough).
  */
-const accentSat = (s: number) => (s < 0.3 ? s * 2 : clamp(s, 0.6, 0.95));
+const SURFACE_TONES = {
+  dark: { bg: 6, surface: 10.5, surface2: 17, line: 30, fg: 95, muted: 76 },
+  light: { bg: 97, surface: 94, surface2: 89.5, line: 80, fg: 10, muted: 34 },
+} as const;
 
-/** The surfaces, lines and text of a palette: the hue `h` at strength `n`, deep in the dark scheme, pale in the light one. */
-function layers(h: number, n: number, scheme: Scheme) {
-  // Yellow turned dark would be olive green: every colour below takes the hue it needs at its own lightness.
-  const at = (sat: number, light: number) => fromHsl(deepHue(h, light), sat, light);
-  if (scheme === 'dark') {
-    const surface2 = at(n, 0.21);
-    return {
-      bg: at(n, 0.115),
-      surface: at(n, 0.155),
-      surface2,
-      line: at(n * 0.9, 0.3),
-      fg: at(n * 0.4, 0.95),
-      muted: ensureContrastOn(at(n * 0.8, 0.7), surface2, 'dark', 4.5),
-    };
-  }
-  const surface2 = at(n, 0.855);
+/** The band an accent's tone is held in, so it keeps the cover's own lightness where that reads. */
+const ACCENT_TONES = {
+  dark: { primary: [70, 85], secondary: [61, 70], tertiary: [86, 92] },
+  light: { primary: [33, 44], secondary: [24, 32], tertiary: [36, 45] },
+} as const;
+/** A grey cover's roles can only stand apart by tone. */
+const GREY_TONES = {
+  dark: { primary: [76, 80], secondary: [60, 64], tertiary: [92, 94] },
+  light: { primary: [38, 42], secondary: [18, 22], tertiary: [28, 31] },
+} as const;
+
+/**
+ * Orange to olive (OKLCH hue around 75) turns to mud on large dark surfaces long before other hues look coloured at all,
+ * so dark surfaces take less of it: a share of the chroma, least in the middle of that range.
+ */
+const quieted = (hue: number) => 1 - 0.55 * clamp(1 - Math.abs(hue - 75) / 55, 0, 1);
+
+/** The surfaces, lines and text of a theme tinted with `hue` at `strength` (0 neutral grey, 1 fully). */
+function layers(hue: number, strength: number, scheme: Scheme) {
+  const c = SURFACE_CHROMA[scheme] * strength * (scheme === 'dark' ? quieted(hue) : 1);
+  const t = SURFACE_TONES[scheme];
   return {
-    bg: at(n, 0.935),
-    surface: at(n, 0.9),
-    surface2,
-    line: at(n * 0.9, 0.72),
-    fg: at(n * 0.6, 0.1),
-    muted: ensureContrastOn(at(n * 0.7, 0.34), surface2, 'light', 4.5),
+    bg: toneColor(hue, c, t.bg),
+    surface: toneColor(hue, c * 1.05, t.surface),
+    surface2: toneColor(hue, c * 1.15, t.surface2),
+    line: toneColor(hue, c * 1.2, t.line),
+    fg: toneColor(hue, c * 0.35, t.fg),
+    muted: toneColor(hue, c * 0.8, t.muted),
   };
 }
 
+const accentOf = (source: Oklch, band: readonly [number, number]) =>
+  toneColor(source.hue, accentChroma(source.chroma), clamp(source.tone, band[0], band[1]));
+
 /**
- * A whole theme from one colour (the cover's): background, panels, lines, text and accent all take its hue, and the
- * surfaces are visibly tinted by it. Dark or light follows `scheme`: a deep shade of the colour in dark mode, a pale
- * one in light mode. The text and the accent are nudged until they read on the background and on the raised panels,
- * as the built-in themes do.
+ * A whole theme from one colour (the cover's): background, panels, lines, text and accent all take its hue. Dark or
+ * light follows `scheme`. Every colour is placed by tone, so it reads whatever the hue.
  */
 export function paletteFromArt(art: string, scheme: Scheme): ThemeColors {
-  const [h, s, l] = toHsl(art);
-  const at = (sat: number, light: number) => fromHsl(deepHue(h, light), sat, light);
-  const layer = layers(h, surfaceTint(s, scheme === 'dark' ? 0.6 : 0.5), scheme);
-  const accent =
-    scheme === 'dark'
-      ? ensureContrastOn(at(accentSat(s), clamp(l, 0.58, 0.74)), layer.surface2, 'dark', 3)
-      : ensureContrastOn(at(accentSat(s), clamp(l, 0.28, 0.4)), layer.surface2, 'light', 3);
+  const source = toneChromaHue(art);
+  const grey = source.chroma < GREY_CHROMA;
+  const layer = layers(source.hue, grey ? 0 : 1, scheme);
+  const accent = accentOf(grey ? { ...source, chroma: 0 } : source, (grey ? GREY_TONES : ACCENT_TONES)[scheme].primary);
   return { ...layer, accent };
 }
 
@@ -545,66 +505,31 @@ export interface RolePalette {
 }
 
 /**
- * How a role is worn: the band its hsl lightness is held in, by scheme. A coloured cover's roles stand apart by hue (the
- * primary's band is `paletteFromArt`'s); a grey one's can only stand apart by lightness, so its bands do not overlap.
- */
-const WEAR = {
-  dark: {
-    hued: { primary: [0.58, 0.74], secondary: [0.46, 0.62], tertiary: [0.74, 0.88] },
-    grey: { primary: [0.7, 0.76], secondary: [0.5, 0.54], tertiary: [0.88, 0.94] },
-  },
-  light: {
-    hued: { primary: [0.28, 0.4], secondary: [0.18, 0.3], tertiary: [0.34, 0.42] },
-    grey: { primary: [0.38, 0.44], secondary: [0.12, 0.18], tertiary: [0.24, 0.3] },
-  },
-} as const;
-
-/**
- * The palette for a cover's roles. The surfaces and text are the cover's neutral side: they take the primary's hue only
- * as far as the picture is coloured (a grey cover is exactly grey, a black one with a small red logo hardly tinted, a
- * yellow one clearly warm). The three accents are the three roles, each brought into its lightness band, then nudged
- * until it holds 3:1 against the raised panels (slider fills, focus rings, icons) and until the text on it reads at
- * 4.5:1: dark text in the dark scheme, white in the light one, so one on-colour serves every role and every gradient
- * between two of them. A role that cannot be worn in this scheme (a black one on a dark page) is the primary's hue
- * darker or deeper instead: a hue the cover has, never one turned around the wheel.
+ * The palette for a cover's roles. The surfaces take the primary's hue only as far as the picture is coloured (a grey
+ * cover is exactly grey, a black one with a small red logo hardly tinted, a yellow one clearly warm). The three accents
+ * are the three roles at the tones of their scheme. A neutral role that cannot be worn (a black one on a dark page) is
+ * the primary's hue at that tone instead: a hue the cover has, never one turned around the wheel.
  */
 export function paletteFromRoles(roles: CoverRoles, scheme: Scheme): RolePalette {
   const dark = scheme === 'dark';
-  const [h, s] = toHsl(roles.primary);
-  // Tinted as deeply as a one-colour theme, the surfaces of a yellow cover turn to olive mud and bury the accents: they
-  // take a little over half of it, and less as less of the picture is coloured.
-  const strength = roles.hued ? clamp(roles.colourShare / 0.3, 0.3, 1) * 0.55 : 1;
-  const layer = layers(h, surfaceTint(s, dark ? 0.6 : 0.5) * strength, scheme);
-  const textOn = dark ? '#0f0f0f' : '#ffffff';
-  const wear = (hex: string, band: readonly [number, number]) => {
-    const [hh, ss, ll] = toHsl(hex);
-    const light = clamp(ll, band[0], band[1]);
-    // A neutral is exactly grey: the cast of a sleeve's black or white is not a colour.
-    const worn = fromHsl(deepHue(hh, light), isNeutral(hex) ? 0 : accentSat(ss), light);
-    return ensureContrastOn(ensureContrastOn(worn, layer.surface2, scheme, 3), textOn, scheme, 4.5);
+  const first = toneChromaHue(roles.primary);
+  const strength = roles.hued ? clamp(roles.colourShare / 0.35, 0.25, 1) : 0;
+  const bands = (roles.hued ? ACCENT_TONES : GREY_TONES)[scheme];
+  const wear = (hex: string, band: readonly [number, number], shade: number) => {
+    if (!roles.hued) return toneColor(0, 0, clamp(toneChromaHue(hex).tone, band[0], band[1]));
+    if (!isNeutral(hex)) return accentOf(toneChromaHue(hex), band);
+    const y = luminance(hex);
+    // The cover's own white (on a dark page) or black (on a light one) is worn as it is; the other one cannot be.
+    if (dark ? y >= 0.2 : y <= 0.5) return toneColor(0, 0, clamp(toneChromaHue(hex).tone, band[0], band[1]));
+    return toneColor(first.hue, accentChroma(first.chroma) * 0.8, clamp(shade, band[0], band[1]));
   };
-  const [hp, sp, lp] = toHsl(roles.primary);
-  const shade = (f: number) => fromHsl(deepHue(hp, lp * f), clamp(sp, 0.25, 0.9), lp * f);
-  const unreadable = (hex: string) => roles.hued && isNeutral(hex) && (dark ? luminance(hex) < 0.2 : luminance(hex) > 0.5);
-  const bands = WEAR[scheme][roles.hued ? 'hued' : 'grey'];
-  let primary = wear(roles.primary, bands.primary);
-  let accent2 = wear(unreadable(roles.secondary) ? shade(0.75) : roles.secondary, bands.secondary);
-  let accent3 = wear(unreadable(roles.tertiary) ? shade(dark ? 1.15 : 0.6) : roles.tertiary, bands.tertiary);
-  // The chosen row is the raised panel tinted by the primary, so the primary's own bar and title, and the tertiary's
-  // playing mark, must hold there too: it is the hardest ground they sit on. (The secondary only tints it as a sweep.)
-  const row = () => mixHex(layer.surface2, primary, 0.16);
-  const further = dark ? '#ffffff' : '#000000';
-  for (let i = 0; i < 3; i++) primary = ensureContrastOn(primary, row(), scheme, 3);
-  // The title of the chosen row is the primary mixed into the text colour (accent-ink): it reads at 4.5:1 there and on the page.
-  const inkReads = () => [row(), layer.bg].every((g) => contrast(mixHex(layer.fg, primary, 0.75), g) >= 4.5);
-  for (let i = 0; i < 8 && !inkReads(); i++) primary = mixHex(primary, further, 0.06);
-  accent3 = ensureContrastOn(accent3, row(), scheme, 3);
-  // The play button and the chosen tab run from the primary to the secondary under one text colour: it must read all along.
-  const onPrimary = readableOn(primary);
-  const reads = (end: string) => Array.from({ length: 9 }, (_, i) => i / 8).every((t) => contrast(onPrimary, mixHex(primary, end, t)) >= 4.5);
-  for (let i = 0; i < 8 && !reads(accent2); i++) accent2 = mixHex(accent2, primary, 0.2);
-  if (!reads(accent2)) accent2 = primary;
-  return { colors: { ...layer, accent: primary }, accent2, accent3 };
+  const accent = wear(roles.primary, bands.primary, first.tone);
+  let accent2 = wear(roles.secondary, bands.secondary, dark ? 0 : 100);
+  let accent3 = wear(roles.tertiary, bands.tertiary, 100);
+  // A cover of one hue gives roles of the same colour: the bands keep their tones apart, this keeps them from meeting.
+  if (accent2 === accent) accent2 = toneColor(first.hue, accentChroma(first.chroma), bands.secondary[0]);
+  if (accent3 === accent) accent3 = toneColor(first.hue, accentChroma(first.chroma) * 0.7, bands.tertiary[1]);
+  return { colors: { ...layers(first.hue, strength, scheme), accent }, accent2, accent3 };
 }
 
 /** `hex` with its saturation and lightness held inside the given ranges (a grey one stays grey). */

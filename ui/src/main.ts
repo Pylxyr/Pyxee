@@ -1,3 +1,4 @@
+import '@fontsource-variable/bricolage-grotesque/standard.css';
 import './app.css';
 import { viewFromSearch } from './lib/windows';
 import { restoreSettings } from './lib/persist';
