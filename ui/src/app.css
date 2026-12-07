@@ -2962,6 +2962,12 @@ input[type='range'].eq-band:focus-visible::-webkit-slider-thumb {
   border-radius: 50%;
   background: var(--layer);
 }
+/* A pressed cover flying to a release's or playlist's sleeve (nav.ts): moved on the spring, above the sliding pages. */
+::view-transition-group(sleeve) {
+  animation-duration: 520ms;
+  animation-timing-function: var(--spring);
+  z-index: 2;
+}
 @keyframes disc-out {
   from {
     transform: translateX(0) rotate(0deg);

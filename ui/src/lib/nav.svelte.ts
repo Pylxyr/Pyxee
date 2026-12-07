@@ -1,6 +1,7 @@
 import { tick } from 'svelte';
 import type { TrackDto } from './bindings/TrackDto';
 import { withViewTransition } from './motion';
+import { takeCoverOrigin } from './coverorigin';
 
 export type Route = 'home' | 'explore' | 'library' | 'playlist' | 'artist' | 'release' | 'queue' | 'search';
 export type LibraryTab = 'liked' | 'playlists' | 'history' | 'device' | 'downloads';
@@ -77,7 +78,7 @@ class NavStore {
   sheetBusy = $state(false);
 
   /** Shows a page, sliding it past the old one along the axis the pages are ordered on. */
-  #show(route: Route, before?: () => void) {
+  #show(route: Route, before?: () => void, shared?: { before: () => void; during: () => void; after: () => void }) {
     if (route === this.route) {
       before?.();
       return;
@@ -91,10 +92,36 @@ class NavStore {
       },
       {
         dir,
-        before: () => host()?.style.setProperty('view-transition-name', 'page'),
-        after: () => host()?.style.removeProperty('view-transition-name'),
+        before: () => {
+          host()?.style.setProperty('view-transition-name', 'page');
+          shared?.before();
+        },
+        during: () => shared?.during(),
+        after: () => {
+          host()?.style.removeProperty('view-transition-name');
+          shared?.after();
+        },
       },
     );
+  }
+
+  /**
+   * The cover that was just pressed flies to the new page's sleeve (a shared-element view transition named `sleeve`).
+   * Without a recent press on a cover, or when the sleeve is not drawn yet (a playlist still loading), the page just
+   * slides as usual.
+   */
+  #sleeveFrom(): { before: () => void; during: () => void; after: () => void } | undefined {
+    const from = takeCoverOrigin();
+    if (!from) return undefined;
+    const to = () => document.querySelector<HTMLElement>('[data-sleeve] .sleeve-cover');
+    return {
+      before: () => from.style.setProperty('view-transition-name', 'sleeve'),
+      during: () => {
+        from.style.removeProperty('view-transition-name');
+        to()?.style.setProperty('view-transition-name', 'sleeve');
+      },
+      after: () => to()?.style.removeProperty('view-transition-name'),
+    };
   }
   go(route: Route) {
     if (route !== this.route) this.#show(route);
@@ -104,7 +131,7 @@ class NavStore {
     if (this.query) this.#show('search');
   }
   openPlaylist(id: number) {
-    this.#show('playlist', () => (this.playlistId = id));
+    this.#show('playlist', () => (this.playlistId = id), this.#sleeveFrom());
   }
   /** Opens an artist's page. Without an `id` the page looks the artist up by `name` first. From Now Playing (which covers the page) it closes onto the page. */
   openArtist(name: string, id: string | null = null) {
@@ -117,7 +144,7 @@ class NavStore {
     }
   }
   openRelease(release: { id: string; title: string; subtitle: string; thumbnail: string | null; artist: string }) {
-    this.#show('release', () => (this.release = release));
+    this.#show('release', () => (this.release = release), this.#sleeveFrom());
   }
   /** Opens Settings, on a category. */
   openSettings(tab?: SettingsTab) {

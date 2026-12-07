@@ -12,7 +12,8 @@
   import PageHeader from '../components/PageHeader.svelte';
   import ScrollPage from '../components/ScrollPage.svelte';
   import Skeleton from '../components/Skeleton.svelte';
-  import Thumb from '../components/Thumb.svelte';
+  import Sleeve from '../components/Sleeve.svelte';
+  import { usePageTint } from '$lib/pagetint.svelte';
   import TrackList from '../components/TrackList.svelte';
 
   // An album, single or EP (from an artist page or an album search result), or a playlist from search. App draws this page again, from scratch, for each release opened.
@@ -20,6 +21,8 @@
   const source = new Loaded<TrackDto[]>();
   const tracks = $derived(source.data ?? []);
   let started = false;
+  // The page takes its tint from the cover.
+  usePageTint(() => release?.thumbnail ?? null);
 
   const load = () =>
     source.load(async () => {
@@ -47,7 +50,7 @@
   {#snippet header()}
     <PageHeader title={release?.title ?? 'Release'} meta={release ? [release.artist, release.subtitle].filter(Boolean).join(' · ') : null}>
       {#snippet lead()}
-        {#if release}<Thumb src={release.thumbnail} seed={release.id} size={160} rounded="r-sm" />{/if}
+        {#if release}<Sleeve src={release.thumbnail} seed={release.id} />{/if}
       {/snippet}
       {#snippet actions()}
         <Button variant="primary" disabled={tracks.length === 0} onclick={() => play(false)}>Play</Button>

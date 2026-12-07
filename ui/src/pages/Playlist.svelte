@@ -19,12 +19,15 @@
   import PageHeader from '../components/PageHeader.svelte';
   import ScrollPage from '../components/ScrollPage.svelte';
   import Skeleton from '../components/Skeleton.svelte';
-  import Thumb from '../components/Thumb.svelte';
+  import Sleeve from '../components/Sleeve.svelte';
+  import { usePageTint } from '$lib/pagetint.svelte';
 
   // The playlist loads on its own (`Loaded`): "not there" is shown only when the backend says it is gone, a failed read
   // keeps what is on screen, and opening another playlist starts from a clean slate.
   const source = new Loaded<PlaylistDto>();
   const pl = $derived(source.data);
+  // The page takes its tint from the first song's cover (the playlist's own picture).
+  usePageTint(() => pl?.entries[0]?.track.thumbnail ?? null);
   /** The row being dragged and where it would land (null when nothing is being dragged). */
   let drag = $state<{ id: number; from: number; to: number } | null>(null);
   let listEl = $state<HTMLElement>();
@@ -111,7 +114,7 @@
     {#if pl}
       <PageHeader title={pl.name} meta="{pl.entries.length} {pl.entries.length === 1 ? 'song' : 'songs'}">
         {#snippet lead()}
-          <Thumb src={pl?.entries[0]?.track.thumbnail ?? null} seed={`pl:${pl?.id}`} size={160} rounded="r-sm" />
+          <Sleeve src={pl?.entries[0]?.track.thumbnail ?? null} seed={`pl:${pl?.id}`} />
         {/snippet}
         {#snippet actions()}
           <Button variant="primary" disabled={tracks.length === 0} onclick={() => play(false)}>Play</Button>
