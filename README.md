@@ -28,6 +28,21 @@ A gapless music player for Windows and Linux that plays music found online and t
   <img src="docs/screenshots/real/now-playing-1280-light.webp" alt="Pyxee's Now Playing: the cover, the controls, and Up next beside them" width="1280" />
 </picture>
 
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/real/explore-1280-dark.webp" />
+  <img src="docs/screenshots/real/explore-1280-light.webp" alt="Explore: mood and genre chips, radio stations, and picks based on what you played" width="32%" />
+</picture>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/real/lyrics-1280-dark.webp" />
+  <img src="docs/screenshots/real/lyrics-1280-light.webp" alt="Now Playing with the Lyrics tab open" width="32%" />
+</picture>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/real/settings-1280-dark.webp" />
+  <img src="docs/screenshots/real/settings-1280-light.webp" alt="Settings, Appearance: dark and light themes to pick from" width="32%" />
+</picture>
+</p>
+
 <sub>Album art and artist images shown belong to their respective owners and appear only to show the app. More screenshots in [docs/screenshots](docs/screenshots).</sub>
 
 > [!NOTE]
