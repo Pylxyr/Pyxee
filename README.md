@@ -18,6 +18,13 @@ A gapless music player for Windows and Linux that plays music found online and t
 
 <br />
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/home-1280-dark.webp" />
+  <img src="docs/screenshots/home-1280-light.webp" alt="Pyxee's Home page: the song playing over its cover colours, Recently played below, and the player along the bottom" width="1280" />
+</picture>
+
+More at 1000, 1280, 1600 and 2560 px wide, light and dark, Home and Now Playing: [docs/screenshots](docs/screenshots).
+
 > [!NOTE]
 > Pyxee is a hobby project and is not affiliated with YouTube or Google. It finds and streams music from YouTube itself. The open-source tool [yt-dlp](https://github.com/yt-dlp/yt-dlp) is optional and not included: install it from Settings > Updates and turn on **Use yt-dlp** (off by default, so a yt-dlp that is already on your PC is not used by surprise) to add a fallback for when YouTube does not answer directly.
 
@@ -37,6 +44,8 @@ A gapless music player for Windows and Linux that plays music found online and t
 | **Home** | Brings back what you were just playing and what you play most. |
 | **Library** | Keeps your likes, playlists and listening history on your own computer. |
 | **Lyrics** | Shows lyrics for the song that is playing, line by line (word by word when the lyrics carry word timing). For a song on this PC, a lyrics file with the same name beside it (`Song.lrc` for `Song.flac`) is used first. |
+| **Hide what's next** | Veils the songs still to come in the queue under a field of dots, so a radio or a shuffle stays a surprise; point at one to peek, click to reveal it (**Queue** -> **Hide what's next**). Off by default. |
+| **Video behind Now Playing** | A video file of yours, looping, or the playing song's music video from YouTube (up to 4K, in step with the song), muted behind Now Playing, and only while it is open, the window is visible and a song plays (**Settings** -> **Layout**). Off by default. |
 | **Sleep timer** | Stops playback by itself when you fall asleep. |
 | **Tray controls** | Playback controls from the system tray. |
 | **Themes** | Ink (the default), Frost, OLED black and more. **Match system** follows your light or dark mode, **Customize...** edits a theme's colours, and **Export** and **Import a theme** let you share them. Find them under **Settings** (the gear icon, top right) -> **Appearance**. |

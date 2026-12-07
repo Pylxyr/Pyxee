@@ -100,6 +100,13 @@ cargo test --workspace
 ```
 `cargo test -p pyxee-app` regenerates the TypeScript types in `ui/src/lib/bindings` from the Rust types.
 
+## Screenshots
+
+`node scripts/shots/capture.mjs --shots` writes `docs/screenshots/<view>-<width>-<light|dark>.webp`: Home and Now Playing
+at 1000, 1280, 1600 and 2560 px wide, in both colour schemes, with a demo song playing. It builds the UI with the demo
+backend itself and drives Edge or Chrome without a window over the DevTools protocol (Node 22 or newer, nothing to
+install; `--browser PATH` if neither is found). `--frames` runs the frame check in `docs/performance.md`.
+
 ## Dependency checks
 CI has a `deny` job (cargo-deny: advisories, licences and sources) and an `npm audit --omit=dev` step. Run them locally with `cargo deny --locked check advisories licenses sources` and `npm audit --omit=dev --prefix ui`.
 

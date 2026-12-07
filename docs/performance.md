@@ -51,6 +51,38 @@ seek bar should flash, once a second) and *Frame Rendering Stats*.
 the web process per view while a demo song plays. It is software-rendered, so use it to compare a change with the one
 before, not as what WebView2 will use on a GPU. See the script's header for what it needs.
 
+## The frame check (Edge or Chrome, any OS)
+
+`node scripts/shots/capture.mjs --frames` builds the UI with the demo backend into `target/shots-ui`, opens it in Edge or
+Chrome without a window, plays demo songs of a real length (`?len=210`) and, for ten seconds on each view, reports the
+running animations (and how many never end), style recalculations and layouts a second (each is a frame the page had to
+work out on the main thread), long animation frames (over 50 ms) and DOM changes a second. It needs Node 22 or newer and
+nothing else installed. Like the harness above it renders in software: compare runs, and confirm on a real window.
+
+Run on 2026-12-07 (Windows 11, Edge, 1280 x 800, dark), commit after `eb4a137`:
+
+| view | animations (endless) | styles/s | layouts/s | long frames | DOM changes/s |
+|---|---|---|---|---|---|
+| Home | 1 (0) | 1.0 | 1.0 | 0 | 2.0 |
+| Explore | 1 (0) | 1.0 | 1.0 | 0 | 2.0 |
+| Library | 1 (0) | 1.0 | 1.0 | 0 | 2.0 |
+| Queue | 1 (0) | 1.0 | 1.0 | 0 | 5.0 |
+| Now Playing | 2 (0) | 1.0 | 1.0 | 0 | 9.0 |
+| Lyrics | 2 (0) | 5.3 | 1.0 | 0 | 11.4 |
+| Home, after Next | 1 (0) | 1.0 | 1.0 | 0 | 2.0 |
+| Now Playing, after Next | 2 (0) | **60.3** | 1.0 | 0 | 11.1 |
+
+The one animation on each page is the seek bar's fill (two with Now Playing open: the deck's and its own). Every view
+does about one style pass a second while a song plays, the position report; Lyrics a few more, as words and lines change.
+
+**Open: Now Playing after a song change.** When the song changes while Now Playing is open, its seek fill's animation
+runs on the main thread instead of the compositor (Chrome's trace: `compositeFailed` 32, *target has invalid compositing
+state*), one style pass a frame for the rest of the song. Pausing that one animation, or hiding its `.seek-clip`, brings it
+back to about one a second; removing the waveform mask, `will-change`, `contain: paint`, `isolation`, other start values
+and restarting the animation did not. The same numbers come from `4e8a095`, before the 2026-12 UI work, so it is older
+than that. It is measured in software rendering only: check it in WebView2 (DevTools *Performance*, as above) before
+changing anything.
+
 ## Seek bar movement (`PYXEE_SEEK_MODE`)
 
 The filled part of the seek bar can move four ways. In the app it is **Settings > Look > Progress bar** (smooth glide, steps or
