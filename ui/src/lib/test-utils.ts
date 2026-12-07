@@ -67,6 +67,7 @@ export const noShell = {
   backdropVideoGet: async () => null,
   backdropVideoPick: async () => null,
   backdropVideoClear: async () => {},
+  videoStreamsGet: async () => [],
   coverBytes: async (): Promise<ArrayBuffer> => {
     throw new Error('no cover');
   },

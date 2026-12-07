@@ -1279,6 +1279,123 @@ fn fetch_stream_from(
     Err(last)
 }
 
+/// One video-only stream of a video, for the picture behind Now Playing (muted: it carries no sound).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VideoStream {
+    pub url: String,
+    /// The whole `mimeType`, codecs included, for the window to ask whether it can play it.
+    pub mime: String,
+    pub width: u32,
+    pub height: u32,
+    pub fps: u32,
+}
+
+/// Codecs in the order they are offered at the same height: VP9 (`WebView2` plays it in hardware on most PCs, and it is
+/// what `YouTube` has above 1080p), then H.264, then AV1 (not every PC decodes it).
+fn video_rank(mime: &str) -> Option<u8> {
+    let (container, codec) = mime_parts(mime)?;
+    match (container, codec.split('.').next().unwrap_or(codec)) {
+        ("video/webm", "vp9" | "vp09") => Some(0),
+        ("video/mp4", "avc1") => Some(1),
+        ("video/mp4", "av01") => Some(2),
+        _ => None,
+    }
+}
+
+/// The video-only streams of a `player` answer's `adaptiveFormats` that are at most `max_height` tall, on `YouTube`'s
+/// media hosts and with a plain address: tallest first, then by codec (see [`video_rank`]), then the smoother. HDR
+/// copies are left out (they look washed out on a plain screen).
+#[must_use]
+pub fn choose_videos(formats: &[Value], max_height: u32) -> Vec<VideoStream> {
+    let mut found: Vec<(u8, VideoStream)> = formats
+        .iter()
+        .filter_map(|f| {
+            let url = f.get("url").and_then(Value::as_str)?;
+            let mime = f.get("mimeType").and_then(Value::as_str)?;
+            let rank = video_rank(mime)?;
+            let height = u32::try_from(f.get("height").and_then(Value::as_u64)?).ok()?;
+            let hdr = f
+                .get("colorInfo")
+                .and_then(|c| c.get("transferCharacteristics"))
+                .and_then(Value::as_str)
+                .is_some_and(|t| t.contains("SMPTEST2084") || t.contains("ARIB_STD_B67"));
+            if height == 0 || height > max_height || hdr || !is_media_url(url) {
+                return None;
+            }
+            Some((
+                rank,
+                VideoStream {
+                    url: url.to_owned(),
+                    mime: mime.to_owned(),
+                    width: f
+                        .get("width")
+                        .and_then(Value::as_u64)
+                        .and_then(|w| u32::try_from(w).ok())
+                        .unwrap_or(0),
+                    height,
+                    fps: f
+                        .get("fps")
+                        .and_then(Value::as_u64)
+                        .and_then(|v| u32::try_from(v).ok())
+                        .unwrap_or(0),
+                },
+            ))
+        })
+        .collect();
+    found.sort_by(|(ra, a), (rb, b)| {
+        b.height
+            .cmp(&a.height)
+            .then(ra.cmp(rb))
+            .then(b.fps.cmp(&a.fps))
+    });
+    found.into_iter().map(|(_, v)| v).collect()
+}
+
+/// Reads a `player` answer for the video `id`: its video-only streams up to `max_height`.
+pub fn parse_videos(
+    body: &str,
+    id: &str,
+    max_height: u32,
+) -> Result<Vec<VideoStream>, SourceError> {
+    let v: Value = serde_json::from_str(body).map_err(|e| SourceError::Parse(e.to_string()))?;
+    let status = v.get("playabilityStatus").unwrap_or(&Value::Null);
+    if status.get("status").and_then(Value::as_str) != Some("OK") {
+        return Err(SourceError::Unavailable(refusal(status)));
+    }
+    if v.pointer("/videoDetails/videoId").and_then(Value::as_str) != Some(id) {
+        return Err(SourceError::Failed(
+            "the player endpoint answered for another video".into(),
+        ));
+    }
+    let formats = v
+        .pointer("/streamingData/adaptiveFormats")
+        .and_then(Value::as_array)
+        .map_or(&[][..], Vec::as_slice);
+    Ok(choose_videos(formats, max_height))
+}
+
+/// The video streams of `id` (for the picture behind Now Playing): the clients of the ladder in turn until one lists
+/// some. One request each; a rate limit or being offline ends it at once. Nothing is learned about the clients here
+/// (that is the audio's business), and nothing is probed: the window tries the next stream if one will not play.
+pub fn fetch_videos(
+    endpoint: &str,
+    id: &str,
+    max_height: u32,
+) -> Result<Vec<VideoStream>, SourceError> {
+    let mut last = SourceError::Failed("no client to ask".into());
+    for client in ladder_from(std::env::var(CLIENTS_VAR).ok().as_deref()) {
+        match post_as(client, endpoint, id).and_then(|body| parse_videos(&body, id, max_height)) {
+            Ok(found) if !found.is_empty() => return Ok(found),
+            Ok(_) => last = SourceError::Failed("no video stream in the answer".into()),
+            Err(
+                e @ (SourceError::RateLimited | SourceError::Offline | SourceError::Unavailable(_)),
+            ) => return Err(e),
+            Err(e) => last = e,
+        }
+    }
+    Err(last)
+}
+
 #[cfg(test)]
 // The JSON fixtures take their formats by value so that the call sites read like the literals they build.
 #[allow(clippy::needless_pass_by_value)]
@@ -1288,6 +1405,83 @@ mod tests {
     use serde_json::json;
 
     const ID: &str = "abc12345678";
+
+    fn video(mime: &str, height: u64, fps: u64, extra: Value) -> Value {
+        let mut f = json!({
+            "url": format!("https://rr1---sn-x.googlevideo.com/videoplayback?h={height}&m={}", mime.len()),
+            "mimeType": mime,
+            "width": height * 16 / 9,
+            "height": height,
+            "fps": fps,
+        });
+        if let (Some(f), Some(e)) = (f.as_object_mut(), extra.as_object()) {
+            f.extend(e.clone());
+        }
+        f
+    }
+
+    #[test]
+    fn video_streams_are_the_tallest_allowed_first_then_vp9_then_h264_then_av1() {
+        let formats = vec![
+            video("video/mp4; codecs=\"avc1.640028\"", 1080, 30, json!({})),
+            video("video/webm; codecs=\"vp9\"", 1080, 30, json!({})),
+            video("video/webm; codecs=\"vp9\"", 2160, 60, json!({})),
+            video("video/mp4; codecs=\"av01.0.08M.08\"", 1080, 30, json!({})),
+            video(
+                "video/webm; codecs=\"vp9.2\"",
+                1440,
+                30,
+                json!({"colorInfo": {"transferCharacteristics": "COLOR_TRANSFER_CHARACTERISTICS_SMPTEST2084"}}),
+            ),
+            video("video/webm; codecs=\"vp9\"", 720, 60, json!({})),
+            video("video/webm; codecs=\"vp9\"", 720, 30, json!({})),
+            audio(251, "audio/webm; codecs=\"opus\"", 130, &json!({})),
+            json!({"url": "https://evil.example/v", "mimeType": "video/webm; codecs=\"vp9\"", "height": 480}),
+            json!({"signatureCipher": "s=x", "mimeType": "video/webm; codecs=\"vp9\"", "height": 480}),
+        ];
+        let picked: Vec<(u32, String, u32)> = choose_videos(&formats, 1080)
+            .into_iter()
+            .map(|v| {
+                (
+                    v.height,
+                    v.mime.split(';').next().unwrap().to_owned()
+                        + &v.mime[v.mime.find('"').unwrap()..],
+                    v.fps,
+                )
+            })
+            .collect();
+        assert_eq!(
+            picked,
+            vec![
+                (1080, "video/webm\"vp9\"".into(), 30),
+                (1080, "video/mp4\"avc1.640028\"".into(), 30),
+                (1080, "video/mp4\"av01.0.08M.08\"".into(), 30),
+                (720, "video/webm\"vp9\"".into(), 60),
+                (720, "video/webm\"vp9\"".into(), 30),
+            ]
+        );
+        assert_eq!(choose_videos(&formats, 2160)[0].height, 2160);
+        assert_eq!(choose_videos(&formats, 360), Vec::new());
+    }
+
+    #[test]
+    fn a_player_answer_gives_its_videos_or_says_why_not() {
+        let ok = json!({
+            "playabilityStatus": {"status": "OK"},
+            "videoDetails": {"videoId": ID},
+            "streamingData": {"adaptiveFormats": [video("video/webm; codecs=\"vp9\"", 720, 30, json!({}))]},
+        });
+        assert_eq!(parse_videos(&ok.to_string(), ID, 1080).unwrap().len(), 1);
+        let other =
+            json!({"playabilityStatus": {"status": "OK"}, "videoDetails": {"videoId": "zzz"}});
+        assert!(parse_videos(&other.to_string(), ID, 1080).is_err());
+        let refused =
+            json!({"playabilityStatus": {"status": "UNPLAYABLE", "reason": "Video unavailable"}});
+        assert!(matches!(
+            parse_videos(&refused.to_string(), ID, 1080),
+            Err(SourceError::Unavailable(_))
+        ));
+    }
 
     fn audio(itag: u32, mime: &str, kbps: u32, extra: &Value) -> Value {
         let mut f = json!({

@@ -358,6 +358,29 @@ describe('Windows settings', () => {
     backdropVideo.reset();
   });
 
+  it("Layout offers the song's music video from YouTube, off by default, up to 4K, and says what it asks for", async () => {
+    backdropVideo.reset();
+    render(App);
+    await waitFor(() => expect(player.ready && library.ready).toBe(true));
+    nav.settingsTab = 'layout';
+    await fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    const section = await screen.findByRole('region', { name: 'Video behind Now Playing' });
+    const group = within(section).getByRole('group', { name: 'Video behind Now Playing' });
+    expect(within(group).getByRole('button', { name: 'Off' }).getAttribute('aria-pressed')).toBe('true');
+    expect(within(section).queryByTestId('video-youtube-note')).toBeNull();
+    await fireEvent.click(within(group).getByRole('button', { name: 'Music video from YouTube' }));
+    expect(within(section).getByTestId('video-youtube-note').textContent).toContain('asks YouTube');
+    const sizes = within(section).getByRole('group', { name: 'Largest music video' });
+    expect(within(sizes).getAllByRole('button').map((b) => b.textContent?.trim())).toEqual(['720p', '1080p', '1440p', '4K']);
+    expect(within(sizes).getByRole('button', { name: '1080p' }).getAttribute('aria-pressed')).toBe('true');
+    await fireEvent.click(within(sizes).getByRole('button', { name: '4K' }));
+    expect(localStorage.getItem('pyxee.videoMaxHeight')).toBe('2160');
+    expect(localStorage.getItem('pyxee.videoBackdrop')).toBe('youtube');
+    await fireEvent.click(within(group).getByRole('button', { name: 'Off' }));
+    backdropVideo.setMaxHeight(1080);
+    backdropVideo.reset();
+  });
+
   it('Find a setting narrows the categories to those holding it, Enter opens the first, and Escape clears it first', async () => {
     await openSettings();
     const panel = screen.getByRole('dialog', { name: 'Settings' });

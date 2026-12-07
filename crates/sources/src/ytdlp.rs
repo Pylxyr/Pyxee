@@ -1122,6 +1122,22 @@ impl MusicSource for YtDlpSource {
         })
     }
 
+    /// The music video's picture, from `YouTube`'s player endpoint (one request per client tried, no yt-dlp run). Without
+    /// the endpoint there is none.
+    fn video_streams(
+        &self,
+        key: &str,
+        max_height: u32,
+    ) -> Result<Vec<innertube::VideoStream>, SourceError> {
+        let id = video_id(key)?;
+        let Some(endpoint) = &self.player_endpoint else {
+            return Err(SourceError::Unsupported("video".into()));
+        };
+        self.gate.direct("video", || {
+            innertube::fetch_videos(endpoint, id, max_height)
+        })
+    }
+
     /// `YouTube` Music's own radio for the song first (one request made here, no yt-dlp run); yt-dlp's mix when that
     /// fails (a rate limit excepted) or lists nothing.
     fn related(&self, key: &str, count: usize) -> Result<Vec<TrackInfo>, SourceError> {

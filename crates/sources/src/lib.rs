@@ -247,6 +247,16 @@ pub struct StreamMeta {
 pub trait MusicSource: Send + Sync {
     fn search(&self, query: &str, filter: SearchFilter) -> Result<Vec<SearchItem>, SourceError>;
     fn resolve_stream(&self, key: &str) -> Result<StreamInfo, SourceError>;
+    /// The video-only streams of `key`, at most `max_height` tall, tallest first: the picture behind Now Playing (only
+    /// asked when the listener turned that on). Sources without video say so with `Unsupported`.
+    fn video_streams(
+        &self,
+        key: &str,
+        max_height: u32,
+    ) -> Result<Vec<innertube::VideoStream>, SourceError> {
+        let _ = (key, max_height);
+        Err(SourceError::Unsupported("video".into()))
+    }
     /// Similar songs (a `YouTube` "mix"), used by autoplay radio. Excludes the seed itself. Songs only: no videos or
     /// other media, whatever the seed is (a music video seed gets songs too), unless the mix holds hardly any songs.
     fn related(&self, key: &str, count: usize) -> Result<Vec<TrackInfo>, SourceError>;
@@ -306,6 +316,17 @@ impl MusicSource for CompositeSource {
             self.local.resolve_stream(key)
         } else {
             self.remote.resolve_stream(key)
+        }
+    }
+    fn video_streams(
+        &self,
+        key: &str,
+        max_height: u32,
+    ) -> Result<Vec<innertube::VideoStream>, SourceError> {
+        if key::is_file(key) {
+            self.local.video_streams(key, max_height)
+        } else {
+            self.remote.video_streams(key, max_height)
         }
     }
     fn related(&self, key: &str, count: usize) -> Result<Vec<TrackInfo>, SourceError> {

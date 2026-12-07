@@ -3,6 +3,7 @@ import type { WindowTint } from './color';
 import type { AddResultDto } from './bindings/AddResultDto';
 import type { AudioDevicesDto } from './bindings/AudioDevicesDto';
 import type { ImportedPlaylistDto } from './bindings/ImportedPlaylistDto';
+import type { VideoStreamDto } from './bindings/VideoStreamDto';
 import type { BackdropVideoDto } from './bindings/BackdropVideoDto';
 import type { ImportProgressDto } from './bindings/ImportProgressDto';
 import type { ArtistDto } from './bindings/ArtistDto';
@@ -192,6 +193,8 @@ export interface Backend extends LibraryBackend {
   /** Asks for a video file in the system's dialog; `null` when it was closed without a choice. */
   backdropVideoPick(): Promise<BackdropVideoDto | null>;
   backdropVideoClear(): Promise<void>;
+  /** The video-only streams of a song's music video, at most `maxHeight` tall, tallest first (YouTube songs only). */
+  videoStreamsGet(key: string, maxHeight: number): Promise<VideoStreamDto[]>;
   /** The output devices that are connected and the one chosen (`selected`; `null` follows the system default). */
   audioDevicesGet(): Promise<AudioDevicesDto>;
   /** Chooses the output device by the id `audioDevicesGet` gave; `null` follows the system default again. Rejects an id that is not connected. */
@@ -373,6 +376,7 @@ export async function tauriBackend(): Promise<Backend> {
     backdropVideoGet: () => invoke<BackdropVideoDto | null>('backdrop_video_get'),
     backdropVideoPick: () => invoke<BackdropVideoDto | null>('backdrop_video_pick'),
     backdropVideoClear: () => invoke<void>('backdrop_video_clear'),
+    videoStreamsGet: (key, maxHeight) => invoke<VideoStreamDto[]>('video_streams_get', { key, maxHeight }),
     audioDevicesGet: () => invoke<AudioDevicesDto>('audio_devices_get'),
     audioDeviceSet: (id) => invoke<AudioDevicesDto>('audio_device_set', { id }),
     flyoutHide: () => invoke<void>('flyout_hide'),

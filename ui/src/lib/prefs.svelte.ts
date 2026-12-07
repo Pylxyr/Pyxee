@@ -8,6 +8,7 @@ const FADE_KEY = 'pyxee.crossfade';
 const AUTOMIX_KEY = 'pyxee.automix';
 const HIDE_UPCOMING_KEY = 'pyxee.hideUpcoming';
 const VIDEO_BACKDROP_KEY = 'pyxee.videoBackdrop';
+const VIDEO_HEIGHT_KEY = 'pyxee.videoMaxHeight';
 const LEVELING_KEY = 'pyxee.leveling';
 const LEVEL_TARGET_KEY = 'pyxee.levelTarget';
 const YTDLP_KEY = 'pyxee.useYtdlp';
@@ -63,13 +64,26 @@ function loadAutomix(): boolean {
   }
 }
 
-/** What plays behind Now Playing: nothing, or a video file of yours. Off unless the person chose one. */
-export type VideoBackdropMode = 'off' | 'file';
+/** What plays behind Now Playing: nothing, a video file of yours, or the song's music video. Off unless the person chose. */
+export type VideoBackdropMode = 'off' | 'file' | 'youtube';
 function loadVideoBackdrop(): VideoBackdropMode {
   try {
-    return localStorage.getItem(VIDEO_BACKDROP_KEY) === 'file' ? 'file' : 'off';
+    const v = localStorage.getItem(VIDEO_BACKDROP_KEY);
+    return v === 'file' || v === 'youtube' ? v : 'off';
   } catch {
     return 'off';
+  }
+}
+
+/** The tallest music video asked for, in pixels: 4K at most. */
+export const VIDEO_HEIGHTS = [720, 1080, 1440, 2160] as const;
+export type VideoHeight = (typeof VIDEO_HEIGHTS)[number];
+function loadVideoHeight(): VideoHeight {
+  try {
+    const v = Number(localStorage.getItem(VIDEO_HEIGHT_KEY));
+    return (VIDEO_HEIGHTS as readonly number[]).includes(v) ? (v as VideoHeight) : 1080;
+  } catch {
+    return 1080;
   }
 }
 
@@ -168,6 +182,17 @@ class Prefs {
     this.videoBackdrop = mode;
     try {
       localStorage.setItem(VIDEO_BACKDROP_KEY, mode);
+      persist.touch();
+    } catch {
+      /* ignore */
+    }
+  }
+  /** How tall a music video behind Now Playing may be. */
+  videoMaxHeight = $state<VideoHeight>(loadVideoHeight());
+  setVideoMaxHeight(h: VideoHeight) {
+    this.videoMaxHeight = h;
+    try {
+      localStorage.setItem(VIDEO_HEIGHT_KEY, String(h));
       persist.touch();
     } catch {
       /* ignore */

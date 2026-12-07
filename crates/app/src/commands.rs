@@ -5,7 +5,7 @@ use crate::dto::{
     AddResultDto, ArtistDto, ChartsDto, CommandDto, ExploreShelfDto, FilterInfoDto, GenreDto,
     HistoryItemDto, HomeDto, LibrarySnapshotDto, LogInfoDto, PerfReportDto, PlayerStateDto,
     PlaylistDto, PlaylistSnapshotDto, RemovedEntryDto, SearchErrorDto, SearchFilterDto,
-    SearchItemDto, SearchResponseDto, TrackDto, WindowInfoDto, state_dto,
+    SearchItemDto, SearchResponseDto, TrackDto, VideoStreamDto, WindowInfoDto, state_dto,
 };
 use crate::sim::catalog;
 use crate::state::{AppState, now_ms, publish, with_library};
@@ -135,6 +135,28 @@ pub async fn related_get(
         message: e.to_string(),
     })?
     .map(|tracks| tracks.iter().map(TrackDto::from).collect())
+    .map_err(|e| SearchErrorDto::from(&e))
+}
+
+/// The video-only streams of a song's music video, at most `max_height` pixels tall, tallest first. Asked only when the
+/// listener turned the video backdrop on: one request to `YouTube`'s player, on a worker thread at background priority.
+#[tauri::command]
+pub async fn video_streams_get(
+    state: State<'_, AppState>,
+    key: String,
+    max_height: u32,
+) -> Result<Vec<VideoStreamDto>, SearchErrorDto> {
+    let source = std::sync::Arc::clone(&state.source);
+    let max_height = max_height.clamp(144, 2160);
+    tauri::async_runtime::spawn_blocking(move || {
+        pyxee_sources::gate::background(|| source.video_streams(&key, max_height))
+    })
+    .await
+    .map_err(|e| SearchErrorDto {
+        kind: crate::dto::SearchErrorKind::Other,
+        message: e.to_string(),
+    })?
+    .map(|videos| videos.iter().map(VideoStreamDto::from).collect())
     .map_err(|e| SearchErrorDto::from(&e))
 }
 

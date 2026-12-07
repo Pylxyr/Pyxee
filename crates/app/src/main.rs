@@ -361,6 +361,7 @@ fn main() {
             spotify::spotify_playlists,
             spotify::spotify_import,
             commands::related_get,
+            commands::video_streams_get,
             commands::explore_get,
             commands::genres_get,
             commands::genre_get,

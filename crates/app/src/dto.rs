@@ -1263,3 +1263,28 @@ pub struct PerfReportDto {
     pub canvases: u32,
     pub canvas_kpx: u32,
 }
+
+/// One video-only stream of a song's music video, for the picture behind Now Playing: muted, it carries no sound.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct VideoStreamDto {
+    pub url: String,
+    /// The whole MIME type with its codecs, for the window to ask whether it can play it.
+    pub mime: String,
+    pub width: u32,
+    pub height: u32,
+    pub fps: u32,
+}
+
+impl From<&pyxee_sources::innertube::VideoStream> for VideoStreamDto {
+    fn from(v: &pyxee_sources::innertube::VideoStream) -> Self {
+        Self {
+            url: v.url.clone(),
+            mime: v.mime.clone(),
+            width: v.width,
+            height: v.height,
+            fps: v.fps,
+        }
+    }
+}

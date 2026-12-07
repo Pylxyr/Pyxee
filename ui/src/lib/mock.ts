@@ -9,6 +9,7 @@ import type { ShapeDto } from './bindings/ShapeDto';
 import type { PerfReportDto } from './bindings/PerfReportDto';
 import type { PositionDto } from './bindings/PositionDto';
 import type { ImportedPlaylistDto } from './bindings/ImportedPlaylistDto';
+import type { VideoStreamDto } from './bindings/VideoStreamDto';
 import type { BackdropVideoDto } from './bindings/BackdropVideoDto';
 import type { ImportProgressDto } from './bindings/ImportProgressDto';
 import type { TrackDto } from './bindings/TrackDto';
@@ -333,6 +334,13 @@ export class MockBackend extends MockLibrary implements Backend {
   }
   async backdropVideoClear() {
     this.backdropVideo = null;
+  }
+  /** The music video streams the demo answers with (none: the demo has no videos), and what was asked. */
+  videoStreams: VideoStreamDto[] = [];
+  videoAsked: [string, number][] = [];
+  async videoStreamsGet(key: string, maxHeight: number) {
+    this.videoAsked.push([key, maxHeight]);
+    return this.videoStreams;
   }
   /** The output devices the demo offers, and the one chosen (`null`: the system's default). */
   audioDevices = [

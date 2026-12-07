@@ -314,6 +314,13 @@ ends by itself, moves only `transform` or `opacity`, does nothing while a song p
   open, the window is visible and a song plays; otherwise it holds its frame (a paused video decodes nothing). The window
   plays it from a `pyxeevideo` address answered by `crates/app/src/backdrop_video.rs` in byte ranges; the address carries no
   path and only the one chosen file is ever opened (the choice is kept in `backdrop-video.txt` in the data folder).
+  Or the playing song's **music video from YouTube** (opt-in, off by default; see `docs/privacy.md`): `video_streams_get`
+  (`MusicSource::video_streams`, `innertube::fetch_videos`) asks the player endpoint, the same client ladder as audio, for
+  the video-only streams at most the chosen height (720p to 4K) tall, tallest first, then VP9 before H.264 before AV1, with
+  HDR and ciphered streams left out. The window shows the first one `canPlayType` accepts, muted and not looping, and puts
+  it back where the song is when a position report finds it more than a second off (`resync`), so a seek or a SponsorBlock
+  skip carries the picture along. It is asked for only while it would be seen, once per song and size; songs from your own
+  folders have none.
 - **Spoiler veil** (`Veil.svelte`, `lib/veil.ts`, `lib/revealed.svelte.ts`). The Queue's *Hide what's next* (off by default,
   remembered) covers every song still to come, in the Queue, the Up next lane and Now Playing's Up next, with a field of fine
   dots on a canvas: drawn once, redrawn only on a pointer move (the dots part around the pointer), and pressed away with one
