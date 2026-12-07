@@ -3457,6 +3457,31 @@ input[type='range'].eq-band:focus-visible::-webkit-slider-thumb {
 .settings-tab[aria-selected='true'] > svg {
   color: var(--accent);
 }
+.settings-find {
+  margin: 0 0 10px;
+  width: 100%;
+}
+.settings-none {
+  padding: 8px 12px;
+  font-size: 13px;
+}
+.settings-tabs {
+  position: relative;
+}
+.settings-tab {
+  position: relative;
+  z-index: 1;
+}
+/* The needle (lib/needle.ts) carries the chosen category's fill and accent edge between categories. */
+.settings-tabs .needle {
+  border-radius: var(--r-md);
+  background: var(--selected);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.settings-tabs[data-needle] .settings-tab[aria-selected='true'] {
+  background: transparent;
+  box-shadow: none;
+}
 .settings-main {
   display: flex;
   flex-direction: column;
@@ -3526,6 +3551,13 @@ input[type='range'].eq-band:focus-visible::-webkit-slider-thumb {
   }
   .settings-tab[aria-selected='true'] {
     box-shadow: none;
+  }
+  .settings-tabs .needle {
+    border-radius: var(--r-pill);
+    box-shadow: none;
+  }
+  .settings-find {
+    display: none;
   }
   .settings-head {
     padding: 14px 16px 8px;

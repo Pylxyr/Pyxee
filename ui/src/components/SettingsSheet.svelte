@@ -11,6 +11,11 @@
   import { hasOwnWindow } from '$lib/windowControls';
   import { platform } from '$lib/platform.svelte';
   import { snackbar } from '$lib/snackbar.svelte';
+  import { needle } from '$lib/needle';
+  import { MOTION, motionMs, motionPx } from '$lib/motion';
+  import { settingMatches } from '$lib/settingsfind';
+  import { fly } from 'svelte/transition';
+  import { expoOut } from 'svelte/easing';
   import Button from './Button.svelte';
   import Icon from './Icon.svelte';
   import IconButton from './IconButton.svelte';
@@ -56,14 +61,36 @@
   const tabs = $derived(TABS.filter((t) => (t.id === 'updates' ? backend !== null : t.id === 'diagnostics' ? logInfo?.enabled === true : true)));
   const tab = $derived(tabs.find((t) => t.id === nav.settingsTab) ?? tabs[0]!);
 
+  // "Find a setting": the categories narrow to those holding a setting with those words; Enter opens the first.
+  let find = $state('');
+  const shown = $derived(find.trim() ? tabs.filter((t) => settingMatches(t.id, t.label, t.blurb, find)) : tabs);
+  function findKeys(e: KeyboardEvent) {
+    if (e.key === 'Enter' && shown[0]) nav.settingsTab = shown[0].id;
+    else if (e.key === 'Escape' && find) {
+      e.stopPropagation();
+      find = '';
+    }
+  }
+
+  // The pane arrives from the side of the category chosen: from below when it is further down the list, from above
+  // when it is higher (a one-shot transition; none under reduced motion).
+  let dir = $state(1);
+  let lastIndex = -1;
+  $effect.pre(() => {
+    const at = TABS.findIndex((t) => t.id === tab.id);
+    dir = at >= lastIndex ? 1 : -1;
+    lastIndex = at;
+  });
+
   /** Arrow keys walk the categories, as they do in a tab list. */
   function navKeys(e: KeyboardEvent) {
     const horizontal = matchMedia('(max-width: 719px)').matches;
     const next = e.key === (horizontal ? 'ArrowRight' : 'ArrowDown') ? 1 : e.key === (horizontal ? 'ArrowLeft' : 'ArrowUp') ? -1 : 0;
     if (next === 0) return;
     e.preventDefault();
-    const at = tabs.findIndex((t) => t.id === tab.id);
-    const to = tabs[(at + next + tabs.length) % tabs.length]!;
+    const list = shown.length > 0 ? shown : tabs;
+    const at = list.findIndex((t) => t.id === tab.id);
+    const to = list[(at + next + list.length) % list.length]!;
     nav.settingsTab = to.id;
     void Promise.resolve().then(() => document.getElementById(`settings-tab-${to.id}`)?.focus());
   }
@@ -82,8 +109,9 @@
   <div class="settings">
     <nav class="settings-nav" aria-label="Settings categories">
       <h2 class="settings-nav-title">Settings</h2>
-      <div class="settings-tabs" role="tablist" aria-orientation="vertical" tabindex="-1" onkeydown={navKeys}>
-        {#each tabs as t (t.id)}
+      <input class="field settings-find" type="search" placeholder="Find a setting" aria-label="Find a setting" bind:value={find} onkeydown={findKeys} />
+      <div class="settings-tabs" role="tablist" aria-orientation="vertical" tabindex="-1" onkeydown={navKeys} use:needle={{ key: `${tab.id}|${shown.map((t) => t.id).join()}` }}>
+        {#each shown as t (t.id)}
           <button
             id="settings-tab-{t.id}"
             class="settings-tab"
@@ -95,6 +123,7 @@
           ><Icon name={t.icon} size={18} /><span>{t.label}</span></button>
         {/each}
       </div>
+      {#if shown.length === 0}<p class="muted settings-none" role="status">No setting matches “{find.trim()}”.</p>{/if}
     </nav>
 
     <div class="settings-main">
@@ -107,6 +136,8 @@
       </header>
 
       <div id="settings-pane" class="settings-pane" role="tabpanel" aria-labelledby="settings-tab-{tab.id}" data-scroll>
+        {#key tab.id}
+        <div in:fly={{ y: motionPx(dir * 16), duration: motionMs(MOTION.slow), easing: expoOut }}>
         {#if tab.id === 'appearance'}
           <section class="settings-section" aria-label="Appearance">
             <ThemePicker />
@@ -234,6 +265,8 @@
             </div>
           </section>
         {/if}
+        </div>
+        {/key}
       </div>
     </div>
   </div>

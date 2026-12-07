@@ -338,6 +338,23 @@ describe('Windows settings', () => {
     await waitFor(() => expect(mock.shell.discordPresence).toBe(false));
   });
 
+  it('Find a setting narrows the categories to those holding it, Enter opens the first, and Escape clears it first', async () => {
+    await openSettings();
+    const panel = screen.getByRole('dialog', { name: 'Settings' });
+    const box = within(panel).getByRole('searchbox', { name: 'Find a setting' });
+    await fireEvent.input(box, { target: { value: 'scrobble' } });
+    expect(within(panel).getAllByRole('tab').map((t) => t.textContent)).toEqual(['Connections']);
+    await fireEvent.keyDown(box, { key: 'Enter' });
+    expect(within(panel).getByRole('tab', { name: 'Connections' }).getAttribute('aria-selected')).toBe('true');
+    expect(within(panel).getByTestId('settings-heading').textContent).toBe('Connections');
+    await fireEvent.input(box, { target: { value: 'zzz nothing' } });
+    expect(within(panel).getByText(/^No setting matches/).getAttribute('role')).toBe('status');
+    await fireEvent.keyDown(box, { key: 'Escape' });
+    expect((box as HTMLInputElement).value).toBe('');
+    expect(screen.getByRole('dialog', { name: 'Settings' })).toBeTruthy(); // the first Escape only cleared the box
+    expect(within(panel).getByRole('tablist').hasAttribute('data-needle')).toBe(true);
+  });
+
   it('Settings is a centred panel with its categories on the side, and closes with its button, Escape or a click outside', async () => {
     await openSettings();
     const tab = screen.getByRole('dialog', { name: 'Settings' });
