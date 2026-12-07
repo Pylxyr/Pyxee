@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Veil from './Veil.svelte';
+  import { veilOf } from '$lib/revealed.svelte';
   import { player, describeFailure } from '$lib/player.svelte';
   import { nav } from '$lib/nav.svelte';
   import { openByDrag } from '$lib/sheet';
@@ -98,7 +100,11 @@
             onover: (to) => (drag = to === null ? null : { id: e.id, from: i, to }),
             ondrop: (to) => player.moveUpcoming(e.id, to),
           }}
-          oncontextmenu={(ev) => openTrackMenu(e.track, { event: ev, opener: (ev.currentTarget as HTMLElement).querySelector('button'), extras: queueMenu(e), queue: true })}>
+          oncontextmenu={(ev) => !veilOf(e.id, true, i + 1) && openTrackMenu(e.track, { event: ev, opener: (ev.currentTarget as HTMLElement).querySelector('button'), extras: queueMenu(e), queue: true })}>
+          {#if veilOf(e.id, true, i + 1)}
+            {@const veil = veilOf(e.id, true, i + 1)!}
+            <Veil seed={veil.seed} hint="Still to come" detail={veil.detail} onreveal={veil.onreveal} />
+          {:else}
           <MenuItem onclick={() => player.playEntry(e.id)}>
             <Thumb src={e.track.thumbnail} seed={e.track.key} size={40} rounded="r-sm" />
             <span class="min-w-0 flex-1">
@@ -107,6 +113,7 @@
             </span>
             <span class="trow-time">{formatTime(e.track.durationMs)}</span>
           </MenuItem>
+          {/if}
         </li>
       {:else}
         <li class="t-caption muted px-2 py-3">Nothing queued after this song.</li>

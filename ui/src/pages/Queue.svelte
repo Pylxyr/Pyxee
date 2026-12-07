@@ -21,6 +21,9 @@
   import ScrollPage from '../components/ScrollPage.svelte';
   import Thumb from '../components/Thumb.svelte';
   import { endOffset, startOffsets } from '$lib/queuetimes';
+  import { prefs } from '$lib/prefs.svelte';
+  import { veilOf } from '$lib/revealed.svelte';
+  import type { TrackDto } from '$lib/bindings/TrackDto';
 
   const queue = $derived(player.state.queue);
   const firstRadio = $derived(queue.find((e) => e.origin === 'radio')?.id ?? null);
@@ -44,6 +47,10 @@
   }
   /** Songs already heard (neither playing nor still to come) sit dimmed above a "Now" mark. */
   const heard = (id: number) => !coming.has(id) && id !== now?.id;
+  /** "Hide what's next": a song still to come stays under its veil until pressed (or until it plays). */
+  const veiled = (id: number) => veilOf(id, coming.has(id), 0) !== undefined;
+  /** How a row is named where its title would give it away. */
+  const nameOf = (e: { id: number; track: TrackDto }, i: number) => (veiled(e.id) ? `song ${i + 1}` : titleOf(e.track));
   const nowIndex = $derived(now ? queue.findIndex((e) => e.id === now.id) : -1);
   /** The row being dragged and where it would land (null when nothing is being dragged). */
   let drag = $state<{ id: number; from: number; to: number } | null>(null);
@@ -80,6 +87,7 @@
   {#snippet header()}
     <PageHeader title="Queue" meta="{queue.length} {queue.length === 1 ? 'song' : 'songs'}" detail={total || null}>
       {#snippet actions()}
+        <Button aria-pressed={prefs.hideUpcoming} title="Veil the songs still to come, so a radio or a shuffle stays a surprise" onclick={() => prefs.setHideUpcoming(!prefs.hideUpcoming)}>Hide what's next</Button>
         <Button disabled={queue.length === 0} onclick={saveAsPlaylist}>Save as playlist</Button>
         <Button disabled={queue.length === 0} onclick={clearQueue}>Clear queue</Button>
       {/snippet}
@@ -102,6 +110,7 @@
             data-row
             data-heard={heard(e.id) && !player.state.shuffle ? '' : undefined}
             when={at(offsets.get(e.id))}
+            veiled={veilOf(e.id, coming.has(e.id), i + 1)}
             track={e.track}
             index={i}
             status={status(e.id)}
@@ -127,10 +136,10 @@
             {/snippet}
             {#snippet actions()}
               <span class="row-tools">
-                <IconButton icon="up" iconSize={18} label="Move {titleOf(e.track)} up" disabled={i === 0} onclick={() => move(e.id, i - 1)} />
-                <IconButton icon="down" iconSize={18} label="Move {titleOf(e.track)} down" disabled={i === queue.length - 1} onclick={() => move(e.id, i + 1)} />
+                <IconButton icon="up" iconSize={18} label="Move {nameOf(e, i)} up" disabled={i === 0} onclick={() => move(e.id, i - 1)} />
+                <IconButton icon="down" iconSize={18} label="Move {nameOf(e, i)} down" disabled={i === queue.length - 1} onclick={() => move(e.id, i + 1)} />
               </span>
-              <IconButton icon="close" iconSize={18} label="Remove {titleOf(e.track)} from queue" onclick={(ev) => { markListChange(); focusNeighbour(ev.currentTarget); removeFromQueue(e); }} />
+              <IconButton icon="close" iconSize={18} label="Remove {nameOf(e, i)} from queue" onclick={(ev) => { markListChange(); focusNeighbour(ev.currentTarget); removeFromQueue(e); }} />
             {/snippet}
           </EditableRow>
         {/each}

@@ -18,6 +18,7 @@
   import Wash from './Wash.svelte';
   import Button from './Button.svelte';
   import EditableRow from './EditableRow.svelte';
+  import { veilOf } from '$lib/revealed.svelte';
   import Icon from './Icon.svelte';
   import IconButton from './IconButton.svelte';
   import LikeButton from './LikeButton.svelte';
@@ -156,6 +157,7 @@
                   dragging={drag?.id === e.id}
                   inQueue
                   menuExtras={() => queueMenu(e)}
+                  veiled={veilOf(e.id, true, i + 1)}
                   onplay={() => player.playEntry(e.id)}
                 >
                   {#snippet handle()}
@@ -172,10 +174,10 @@
                       }}><Icon name="drag" size={18} /></span>
                   {/snippet}
                   {#snippet actions()}
-                    <IconButton icon="top" class="row-top" iconSize={18} label="Play {titleOf(e.track)} next" title="Play next" disabled={i === 0} onclick={() => player.moveUpcoming(e.id, 0)} />
-                    <IconButton icon="up" iconSize={18} label="Move {titleOf(e.track)} up" disabled={i === 0} onclick={() => player.moveUpcoming(e.id, i - 1)} />
-                    <IconButton icon="down" iconSize={18} label="Move {titleOf(e.track)} down" disabled={i === player.upNext.length - 1} onclick={() => player.moveUpcoming(e.id, i + 1)} />
-                    <IconButton icon="close" iconSize={18} label="Remove {titleOf(e.track)} from queue" onclick={(ev) => { markListChange(); focusNeighbour(ev.currentTarget); removeFromQueue(e); }} />
+                    <IconButton icon="top" class="row-top" iconSize={18} label="Play {veilOf(e.id, true, i + 1) ? `song ${i + 1}` : titleOf(e.track)} next" title="Play next" disabled={i === 0} onclick={() => player.moveUpcoming(e.id, 0)} />
+                    <IconButton icon="up" iconSize={18} label="Move {veilOf(e.id, true, i + 1) ? `song ${i + 1}` : titleOf(e.track)} up" disabled={i === 0} onclick={() => player.moveUpcoming(e.id, i - 1)} />
+                    <IconButton icon="down" iconSize={18} label="Move {veilOf(e.id, true, i + 1) ? `song ${i + 1}` : titleOf(e.track)} down" disabled={i === player.upNext.length - 1} onclick={() => player.moveUpcoming(e.id, i + 1)} />
+                    <IconButton icon="close" iconSize={18} label="Remove {veilOf(e.id, true, i + 1) ? `song ${i + 1}` : titleOf(e.track)} from queue" onclick={(ev) => { markListChange(); focusNeighbour(ev.currentTarget); removeFromQueue(e); }} />
                   {/snippet}
                 </EditableRow>
               {:else}

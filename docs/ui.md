@@ -309,6 +309,14 @@ The new motions share one idea: the queue is something with weight, and the acce
 ends by itself, moves only `transform` or `opacity`, does nothing while a song plays, and stands down under
 `prefers-reduced-motion`. Each has its own commit, so it can be reverted alone.
 
+- **Spoiler veil** (`Veil.svelte`, `lib/veil.ts`, `lib/revealed.svelte.ts`). The Queue's *Hide what's next* (off by default,
+  remembered) covers every song still to come, in the Queue, the Up next lane and Now Playing's Up next, with a field of fine
+  dots on a canvas: drawn once, redrawn only on a pointer move (the dots part around the pointer), and pressed away with one
+  520 ms run of frames in which they drift out from the press and fade. Nothing runs while it is left alone; under reduced
+  motion a press reveals at once. Titles are kept out of menus and button labels too ("Remove song 4 from queue"); a revealed
+  song stays revealed for the session.
+- **Queue timeline** (`lib/queuetimes.ts`). Each song still to come shows when it starts: a time of day while playing, "in
+  12 min" when paused. Computed in play order, so shuffle is right; past a song of unknown length nothing is claimed.
 - **Queue conveyor** (`lib/flip.ts`, `use:flipList` on the queue, Up next, the lane and a playlist). When rows are reordered
   (drag, the arrows, *Play next*), or the rows below a removed one close the gap, or the next song starts and Up next moves up
   by one, the rows that stayed glide from where they were to where they are (FLIP: one Web Animations `translateY`, `--ease-out`,

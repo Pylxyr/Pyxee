@@ -873,6 +873,26 @@ describe('queue screen', () => {
     expect(screen.queryByText('Ends at')).toBeNull();
   });
 
+  it("Hide what's next veils the songs still to come everywhere they are listed, until each is pressed", async () => {
+    await withQueue();
+    const upcoming = player.upNext.map((e) => e.track.title);
+    const list = screen.getByRole('list', { name: 'Queue' });
+    await fireEvent.click(screen.getByRole('button', { name: "Hide what's next" }));
+    expect(screen.getByRole('button', { name: "Hide what's next" }).getAttribute('aria-pressed')).toBe('true');
+    expect(localStorage.getItem('pyxee.hideUpcoming')).toBe('true');
+    // No title, menu or button label gives a song away; the one playing stays shown.
+    for (const title of upcoming) expect(within(list).queryByText(title)).toBeNull();
+    expect(within(list).getByText(player.shown!.track.title)).toBeTruthy();
+    expect(within(list).getByRole('button', { name: 'Remove song 2 from queue' })).toBeTruthy();
+    const veil = within(list).getByRole('button', { name: 'Still to come, song 2: press to reveal it' });
+    await fireEvent.click(veil);
+    expect(await within(list).findByText(upcoming[0]!)).toBeTruthy();
+    expect(within(list).queryByText(upcoming[1]!)).toBeNull();
+    await fireEvent.click(screen.getByRole('button', { name: "Hide what's next" }));
+    for (const title of upcoming) expect(within(list).getByText(title)).toBeTruthy();
+    expect(prefs.hideUpcoming).toBe(false);
+  });
+
   it('move buttons reorder, and the first and last rows cannot move out of range', async () => {
     await withQueue();
     expect((screen.getByRole('button', { name: 'Move Neon Harbor up' }) as HTMLButtonElement).disabled).toBe(true);

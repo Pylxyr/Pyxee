@@ -6,6 +6,7 @@ const KEY = 'pyxee.volume';
 const SCALE_KEY = 'pyxee.uiScale';
 const FADE_KEY = 'pyxee.crossfade';
 const AUTOMIX_KEY = 'pyxee.automix';
+const HIDE_UPCOMING_KEY = 'pyxee.hideUpcoming';
 const LEVELING_KEY = 'pyxee.leveling';
 const LEVEL_TARGET_KEY = 'pyxee.levelTarget';
 const YTDLP_KEY = 'pyxee.useYtdlp';
@@ -56,6 +57,15 @@ function loadLevelTarget(): number {
 function loadAutomix(): boolean {
   try {
     return localStorage.getItem(AUTOMIX_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+/** Whether the Queue veils the songs still to come. Off unless the person turned it on. */
+function loadHideUpcoming(): boolean {
+  try {
+    return localStorage.getItem(HIDE_UPCOMING_KEY) === 'true';
   } catch {
     return false;
   }
@@ -136,6 +146,17 @@ class Prefs {
     this.automix = on;
     try {
       localStorage.setItem(AUTOMIX_KEY, String(on));
+      persist.touch();
+    } catch {
+      /* ignore */
+    }
+  }
+  /** Veil the songs still to come in the Queue, so a radio or a shuffle stays a surprise (the Queue's own button). */
+  hideUpcoming = $state(loadHideUpcoming());
+  setHideUpcoming(on: boolean) {
+    this.hideUpcoming = on;
+    try {
+      localStorage.setItem(HIDE_UPCOMING_KEY, String(on));
       persist.touch();
     } catch {
       /* ignore */
