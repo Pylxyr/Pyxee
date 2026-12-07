@@ -6,11 +6,15 @@
 //! download keeps retrying, so a connection that comes back resumes the song where it stopped.
 //!
 //! Songs up to `FULL_LIMIT` are kept whole. A huge file (a long mix) is only buffered in a window around the playhead.
+//!
+//! `BufferProbe` tells the player how much is downloaded ahead of the decoder (so it never reads into a part that is
+//! not there, see `crate::gapless`), and holds back the download of a song that is not playing yet, so the next song of
+//! the queue does not take bandwidth from the one being heard.
 
 use crate::AudioError;
 use std::collections::BTreeMap;
 use std::io::{self, Read, Seek, SeekFrom};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 use ureq::http::StatusCode;
@@ -28,6 +32,9 @@ const STALL_LIMIT: Duration = Duration::from_secs(45);
 const RETRY_PAUSE_MAX: Duration = Duration::from_secs(3);
 /// A read waiting for data looks at its cancel flag at least this often.
 const CANCEL_CHECK: Duration = Duration::from_millis(100);
+/// While a song is held back (see `BufferProbe::set_held`), only this much past the decoder is downloaded: enough for it
+/// to start at once (one chunk is about 26 s of a 160 kbps stream).
+const HELD_AHEAD: u64 = CHUNK;
 
 /// Called once, on the download thread, when every byte of a song has been downloaded: with its chunks in order,
 /// which put together are the file. Only songs small enough to be downloaded completely (`FULL_LIMIT`) get here.
@@ -42,11 +49,15 @@ struct State {
     fatal: Option<u16>,
     last_error: Option<String>,
     closed: bool,
+    /// Another song is being heard: download only `HELD_AHEAD` past the decoder (see `BufferProbe::set_held`).
+    held: bool,
 }
 
 struct Shared {
     state: Mutex<State>,
     wake: Condvar,
+    /// Where the decoder reads next (bytes). Kept outside the lock: it moves with every read.
+    read_pos: AtomicU64,
 }
 
 impl Shared {
@@ -231,9 +242,14 @@ fn answers_range(resp: &ureq::http::Response<ureq::Body>, from: u64) -> bool {
 }
 
 /// The next chunk to download: the first missing one from the playhead forward (then any earlier gap, so the whole
-/// song ends up in memory). For huge files only a window around the playhead, dropping chunks outside it.
-fn next_wanted(st: &mut State, total: u64, big: bool) -> Option<u64> {
+/// song ends up in memory). For huge files only a window around the playhead, dropping chunks outside it. While the
+/// song is held back, nothing past `HELD_AHEAD` beyond the decoder (`read_pos`).
+fn next_wanted(st: &mut State, total: u64, big: bool, read_pos: u64) -> Option<u64> {
     let cur = st.cursor.min(total.saturating_sub(1));
+    if st.held {
+        let end = (read_pos + HELD_AHEAD).div_ceil(CHUNK).min(total);
+        return (cur..end.max(cur + 1)).find(|i| !st.chunks.contains_key(i));
+    }
     if big {
         let lo = cur.saturating_sub(WINDOW_BEHIND);
         let hi = (cur + WINDOW_AHEAD).min(total);
@@ -258,7 +274,8 @@ fn download_loop(shared: Arc<Shared>, f: Fetcher, mut hook: Option<CompletionHoo
                 if st.closed {
                     return;
                 }
-                match next_wanted(&mut st, total, big) {
+                let read_pos = shared.read_pos.load(Ordering::Relaxed);
+                match next_wanted(&mut st, total, big, read_pos) {
                     Some(i) => break i,
                     None => {
                         st = shared.wake.wait(st).unwrap_or_else(PoisonError::into_inner);
@@ -332,6 +349,18 @@ impl HttpRangeSource {
         cancel: Arc<AtomicBool>,
         hook: Option<CompletionHook>,
     ) -> Result<Self, AudioError> {
+        Self::open_held(url, headers, cancel, hook, false)
+    }
+
+    /// Like `open_with_hook`; `held` starts the download held back (see `BufferProbe::set_held`), for a song that is
+    /// opened ahead of time to follow the one that plays.
+    pub fn open_held(
+        url: &str,
+        headers: &[(String, String)],
+        cancel: Arc<AtomicBool>,
+        hook: Option<CompletionHook>,
+        held: bool,
+    ) -> Result<Self, AudioError> {
         let agent = agent();
         // The first request is a GET that may be sent twice: a connection kept from an earlier song that the server has
         // since closed fails here, and one more try (on a fresh connection) is what the listener would do by hand.
@@ -364,8 +393,12 @@ impl HttpRangeSource {
         // The one byte asked for is read as well, so the first chunk goes over the same connection.
         let _ = read_body(resp, 1, &mut Vec::with_capacity(1));
         let shared = Arc::new(Shared {
-            state: Mutex::new(State::default()),
+            state: Mutex::new(State {
+                held,
+                ..State::default()
+            }),
             wake: Condvar::new(),
+            read_pos: AtomicU64::new(0),
         });
         let fetcher = Fetcher {
             agent,
@@ -385,6 +418,15 @@ impl HttpRangeSource {
             current: None,
             cancel,
         })
+    }
+
+    /// Asks how much is downloaded ahead of the decoder, from any thread, for as long as this source is open.
+    #[must_use]
+    pub fn probe(&self) -> BufferProbe {
+        BufferProbe {
+            shared: Arc::clone(&self.shared),
+            len: self.len,
+        }
     }
 
     /// Bytes downloaded and held in memory so far.
@@ -462,6 +504,7 @@ impl Read for HttpRangeSource {
         let n = out.len().min(data.len() - off);
         out[..n].copy_from_slice(&data[off..off + n]);
         self.pos += n as u64;
+        self.shared.read_pos.store(self.pos, Ordering::Relaxed);
         Ok(n)
     }
 }
@@ -475,6 +518,7 @@ impl Seek for HttpRangeSource {
         }
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "seek before start"))?;
         self.pos = new;
+        self.shared.read_pos.store(new, Ordering::Relaxed);
         Ok(new)
     }
 }
@@ -482,6 +526,64 @@ impl Seek for HttpRangeSource {
 impl crate::decode::ByteSource for HttpRangeSource {
     fn byte_len(&self) -> Option<u64> {
         Some(self.len)
+    }
+}
+
+/// How much of a stream is downloaded past the decoder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Ahead {
+    /// Bytes from where the decoder reads next up to the first part that is missing.
+    pub bytes: u64,
+    /// Everything from the decoder to the end of the file is here: it can play to its end with no network.
+    pub to_end: bool,
+    /// The server refused the rest (a 4xx): nothing more will come, and the next read past `bytes` reports why.
+    pub failed: bool,
+}
+
+/// A handle on an open `HttpRangeSource` for the player: how much is downloaded ahead, and whether the download is
+/// held back. It costs one short lock per question and keeps nothing alive but the download's memory.
+#[derive(Clone)]
+pub struct BufferProbe {
+    shared: Arc<Shared>,
+    len: u64,
+}
+
+impl BufferProbe {
+    /// The file's size in bytes.
+    #[must_use]
+    pub fn total(&self) -> u64 {
+        self.len
+    }
+
+    #[must_use]
+    pub fn ahead(&self) -> Ahead {
+        let pos = self.shared.read_pos.load(Ordering::Relaxed).min(self.len);
+        let st = self.shared.lock();
+        let last = self.len.div_ceil(CHUNK);
+        let mut idx = pos / CHUNK;
+        while idx < last && st.chunks.contains_key(&idx) {
+            idx += 1;
+        }
+        Ahead {
+            bytes: (idx * CHUNK).min(self.len).saturating_sub(pos),
+            to_end: idx >= last,
+            failed: st.fatal.is_some(),
+        }
+    }
+
+    /// Held back, the download only keeps `HELD_AHEAD` ahead of the decoder (enough to start at once); let go, it
+    /// fetches the rest of the song. The player holds the song that is queued while the one heard is still coming in.
+    pub fn set_held(&self, held: bool) {
+        let mut st = self.shared.lock();
+        if st.held != held {
+            st.held = held;
+            self.shared.wake.notify_all();
+        }
+    }
+
+    #[must_use]
+    pub fn is_held(&self) -> bool {
+        self.shared.lock().held
     }
 }
 

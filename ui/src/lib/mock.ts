@@ -81,6 +81,7 @@ export class MockBackend extends MockLibrary implements Backend {
   #s: PlayerStateDto = {
     seq: 0, transport: { state: 'idle' }, audible: null, loading: null, positionMs: 0, repeat: 'off',
     shuffle: false, autoplay: true, canUndo: false, queue: [], current: null, upcoming: [],
+    revival: null,
   };
   #next = 1;
   #listeners = new Set<(s: PlayerStateDto) => void>();

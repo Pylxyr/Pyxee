@@ -224,8 +224,22 @@ describe('PlayerStore', () => {
     s.push({ ...EMPTY_STATE, queue: [entry(1)], current: 1, transport: { state: 'failed', id: 1, failure: { kind: 'offline' } } });
     expect(p.failure).toEqual({ kind: 'offline' });
     expect(describeFailure(p.failure!)).toMatch(/offline/i);
+    expect(p.revival).toBeNull();
     await p.retry();
     expect(s.sent.at(-1)).toEqual({ type: 'retry' });
+  });
+
+  it('says a song that failed while offline will carry on by itself', async () => {
+    const s = stub();
+    const p = new PlayerStore();
+    await p.init(s.backend);
+    const revival = { attempt: 2, afterMs: 4000 };
+    s.push({ ...EMPTY_STATE, seq: 1, queue: [entry(1)], current: 1, transport: { state: 'failed', id: 1, failure: { kind: 'offline' } }, revival });
+    expect(p.revival).toEqual(revival);
+    expect(describeFailure(p.failure!, p.revival)).toMatch(/by itself/);
+    expect(describeFailure(p.failure!, p.revival)).not.toMatch(/\d/);
+    s.push({ ...EMPTY_STATE, seq: 2, queue: [entry(1)], current: 1, transport: { state: 'playing', id: 1 }, revival });
+    expect(p.revival).toBeNull();
   });
 
   it('cycles repeat off -> all -> one -> off', async () => {
@@ -266,6 +280,7 @@ describe('describeFailure', () => {
     expect(describeFailure({ kind: 'fileMissing', message: 'its file is no longer in D:\\Music (moved, renamed or deleted)' })).toBe('Its file is no longer in D:\\Music (moved, renamed or deleted).');
     expect(describeFailure({ kind: 'expired', status: 403 })).toBe('YouTube refused to send it (HTTP 403).');
     expect(describeFailure({ kind: 'expired', status: null })).toBe('YouTube refused to send it.');
+    expect(describeFailure({ kind: 'rateLimited' }, { attempt: 1, afterMs: 2000 })).toMatch(/by itself/);
   });
 });
 

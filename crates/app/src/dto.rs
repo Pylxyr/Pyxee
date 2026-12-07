@@ -184,6 +184,20 @@ pub struct PlayerStateDto {
     pub current: Option<u64>,
     #[ts(type = "Array<number>")]
     pub upcoming: Vec<u64>,
+    /// The next automatic attempt at the failed song, while it is failed for a reason that passes (offline, rate
+    /// limited). The UI says it will be tried again; it does not count down.
+    pub revival: Option<RevivalDto>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct RevivalDto {
+    /// 1 for the first attempt after the failure.
+    pub attempt: u8,
+    /// How long after the failure it is made.
+    #[ts(type = "number")]
+    pub after_ms: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -861,6 +875,10 @@ pub fn state_dto(p: &Player) -> PlayerStateDto {
             .collect(),
         current: q.current_id().map(|i| i.0),
         upcoming: q.upcoming().into_iter().map(|i| i.0).collect(),
+        revival: s.revival.map(|r| RevivalDto {
+            attempt: r.attempt,
+            after_ms: r.after_ms,
+        }),
     }
 }
 

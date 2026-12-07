@@ -3,7 +3,9 @@
 //!
 //! A result belongs to one *source*, not just to a song: the `YouTube` stream of a video (`WebM` and M4A are cut a few
 //! milliseconds apart) and a file on this PC (its path, size and modified time) each have an identity of their own, so
-//! the times found in one are never applied to another.
+//! the times found in one are never applied to another. A stream's identity starts with the song's
+//! `pyxee_sources::key::cache_id` (its source, its id and a hash of the exact id: the folder's file system ignores case,
+//! video ids do not); results kept under the older `yt-<id>-<container>` names are renamed when the thread starts.
 
 use pyxee_audio::analysis::{self, TrackAnalysis};
 use pyxee_audio::decode::{ChunkSource, LibavSource};
@@ -58,16 +60,45 @@ pub struct Analyzer {
     shared: Arc<Shared>,
 }
 
+/// A container name as it goes into an identity: short, and nothing but letters and digits.
+fn plain_ext(ext: &str) -> bool {
+    !ext.is_empty() && ext.len() <= 8 && ext.bytes().all(|b| b.is_ascii_alphanumeric())
+}
+
 /// The identity of the stream of the `YouTube` video `key` (`yt:<id>`) in the container `ext`.
 fn stream_identity(key: &str, ext: &str) -> Option<String> {
-    let id = key.strip_prefix("yt:")?;
-    let plain = |s: &str, max: usize| {
-        !s.is_empty()
-            && s.len() <= max
-            && s.bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+    let scoped = pyxee_sources::key::cache_id(key)?;
+    plain_ext(ext).then(|| format!("{scoped}-{}", ext.to_ascii_lowercase()))
+}
+
+/// Renames results kept under the names used before 0.9 (`yt-<id>-<container>.json`) to their identities now.
+fn rename_old_results(dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
     };
-    (plain(id, 32) && plain(ext, 8)).then(|| format!("yt-{id}-{}", ext.to_ascii_lowercase()))
+    for e in entries.flatten() {
+        let path = e.path();
+        let Some(name) = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .and_then(|n| n.strip_suffix(".json"))
+        else {
+            continue;
+        };
+        let Some((scope, ext)) = name.rsplit_once('-') else {
+            continue;
+        };
+        // Already a scoped name, or not one of ours.
+        if pyxee_sources::key::key_of_cache_id(scope).is_some() || !plain_ext(ext) {
+            continue;
+        }
+        let Some(id) = scope.strip_prefix("yt-") else {
+            continue;
+        };
+        if let Some(now) = stream_identity(&pyxee_sources::key::youtube(id), ext) {
+            let _ = std::fs::rename(&path, kept_path(dir, &now));
+        }
+    }
 }
 
 /// The identity of the file at `path` as it is now.
@@ -203,6 +234,7 @@ fn measure(
 
 fn run(shared: &Shared) {
     if let Some(dir) = &shared.dir {
+        rename_old_results(dir);
         prune(dir);
     }
     loop {
@@ -289,6 +321,55 @@ mod tests {
         let a = identity("file:x", file.to_str().unwrap(), "flac").unwrap();
         assert!(a.starts_with("file-"), "{a}");
         assert_eq!(identity("file:x", "/nowhere/at/all.flac", "flac"), None);
+    }
+
+    #[test]
+    fn a_streams_identity_names_its_source_and_its_exact_id() {
+        let upper = identity("yt:abcdefghijK", "https://x", "webm").unwrap();
+        let lower = identity("yt:abcdefghijk", "https://x", "WEBM").unwrap();
+        assert!(
+            upper.starts_with("yt-abcdefghijK-") && upper.ends_with("-webm"),
+            "{upper}"
+        );
+        assert!(
+            lower.ends_with("-webm"),
+            "the container in lower case: {lower}"
+        );
+        assert_ne!(
+            upper.to_ascii_lowercase(),
+            lower.to_ascii_lowercase(),
+            "apart on a file system that ignores case"
+        );
+        assert_eq!(identity("yt:abcdefghijk", "https://x", "we/bm"), None);
+    }
+
+    #[test]
+    fn results_kept_under_the_old_names_are_renamed_and_found() {
+        let dir = temp("rename");
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = some_fixture();
+        let measured = {
+            let analyzer = Analyzer::new(None);
+            let (tx, rx) = channel();
+            analyzer.submit("x".into(), Input::File(file), move |a| tx.send(a).unwrap());
+            rx.recv_timeout(Duration::from_secs(30)).unwrap()
+        };
+        let old = dir.join("yt-ab-cdefghij-webm.json");
+        std::fs::write(&old, serde_json::to_vec(&*measured).unwrap()).unwrap();
+        std::fs::write(dir.join("file-00ff-12-34.json"), b"{}").unwrap();
+        let analyzer = Analyzer::new(Some(dir.clone()));
+        let id = identity("yt:ab-cdefghij", "https://x", "webm").unwrap();
+        let start = std::time::Instant::now();
+        while analyzer.get(&id).is_none() && start.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(analyzer.get(&id).as_deref(), Some(&*measured));
+        assert!(!old.exists());
+        assert!(
+            dir.join("file-00ff-12-34.json").exists(),
+            "a file's result keeps its name"
+        );
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

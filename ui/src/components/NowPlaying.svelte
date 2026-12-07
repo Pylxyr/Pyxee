@@ -106,8 +106,8 @@
         </div>
         {#if player.failure}
           <p class="accent-text fail-in" role="alert">
-            {describeFailure(player.failure)}
-            <button class="btn-link ml-2" onclick={player.retry}>Retry</button>
+            {describeFailure(player.failure, player.revival)}
+            <button class="btn-link ml-2" onclick={player.retry}>{player.revival ? 'Retry now' : 'Retry'}</button>
           </p>
         {/if}
         <div class="flex items-center gap-4">

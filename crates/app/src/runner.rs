@@ -391,6 +391,7 @@ fn spawn_sim(app: AppHandle, rx: Receiver<Effect>) {
                             SimOut::Radio(t) => {
                                 publish(&app, |p| p.command(Command::AppendRadio(t)));
                             }
+                            SimOut::Command(c) => publish(&app, |p| p.command(c)),
                         }
                     }
                 }

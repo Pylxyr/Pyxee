@@ -69,9 +69,64 @@ pub fn file(path: &Path) -> String {
     format!("{FILE}{}", path.display())
 }
 
+/// 32-bit FNV-1a: small, and the same on every platform and in every version.
+fn fnv1a32(bytes: &[u8]) -> u32 {
+    bytes.iter().fold(0x811c_9dc5, |h, b| {
+        (h ^ u32::from(*b)).wrapping_mul(0x0100_0193)
+    })
+}
+
+/// The name a song is kept under in every cache that stores something of it in a file (the kept audio, what was
+/// measured): the source it comes from and its id, then a hash of the exact id, because the file systems these folders
+/// live on (NTFS, APFS) do not tell `a` from `A` and `YouTube`'s ids do (`yt-dQw4w9WgXcQ-1b2f6d8e`). Only letters,
+/// digits, `_` and `-`. `None` for a file on this PC, which is not kept, and anything that is not a valid key.
+#[must_use]
+pub fn cache_id(key: &str) -> Option<String> {
+    match parse(key)? {
+        TrackKey::Youtube(id) => Some(format!("yt-{id}-{:08x}", fnv1a32(id.as_bytes()))),
+        TrackKey::File(_) => None,
+    }
+}
+
+/// The key that `cache_id` made `name`, when it did (`None` for anything else, an older name included).
+#[must_use]
+pub fn key_of_cache_id(name: &str) -> Option<String> {
+    let (id, hash) = name.strip_prefix("yt-")?.rsplit_once('-')?;
+    (is_video_id(id) && hash == format!("{:08x}", fnv1a32(id.as_bytes()))).then(|| youtube(id))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cache_name_names_the_source_tells_ids_apart_by_case_and_leads_back_to_its_key() {
+        let a = cache_id("yt:dQw4w9WgXcQ").unwrap();
+        let b = cache_id("yt:dqw4w9wgxcq").unwrap();
+        assert!(a.starts_with("yt-dQw4w9WgXcQ-") && a.len() == "yt-".len() + 11 + 9);
+        assert_ne!(
+            a.to_ascii_lowercase(),
+            b.to_ascii_lowercase(),
+            "still different where case is not"
+        );
+        assert!(
+            a.bytes()
+                .all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
+        );
+        assert_eq!(key_of_cache_id(&a).as_deref(), Some("yt:dQw4w9WgXcQ"));
+        // An id with dashes of its own still splits right.
+        let dashed = cache_id("yt:a-b-c").unwrap();
+        assert_eq!(key_of_cache_id(&dashed).as_deref(), Some("yt:a-b-c"));
+        // Older names, other files and other keys are not cache names.
+        assert_eq!(key_of_cache_id("yt-dQw4w9WgXcQ"), None);
+        assert_eq!(key_of_cache_id("dQw4w9WgXcQ"), None);
+        assert_eq!(key_of_cache_id("yt-dQw4w9WgXcQ-00000000"), None);
+        assert_eq!(cache_id("file:C:/music/a.flac"), None);
+        assert_eq!(cache_id("yt:../../etc/passwd"), None);
+        // Stable between versions: changing it would orphan every kept file.
+        assert_eq!(fnv1a32(b""), 0x811c_9dc5);
+        assert_eq!(fnv1a32(b"a"), 0xe40c_292c);
+    }
 
     #[test]
     fn keys_round_trip() {

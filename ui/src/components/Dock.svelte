@@ -32,14 +32,14 @@
       <span class="min-w-0">
         <span class="t-strong block truncate" dir="auto">{titleOf(entry.track)}</span>
         {#if player.failure}
-          <span class="t-caption fail-in block truncate accent-text" role="alert">{describeFailure(player.failure)}</span>
+          <span class="t-caption fail-in block truncate accent-text" role="alert">{describeFailure(player.failure, player.revival)}</span>
         {:else}
           <span class="t-caption muted block truncate" dir="auto">{artistOf(entry.track)}</span>
         {/if}
       </span>
     </button>
     {#if player.failure}
-      <Button variant="primary" size="sm" onclick={player.retry}>Retry</Button>
+      <Button variant="primary" size="sm" onclick={player.retry}>{player.revival ? 'Retry now' : 'Retry'}</Button>
     {/if}
     <IconButton icon="prev" label="Previous" size="lg" strong iconSize={24} onclick={player.previous} />
     <PlayButton />

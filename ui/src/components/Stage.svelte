@@ -151,8 +151,8 @@
           <div class="deck-lcd-line">
             {#if player.failure}
               <p class="t-caption accent-text fail-in flex min-w-0 flex-1 items-center gap-2" role="alert">
-                <span class="min-w-0 flex-1 truncate">{describeFailure(player.failure)}</span>
-                <Button variant="primary" size="sm" onclick={player.retry}>Retry</Button>
+                <span class="min-w-0 flex-1 truncate">{describeFailure(player.failure, player.revival)}</span>
+                <Button variant="primary" size="sm" onclick={player.retry}>{player.revival ? 'Retry now' : 'Retry'}</Button>
               </p>
             {:else}
               <p class="deck-song" title="{titleOf(entry.track)} – {artistOf(entry.track)}">

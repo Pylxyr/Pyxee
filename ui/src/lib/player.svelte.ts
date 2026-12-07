@@ -6,6 +6,7 @@ import type { EntryDto } from './bindings/EntryDto';
 import type { FailureDto } from './bindings/FailureDto';
 import type { PlayerStateDto } from './bindings/PlayerStateDto';
 import type { RepeatDto } from './bindings/RepeatDto';
+import type { RevivalDto } from './bindings/RevivalDto';
 import type { TrackDto } from './bindings/TrackDto';
 
 /** A position report older than this is not extended by the clock: reports have stopped (the window was asleep). */
@@ -14,9 +15,19 @@ export const STALE_AFTER_MS = 1500;
 export const EMPTY_STATE: PlayerStateDto = {
   seq: 0, transport: { state: 'idle' }, audible: null, loading: null, positionMs: 0, repeat: 'off',
   shuffle: false, autoplay: true, canUndo: false, queue: [], current: null, upcoming: [],
+  revival: null,
 };
 
-export function describeFailure(f: FailureDto): string {
+export function describeFailure(f: FailureDto, revival: RevivalDto | null = null): string {
+  // The backend tries a song that failed for a reason that passes again by itself (after 2, 4, 8, 16, then every
+  // 30 s); the message says so instead of asking for a press. No countdown: it would tick while nothing happens.
+  if (revival) {
+    switch (f.kind) {
+      case 'offline': return 'The connection dropped. It will carry on by itself once it is back.';
+      case 'rateLimited': return 'Too many requests. It will carry on by itself in a moment.';
+      default: return 'It will be tried again by itself.';
+    }
+  }
   switch (f.kind) {
     case 'offline': return "You're offline. Check your connection and try again.";
     case 'rateLimited': return 'Too many requests. Wait a moment and try again.';
@@ -80,6 +91,8 @@ export class PlayerStore {
   isPlaying = $derived(this.state.transport.state === 'playing');
   isBusy = $derived(this.state.transport.state === 'loading' || this.state.transport.state === 'stalled');
   failure = $derived(this.state.transport.state === 'failed' ? this.state.transport.failure : null);
+  /** The backend's next attempt at the failed song by itself, or null when it waits for Retry. */
+  revival = $derived(this.failure ? this.state.revival : null);
   durationMs = $derived(this.shown?.track.durationMs ?? null);
   /** What audio each queue entry's stream carries ("Opus · 139 kbps"), by entry id, as the backend reported it once the stream opened. */
   qualities = $state<Record<number, string>>({});

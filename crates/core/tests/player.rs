@@ -1183,3 +1183,226 @@ fn giving_up_on_an_expired_address_stops_the_song_queued_behind_it() {
     assert!(has(&fx, |e| *e == Effect::Stop), "{fx:?}");
     assert!(matches!(p.snapshot().transport, Transport::Failed { .. }));
 }
+
+// ---- revival: a song that failed for a reason that passes is tried again by itself ---------------------------
+
+fn revival_of(fx: &[Effect]) -> Option<(EntryId, u8, u64)> {
+    fx.iter().find_map(|e| match e {
+        Effect::ScheduleRevival {
+            id,
+            attempt,
+            after_ms,
+        } => Some((*id, *attempt, *after_ms)),
+        _ => None,
+    })
+}
+
+#[test]
+fn an_offline_start_is_tried_again_after_2_4_8_16_then_30_seconds() {
+    let (mut p, ids, _) = started(3);
+    let mut waits = Vec::new();
+    for attempt in 1..=7u8 {
+        let fx = p.engine(E::LoadFailed {
+            id: ids[0],
+            failure: Failure::Offline,
+        });
+        let (id, n, after) = revival_of(&fx).expect("an attempt is scheduled");
+        assert_eq!((id, n), (ids[0], attempt));
+        waits.push(after / 1000);
+        assert_eq!(
+            p.snapshot().revival.map(|r| r.attempt),
+            Some(attempt),
+            "the window can say that it will try again"
+        );
+        let fx = p.command(Command::Revive { id, attempt: n });
+        assert_eq!(start_id(&fx), Some(ids[0]), "the same song, not the next");
+        assert_eq!(p.snapshot().revival, None);
+    }
+    assert_eq!(waits, [2, 4, 8, 16, 30, 30, 30]);
+}
+
+#[test]
+fn a_song_interrupted_mid_song_is_opened_again_where_it_stopped() {
+    let (mut p, ids, _) = started(3);
+    p.engine(E::Audible { id: ids[0] });
+    p.engine(E::Position {
+        id: ids[0],
+        ms: 61_000,
+    });
+    let fx = p.engine(E::Interrupted {
+        id: ids[0],
+        failure: Failure::Offline,
+        at_ms: 61_480,
+    });
+    assert!(
+        has(&fx, |e| *e == Effect::Stop),
+        "the song queued behind it must not play under the failure"
+    );
+    assert_eq!(revival_of(&fx), Some((ids[0], 1, 2_000)));
+    assert!(
+        matches!(p.snapshot().transport, Transport::Failed { id, failure: Failure::Offline } if id == ids[0])
+    );
+    let fx = p.command(Command::Revive {
+        id: ids[0],
+        attempt: 1,
+    });
+    assert!(
+        has(
+            &fx,
+            |e| matches!(e, Effect::StartTrack { id, start_ms: 61_480, .. } if *id == ids[0])
+        ),
+        "{fx:?}"
+    );
+    // It fails again: the wait grows.
+    let fx = p.engine(E::LoadFailed {
+        id: ids[0],
+        failure: Failure::Offline,
+    });
+    assert_eq!(revival_of(&fx), Some((ids[0], 2, 4_000)));
+    p.command(Command::Revive {
+        id: ids[0],
+        attempt: 2,
+    });
+    // Heard again: the next failure starts over at 2 s.
+    p.engine(E::Audible { id: ids[0] });
+    let fx = p.engine(E::Interrupted {
+        id: ids[0],
+        failure: Failure::RateLimited,
+        at_ms: 90_000,
+    });
+    assert_eq!(revival_of(&fx), Some((ids[0], 1, 2_000)));
+}
+
+#[test]
+fn a_stale_or_mistimed_revival_does_nothing() {
+    let (mut p, ids, _) = started(3);
+    p.engine(E::LoadFailed {
+        id: ids[0],
+        failure: Failure::Offline,
+    });
+    // Not the attempt that was scheduled, or another song.
+    assert!(
+        start_id(&p.command(Command::Revive {
+            id: ids[0],
+            attempt: 2
+        }))
+        .is_none()
+    );
+    assert!(
+        start_id(&p.command(Command::Revive {
+            id: ids[1],
+            attempt: 1
+        }))
+        .is_none()
+    );
+    // The listener moved on: the scheduled attempt is stale.
+    p.command(Command::Next);
+    assert!(
+        start_id(&p.command(Command::Revive {
+            id: ids[0],
+            attempt: 1
+        }))
+        .is_none()
+    );
+}
+
+#[test]
+fn pausing_while_it_waits_to_try_again_stops_trying_and_play_resumes_at_the_place() {
+    let (mut p, ids, _) = started(2);
+    p.engine(E::Audible { id: ids[0] });
+    p.engine(E::Interrupted {
+        id: ids[0],
+        failure: Failure::Offline,
+        at_ms: 30_000,
+    });
+    p.command(Command::Pause);
+    assert_eq!(
+        p.snapshot().transport,
+        Transport::Paused {
+            id: ids[0],
+            loaded: false
+        }
+    );
+    assert_eq!(p.snapshot().revival, None);
+    assert!(
+        start_id(&p.command(Command::Revive {
+            id: ids[0],
+            attempt: 1
+        }))
+        .is_none()
+    );
+    let fx = p.command(Command::Resume);
+    assert!(has(&fx, |e| matches!(
+        e,
+        Effect::StartTrack {
+            start_ms: 30_000,
+            ..
+        }
+    )));
+}
+
+#[test]
+fn failures_that_do_not_pass_by_waiting_are_not_tried_again() {
+    for failure in [
+        Failure::Tool("yt-dlp is missing".into()),
+        Failure::Output("no audio device".into()),
+    ] {
+        let (mut p, ids, _) = started(2);
+        let fx = p.engine(E::LoadFailed {
+            id: ids[0],
+            failure: failure.clone(),
+        });
+        assert_eq!(revival_of(&fx), None, "{failure:?}");
+        assert!(matches!(p.snapshot().transport, Transport::Failed { .. }));
+    }
+}
+
+#[test]
+fn revival_gives_up_after_the_last_attempt_and_waits_for_retry() {
+    let (mut p, ids, _) = started(1);
+    for attempt in 1..=pyxee_core::MAX_REVIVALS {
+        p.engine(E::LoadFailed {
+            id: ids[0],
+            failure: Failure::Offline,
+        });
+        p.command(Command::Revive {
+            id: ids[0],
+            attempt,
+        });
+    }
+    let fx = p.engine(E::LoadFailed {
+        id: ids[0],
+        failure: Failure::Offline,
+    });
+    assert_eq!(revival_of(&fx), None);
+    assert!(matches!(p.snapshot().transport, Transport::Failed { .. }));
+    // Retry by hand starts the count over.
+    p.command(Command::Retry);
+    let fx = p.engine(E::LoadFailed {
+        id: ids[0],
+        failure: Failure::Offline,
+    });
+    assert_eq!(revival_of(&fx), Some((ids[0], 1, 2_000)));
+}
+
+#[test]
+fn an_interruption_while_paused_unloads_and_keeps_the_place() {
+    let (mut p, ids, _) = started(2);
+    p.engine(E::Audible { id: ids[0] });
+    p.command(Command::Pause);
+    let fx = p.engine(E::Interrupted {
+        id: ids[0],
+        failure: Failure::Offline,
+        at_ms: 12_000,
+    });
+    assert!(has(&fx, |e| *e == Effect::Stop));
+    assert_eq!(revival_of(&fx), None, "nothing is tried while paused");
+    let fx = p.command(Command::Resume);
+    assert!(has(&fx, |e| matches!(
+        e,
+        Effect::StartTrack {
+            start_ms: 12_000,
+            ..
+        }
+    )));
+}

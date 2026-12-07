@@ -1903,6 +1903,14 @@ fn play_tone(analyzer: &Arc<Analyzer>, leveling: &Leveling, during: impl Fn(&Rig
     r
 }
 
+/// Where the analyzer keeps what it measured of the tone `play_tone` streams.
+fn tone_identity() -> String {
+    format!(
+        "{}-wav",
+        pyxee_sources::key::cache_id("yt:loudloudlou").unwrap()
+    )
+}
+
 #[test]
 fn a_song_is_measured_while_it_plays_and_starts_at_the_right_level_ever_after() {
     let analyzer = Analyzer::new(None);
@@ -1911,7 +1919,7 @@ fn a_song_is_measured_while_it_plays_and_starts_at_the_right_level_ever_after() 
     // The first time nothing is known: it starts as it is, and eases to the target once it has been measured.
     let first = play_tone(&analyzer, &leveling, |_| {});
     let measured = analyzer
-        .get("yt-loudloudlou-wav")
+        .get(&tone_identity())
         .expect("the stream was measured once it had arrived");
     let lufs = f64::from(measured.loudness_lufs.unwrap());
     let wanted = 10f64.powf((-14.0 - lufs) / 20.0) as f32;
@@ -1956,7 +1964,7 @@ fn a_song_is_measured_while_it_plays_and_starts_at_the_right_level_ever_after() 
 fn with_levelling_off_a_song_is_still_measured_for_its_shape_but_plays_as_it_is() {
     let analyzer = Analyzer::new(None);
     let r = play_tone(&analyzer, &Leveling::new(false), |_| {});
-    assert!(analyzer.get("yt-loudloudlou-wav").is_some());
+    assert!(analyzer.get(&tone_identity()).is_some());
     assert!((peak_at(&r, 0.95) / peak_at(&r, 0.001) - 1.0).abs() < 0.01);
     // The window is told the shape of the song that plays: a steady tone is level from end to end.
     let shapes = r.shared.shapes.lock().unwrap().clone();
@@ -1979,4 +1987,260 @@ fn a_file_on_this_pc_is_measured_when_it_is_opened() {
         start: 0,
     });
     assert!(r.run_until(20, |_| analyzer.get(&identity).is_some()));
+}
+
+// ---- resilience: readiness, the cut on starvation, revival -------------------------------------------------
+
+/// Serves `body` with range requests, each answer taking `delay`, and counts every request in `count`. Past the first
+/// `allow` requests, while `up` is not set, it answers "503 Service Unavailable": a network that is down, which the
+/// download keeps retrying (unlike `serve`'s 403, which condemns the address).
+fn serve_outage(
+    body: Vec<u8>,
+    allow: usize,
+    up: Arc<AtomicBool>,
+    count: Arc<AtomicUsize>,
+    delay: Duration,
+) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut s) = stream else { continue };
+            let mut req = Vec::new();
+            let mut b = [0u8; 1];
+            while !req.ends_with(b"\r\n\r\n") {
+                if s.read(&mut b).unwrap_or(0) == 0 {
+                    break;
+                }
+                req.push(b[0]);
+            }
+            sleep(delay);
+            let n = count.fetch_add(1, Ordering::SeqCst) + 1;
+            if n > allow && !up.load(Ordering::SeqCst) {
+                let _ = s.write_all(
+                    b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                );
+                continue;
+            }
+            let text = String::from_utf8_lossy(&req).to_string();
+            let range = text
+                .lines()
+                .find_map(|l| {
+                    l.to_ascii_lowercase()
+                        .strip_prefix("range: bytes=")
+                        .map(str::to_string)
+                })
+                .unwrap_or_default();
+            let (a, e) = range.split_once('-').unwrap_or(("0", "0"));
+            let from: usize = a.trim().parse().unwrap_or(0);
+            let to: usize = e
+                .trim()
+                .parse::<usize>()
+                .unwrap_or(body.len() - 1)
+                .min(body.len() - 1);
+            let part = &body[from..=to];
+            let head = format!(
+                "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {from}-{to}/{}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len(),
+                part.len()
+            );
+            let _ = s.write_all(head.as_bytes());
+            let _ = s.write_all(part);
+        }
+    });
+    format!("http://{addr}/track.wav")
+}
+
+/// The largest jump between two frames that follow each other, over both channels.
+fn largest_step(samples: &[f32]) -> f32 {
+    samples
+        .as_chunks::<2>()
+        .0
+        .windows(2)
+        .map(|w| (w[1][0] - w[0][0]).abs().max((w[1][1] - w[0][1]).abs()))
+        .fold(0.0, f32::max)
+}
+
+#[test]
+fn a_stream_that_stops_arriving_is_cut_cleanly_and_brought_back_by_itself_where_it_stopped() {
+    let up = Arc::new(AtomicBool::new(false));
+    let count = Arc::new(AtomicUsize::new(0));
+    // A few requests are answered (the first one and two or three 512 KiB chunks, 2.73 s each), then the network is
+    // down.
+    let url = serve_outage(make_wav(10), 4, up.clone(), count, Duration::ZERO);
+    let mut r = Rig::new(wav_stream(url));
+    r.engine.set_starve_limit(Duration::from_millis(1_500));
+    r.cmd(Command::SetAutoplay(false));
+    let mut t = Track::new("yt:outageoutag", "Song", "x");
+    t.duration_ms = Some(10_000);
+    r.cmd(Command::PlayTracks {
+        tracks: vec![t],
+        start: 0,
+    });
+    assert!(
+        r.run_until(20, |r| matches!(
+            r.snapshot().transport,
+            Transport::Stalled { .. }
+        )),
+        "the cut is reported as a stall at once: {:?}",
+        r.snapshot()
+    );
+    assert!(
+        r.run_until(20, |r| matches!(
+            r.snapshot().transport,
+            Transport::Failed { .. }
+        )),
+        "{:?}",
+        r.snapshot()
+    );
+    let snap = r.snapshot();
+    assert_eq!(
+        snap.revival.map(|v| (v.attempt, v.after_ms)),
+        Some((1, 2_000)),
+        "it will try again by itself"
+    );
+    let cut_at = snap.position_ms;
+    // The decoder stops 64 KiB (0.34 s) short of the first missing chunk: 5.12 s after two chunks, 7.85 s after three.
+    assert!(
+        (5_000..8_000).contains(&cut_at),
+        "cut just before the end of what arrived: {cut_at} ms"
+    );
+    let heard_before = r.samples.len();
+    up.store(true, Ordering::SeqCst);
+    assert!(
+        r.run_until(30, |r| r.snapshot().transport == Transport::Idle),
+        "{:?}",
+        r.snapshot()
+    );
+    let starts: Vec<u64> = r
+        .effects
+        .iter()
+        .filter_map(|e| match e {
+            Effect::StartTrack { start_ms, .. } => Some(*start_ms),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(starts, [0, cut_at], "opened again where it stopped");
+    let secs = r.samples.len() as f64 / 2.0 / 48_000.0;
+    assert!(
+        (9.5..10.6).contains(&secs),
+        "the whole song was heard once, {secs:.2} s"
+    );
+    // A 440 Hz tone at half level moves at most 0.029 from one frame to the next: anything bigger is a click.
+    let step = largest_step(&r.samples);
+    assert!(
+        step < 0.035,
+        "the cut and the return are clean: a step of {step}"
+    );
+    let around =
+        &r.samples[heard_before.saturating_sub(2)..(heard_before + 2).min(r.samples.len())];
+    assert!(
+        around.iter().all(|s| s.abs() < 0.01),
+        "silent on both sides of the cut: {around:?}"
+    );
+}
+
+#[test]
+fn a_song_that_cannot_start_offline_is_tried_again_by_itself_and_plays() {
+    let resolves = Arc::new(AtomicUsize::new(0));
+    let r2 = resolves.clone();
+    let url = working_server();
+    let src = TestSource {
+        related: Vec::new(),
+        resolve: Box::new(move |_| {
+            if r2.fetch_add(1, Ordering::SeqCst) == 0 {
+                Err(SourceError::Offline)
+            } else {
+                Ok(StreamInfo {
+                    url: url.clone(),
+                    ext: "wav".into(),
+                    ..Default::default()
+                })
+            }
+        }),
+    };
+    let mut r = Rig::new(src);
+    r.cmd(Command::SetAutoplay(false));
+    play_one(&mut r, "yt:offlinefrst");
+    assert!(r.run_until(5, |r| r.snapshot().revival.is_some()));
+    let failed_at = Instant::now();
+    assert!(
+        r.run_until(10, |r| r.snapshot().audible.is_some()),
+        "{:?}",
+        r.snapshot()
+    );
+    let waited = failed_at.elapsed();
+    assert!(
+        waited >= Duration::from_millis(1_700),
+        "it waited the first step of the backoff: {waited:?}"
+    );
+    assert_eq!(resolves.load(Ordering::SeqCst), 2);
+    assert!(
+        r.shared.notices.lock().unwrap().is_empty(),
+        "being offline is not announced as a skip"
+    );
+}
+
+#[test]
+fn the_song_queued_next_downloads_only_its_start_while_the_one_heard_is_still_coming_in() {
+    // Song 1 arrives slowly (a request a second: five in all); song 2 is quick, and its requests are counted.
+    let (a_count, b_count) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+    let up = Arc::new(AtomicBool::new(true));
+    let a = serve_outage(
+        make_wav(10),
+        usize::MAX,
+        up.clone(),
+        a_count.clone(),
+        Duration::from_secs(1),
+    );
+    let b = serve_outage(
+        make_wav(10),
+        usize::MAX,
+        up,
+        b_count.clone(),
+        Duration::ZERO,
+    );
+    let src = TestSource {
+        related: Vec::new(),
+        resolve: Box::new(move |key| {
+            Ok(StreamInfo {
+                url: if key.ends_with('1') {
+                    a.clone()
+                } else {
+                    b.clone()
+                },
+                ext: "wav".into(),
+                ..Default::default()
+            })
+        }),
+    };
+    let mut r = Rig::new(src);
+    r.speed = 1.0;
+    r.cmd(Command::SetAutoplay(false));
+    let tracks = ["yt:songnumber1", "yt:songnumber2"]
+        .iter()
+        .map(|k| {
+            let mut t = Track::new(k, k, "x");
+            t.duration_ms = Some(10_000);
+            t
+        })
+        .collect();
+    r.cmd(Command::PlayTracks { tracks, start: 0 });
+    assert!(r.run_until(20, |r| !r.shared.prefetches.lock().unwrap().is_empty()));
+    assert!(
+        a_count.load(Ordering::SeqCst) < 5,
+        "song 1 is still downloading (or this test is too slow to show anything)"
+    );
+    r.run_for(300);
+    let held = b_count.load(Ordering::SeqCst);
+    assert!(
+        held <= 3,
+        "only the first request and the start of song 2 (two chunks at most), not {held} requests"
+    );
+    assert!(
+        r.run_until(20, |_| b_count.load(Ordering::SeqCst) >= 5),
+        "song 2 is downloaded in full once song 1 is: {} requests",
+        b_count.load(Ordering::SeqCst)
+    );
+    assert!(a_count.load(Ordering::SeqCst) >= 5, "and not before");
 }

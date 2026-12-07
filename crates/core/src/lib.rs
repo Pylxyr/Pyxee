@@ -9,6 +9,9 @@ pub mod track;
 
 pub use heard::{Heard, HeardTracker};
 pub use history::PlayCounter;
-pub use player::{Command, Effect, EngineEvent, Failure, Persisted, Player, Snapshot, Transport};
+pub use player::{
+    Command, Effect, EngineEvent, Failure, MAX_REVIVALS, Persisted, Player, REVIVAL_BACKOFF_MS,
+    Revival, Snapshot, Transport,
+};
 pub use queue::{Entry, EntryId, Origin, Queue, Repeat, UndoKind};
 pub use track::{Track, TrackDetails, UNKNOWN_ARTIST};

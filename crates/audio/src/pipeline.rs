@@ -133,6 +133,11 @@ const IDLE_LIMIT: Duration = Duration::from_millis(500);
 /// With a full buffer the producer waits until this fraction of it (1/4: half a second of audio) is free,
 /// then fills it up in one go, so playing costs a few wake-ups a second instead of one per chunk.
 const REFILL_DIVISOR: usize = 4;
+/// While a stream it needs is still downloading, the producer looks again this often (the download does not wake it).
+const DOWNLOAD_POLL: Duration = Duration::from_millis(50);
+/// When a stream runs dry the sound fades out over its last this-many ms instead of stopping on a sample (a click), and
+/// fades back in over as long when it returns.
+pub const CUT_FADE_MS: u32 = 8;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PipeEvent {
@@ -175,6 +180,9 @@ struct Inner {
     /// Tempo and pitch, between the buffer and the equalizer (see `crate::tune`). With both at normal it copies the
     /// samples as they are.
     tuner: Tuner,
+    /// The level the sound is let through at, 1 but at a cut: it falls to 0 over the last `CUT_FADE_MS` before a stream
+    /// that is still downloading runs dry, and climbs back as fast once it returns.
+    envelope: f32,
 }
 
 /// Something the engine thread wants done to the source, which only the producer thread may touch while it reads.
@@ -263,6 +271,9 @@ struct Shared {
     stop: AtomicBool,
     /// Set while a flush (or the drop) waits for the producer: reads that are waiting for the network give up.
     cancel: Arc<AtomicBool>,
+    /// The producer stopped short because a stream it needs is not downloaded far enough (`GaplessSource::waiting`):
+    /// once the buffer runs out the sound is cut, not stuttered.
+    waiting: AtomicBool,
     queued_tracks: AtomicUsize,
     underruns: AtomicU64,
     volume: Volume,
@@ -367,10 +378,12 @@ impl Pipeline {
                 gain: volume.gain(),
                 eq: Equalizer::new(rate, eq),
                 tuner: Tuner::new(rate, tune),
+                envelope: 1.0,
             }),
             paused: AtomicBool::new(false),
             stop: AtomicBool::new(false),
             cancel: Arc::new(AtomicBool::new(false)),
+            waiting: AtomicBool::new(false),
             queued_tracks: AtomicUsize::new(0),
             underruns: AtomicU64::new(0),
             volume,
@@ -463,6 +476,8 @@ impl Pipeline {
         inner.tracker.reset(0);
         inner.eq.reset();
         inner.tuner.reset();
+        inner.envelope = 1.0;
+        self.shared.waiting.store(false, Ordering::Relaxed);
         self.shared.queued_tracks.store(0, Ordering::Relaxed);
         drop(inner);
         drop(src);
@@ -499,6 +514,7 @@ impl Pipeline {
         inner.tracker.reset(0);
         inner.eq.reset();
         inner.tuner.reset();
+        inner.envelope = 1.0;
         true
     }
 
@@ -524,6 +540,7 @@ impl Pipeline {
         inner.tracker.reset(0);
         inner.eq.reset();
         inner.tuner.reset();
+        inner.envelope = 1.0;
         drop(inner);
         self.shared
             .queued_tracks
@@ -531,6 +548,12 @@ impl Pipeline {
         drop(src);
         self.shared.wake.notify();
         true
+    }
+
+    /// The next sound fades in over `CUT_FADE_MS`, as after a cut: for a song opened again in the middle (where it
+    /// went silent before), which would otherwise begin on whatever sample it is at.
+    pub fn fade_in(&self) {
+        lock(&self.shared.inner).envelope = 0.0;
     }
 
     /// While paused the device gets silence and nothing is consumed, so nothing "plays".
@@ -546,6 +569,15 @@ impl Pipeline {
             .tracker
             .position()
             .map(|(id, frames)| (id, frames * 1000 / u64::from(self.shared.rate)))
+    }
+
+    /// The sound has run out because a stream that is still downloading is not far enough along: the song is cut
+    /// (silent) until `crate::gapless::READY_SECS` of it are downloaded ahead.
+    #[must_use]
+    pub fn starving(&self) -> bool {
+        self.shared.waiting.load(Ordering::Relaxed)
+            && !self.shared.paused.load(Ordering::Relaxed)
+            && lock(&self.shared.inner).buf.is_empty()
     }
 
     #[must_use]
@@ -617,6 +649,7 @@ fn produce(s: &Shared) {
         apply_pending(s, &mut src);
         let n = src.fill_auto(&mut tmp, s.crossfade.ms(), s.crossfade.automix());
         let events = src.drain_events();
+        let waiting = src.waiting();
         s.queued_tracks.store(src.queued(), Ordering::Relaxed);
         if s.cancel.load(Ordering::SeqCst) {
             // A flush is waiting for the lock and throws all of this away. A track whose read it just
@@ -627,11 +660,16 @@ fn produce(s: &Shared) {
         }
         if n == 0 && events.is_empty() {
             drop(src);
-            s.wake.wait(seen, IDLE_LIMIT);
+            s.waiting.store(waiting, Ordering::Relaxed);
+            s.wake
+                .wait(seen, if waiting { DOWNLOAD_POLL } else { IDLE_LIMIT });
             continue;
         }
         let mut inner = lock(&s.inner);
         inner.buf.extend(&tmp[..n]);
+        // Under the inner lock, together with the samples: the device side never sees "waiting" with samples that
+        // came after it, or the other way round.
+        s.waiting.store(waiting, Ordering::Relaxed);
         for e in events {
             match e {
                 Event::Started { id, at_frame } => {
@@ -670,6 +708,39 @@ fn produce(s: &Shared) {
     }
 }
 
+/// Fades the sound out over the last `CUT_FADE_MS` before the buffer runs dry while the producer waits for a download
+/// (`waiting`), and back in as fast when sound returns, so a stream that stalls stops and restarts without a click.
+/// Otherwise (and normally) it leaves the samples alone.
+/// `envelope` is the level the last frame was let through at, `left` the frames still in the buffer after `out`.
+fn cut_envelope(envelope: &mut f32, left: usize, out: &mut [f32], waiting: bool, rate: u32) {
+    #[allow(clippy::float_cmp)] // 1.0 is set exactly and means "untouched"
+    if !waiting && *envelope == 1.0 {
+        return;
+    }
+    let fade = (rate * CUT_FADE_MS / 1000).max(1) as usize;
+    let frames = out.len() / CHANNELS;
+    let step = 1.0 / fade as f32;
+    let mut g = *envelope;
+    for (i, frame) in out.as_chunks_mut::<CHANNELS>().0.iter_mut().enumerate() {
+        // Frames of sound still to come after this one before the buffer is empty.
+        let to_come = left + (frames - 1 - i);
+        let target = if waiting && to_come < fade {
+            to_come as f32 / fade as f32
+        } else {
+            1.0
+        };
+        g = if target < g {
+            target
+        } else {
+            (g + step).min(target)
+        };
+        for sample in frame {
+            *sample *= g;
+        }
+    }
+    *envelope = if waiting && left == 0 { 0.0 } else { g };
+}
+
 impl Consumer {
     /// Fills `out` (interleaved stereo) from the buffer, padding with silence on underrun.
     /// `latency_frames` is how long the device takes to actually sound what it was just given.
@@ -689,6 +760,9 @@ impl Consumer {
         s.wake
             .space_freed(cap.saturating_sub(inner.buf.len()), cap / REFILL_DIVISOR);
         out[n..].fill(0.0);
+        let waiting = s.waiting.load(Ordering::Relaxed);
+        let left = inner.buf.len() / CHANNELS;
+        cut_envelope(&mut inner.envelope, left, &mut out[..n], waiting, s.rate);
         inner.eq.process(&mut out[..n]);
         // Volume: ramp across this buffer so a change never clicks.
         let target = s.volume.gain();
@@ -736,5 +810,100 @@ impl Consumer {
             let _ = inner.tx.send(PipeEvent::Heard(h));
         }
         n
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Left exactly as it was: the envelope must not touch a sample outside its fade, not even by a rounding error.
+    fn untouched(g: f32) -> bool {
+        g.to_bits() == 1.0f32.to_bits()
+    }
+
+    const RATE: u32 = 48_000;
+    const FADE: usize = (RATE * CUT_FADE_MS / 1000) as usize;
+
+    /// Plays `frames` frames of full-level sound in pulls of `pull` frames with `waiting` set, from a buffer holding
+    /// `held` frames: the levels it let through, one per frame.
+    fn pulls(
+        envelope: &mut f32,
+        held: usize,
+        frames: usize,
+        pull: usize,
+        waiting: bool,
+    ) -> Vec<f32> {
+        let mut left = held;
+        let mut levels = Vec::new();
+        while levels.len() < frames {
+            let n = pull
+                .min(frames - levels.len())
+                .min(left.max(if waiting { 0 } else { pull }));
+            if n == 0 {
+                break;
+            }
+            let mut out = vec![1.0; n * CHANNELS];
+            left = left.saturating_sub(n);
+            cut_envelope(envelope, left, &mut out, waiting, RATE);
+            levels.extend(out.iter().step_by(CHANNELS));
+        }
+        levels
+    }
+
+    #[test]
+    fn a_stream_that_runs_dry_fades_out_on_its_last_frames_and_back_in_when_it_returns() {
+        let mut env = 1.0;
+        let out = pulls(&mut env, 2_000, 2_000, 480, true);
+        assert_eq!(out.len(), 2_000);
+        assert!(
+            out[..2_000 - FADE].iter().all(|&g| untouched(g)),
+            "untouched until the last {FADE} frames"
+        );
+        assert!(
+            out[2_000 - FADE..].windows(2).all(|w| w[1] <= w[0]),
+            "only goes down"
+        );
+        assert!(out[1_999] < 1e-6, "silent at the cut: {}", out[1_999]);
+        let biggest_step = out
+            .windows(2)
+            .map(|w| (w[0] - w[1]).abs())
+            .fold(0.0f32, f32::max);
+        assert!(
+            biggest_step <= 1.0 / FADE as f32 + 1e-6,
+            "a ramp, not a step: {biggest_step}"
+        );
+        assert_eq!(env, 0.0);
+        // The stream is back.
+        let back = pulls(&mut env, 10_000, 1_000, 256, false);
+        assert!(
+            back[0] > 0.0 && back[0] < 0.01,
+            "starts from silence: {}",
+            back[0]
+        );
+        assert!(back.windows(2).all(|w| w[1] >= w[0]));
+        assert!((back[FADE - 1] - 1.0).abs() < 1e-5 && back[FADE..].iter().all(|&g| untouched(g)));
+        assert_eq!(env, 1.0, "untouched again");
+    }
+
+    #[test]
+    fn sound_that_is_not_waiting_for_a_download_is_left_alone() {
+        let mut env = 1.0;
+        let out = pulls(&mut env, 1_000, 1_000, 333, false);
+        assert!(out.iter().all(|&g| untouched(g)));
+    }
+
+    #[test]
+    fn a_download_that_catches_up_in_the_middle_of_the_fade_comes_back_without_a_step() {
+        let mut env = 1.0;
+        // Waiting, with 100 frames left after this pull: the fade is under way.
+        let mut out = vec![1.0; 100 * CHANNELS];
+        cut_envelope(&mut env, 100, &mut out, true, RATE);
+        let low = env;
+        assert!(low < 1.0 && low > 0.0);
+        // The producer is back: the level climbs from where it was.
+        let mut out = vec![1.0; 100 * CHANNELS];
+        cut_envelope(&mut env, 5_000, &mut out, false, RATE);
+        assert!(out[0] >= low && out[0] - low <= 1.0 / FADE as f32 + 1e-6);
     }
 }

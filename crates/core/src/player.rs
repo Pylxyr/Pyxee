@@ -18,6 +18,11 @@ const MAX_URL_RETRIES: u8 = 2;
 /// the count, and a URL the server rejects shortly after each resume would loop forever.
 const URL_RETRY_RESET_MS: u64 = 60_000;
 const RADIO_THRESHOLD: usize = 1;
+/// How long the player waits before each attempt to bring back, by itself, a song that stopped for a reason that passes
+/// (the network went away, the service is limiting requests): 2, 4, 8 and 16 s, then every 30 s.
+pub const REVIVAL_BACKOFF_MS: [u64; 5] = [2_000, 4_000, 8_000, 16_000, 30_000];
+/// After this many attempts in a row (about eleven minutes) the player stops trying by itself and waits for Retry.
+pub const MAX_REVIVALS: u8 = 24;
 const RADIO_BATCH: usize = 25;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -50,6 +55,32 @@ impl Failure {
             self,
             Failure::Offline | Failure::RateLimited | Failure::Tool(_) | Failure::Output(_)
         )
+    }
+
+    /// Passes by itself, so the player tries again without being asked (see `REVIVAL_BACKOFF_MS`). A missing tool or a
+    /// missing output device does not come back by waiting.
+    #[must_use]
+    pub fn revives(&self) -> bool {
+        matches!(self, Failure::Offline | Failure::RateLimited)
+    }
+}
+
+/// The next automatic attempt to bring back a song that failed for a reason that passes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Revival {
+    pub id: EntryId,
+    /// 1 for the first attempt after the failure, counting up until one works.
+    pub attempt: u8,
+    /// How long after the failure it is made.
+    pub after_ms: u64,
+}
+
+impl Revival {
+    /// The wait before attempt `attempt` (1 = the first).
+    #[must_use]
+    pub fn backoff_ms(attempt: u8) -> u64 {
+        let i = usize::from(attempt.max(1) - 1).min(REVIVAL_BACKOFF_MS.len() - 1);
+        REVIVAL_BACKOFF_MS[i]
     }
 }
 
@@ -92,6 +123,12 @@ pub enum Command {
     Previous,
     Seek(u64),
     Retry,
+    /// The automatic attempt that `Effect::ScheduleRevival` asked for is due. Ignored unless the player is still failed
+    /// on `id` and waiting for exactly this attempt (anything the listener did since makes it stale).
+    Revive {
+        id: EntryId,
+        attempt: u8,
+    },
     SetRepeat(Repeat),
     SetShuffle(bool),
     SetAutoplay(bool),
@@ -148,6 +185,13 @@ pub enum EngineEvent {
     UrlExpired {
         id: EntryId,
     },
+    /// The stream stopped mid-song for a reason that passes (the network went away for too long, the server is
+    /// limiting requests). `at_ms` is where in the song the sound stopped: the song is opened again there.
+    Interrupted {
+        id: EntryId,
+        failure: Failure,
+        at_ms: u64,
+    },
     Stalled {
         id: EntryId,
     },
@@ -183,6 +227,13 @@ pub enum Effect {
     Seek {
         ms: u64,
     },
+    /// Send `Command::Revive { id, attempt }` after `after_ms` (a song failed for a reason that passes; see `Revival`).
+    /// A newer one replaces it.
+    ScheduleRevival {
+        id: EntryId,
+        attempt: u8,
+        after_ms: u64,
+    },
     /// Fetch similar songs for autoplay; answer with `Command::AppendRadio`.
     NeedRadio {
         seed: Track,
@@ -213,6 +264,8 @@ pub struct Snapshot {
     pub shuffle: bool,
     pub autoplay: bool,
     pub can_undo: bool,
+    /// The automatic attempt the player is waiting for, while it is failed for a reason that passes.
+    pub revival: Option<Revival>,
 }
 
 pub struct Player {
@@ -237,6 +290,9 @@ pub struct Player {
     /// The song the retries were spent on, and where it was when the last one began.
     url_retry_id: Option<EntryId>,
     url_retry_at_ms: u64,
+    /// The automatic attempt that is scheduled (see `Revival`), and how many were made since the last song was heard.
+    revival: Option<Revival>,
+    revivals: u8,
     dirty: bool,
     effects: Vec<Effect>,
 }
@@ -270,6 +326,8 @@ impl Player {
             url_retries: 0,
             url_retry_id: None,
             url_retry_at_ms: 0,
+            revival: None,
+            revivals: 0,
             dirty: false,
             effects: Vec::new(),
         }
@@ -314,6 +372,9 @@ impl Player {
             shuffle: self.queue.shuffle(),
             autoplay: self.autoplay,
             can_undo: self.queue.can_undo(),
+            revival: self
+                .revival
+                .filter(|r| matches!(self.transport, Transport::Failed { id, .. } if id == r.id)),
         }
     }
 
@@ -350,6 +411,7 @@ impl Player {
             return;
         };
         let track = entry.track.clone();
+        self.revival = None;
         self.prefetch = None;
         self.position_ms = start_ms;
         self.transport = Transport::Loading { id };
@@ -368,10 +430,34 @@ impl Player {
         self.auto_skips = 0;
         self.url_retries = 0;
         self.url_retry_id = None;
+        self.revivals = 0;
         self.begin_load(id, start_ms);
     }
 
+    /// Stops on `id` with `failure`. One that passes by itself schedules the next automatic attempt, which opens the
+    /// song again where it was (`position_ms`), until one works or `MAX_REVIVALS` were made.
+    fn fail(&mut self, id: EntryId, failure: Failure) {
+        self.revival = None;
+        if failure.revives() && self.revivals < MAX_REVIVALS {
+            self.revivals += 1;
+            let r = Revival {
+                id,
+                attempt: self.revivals,
+                after_ms: Revival::backoff_ms(self.revivals),
+            };
+            self.revival = Some(r);
+            self.effects.push(Effect::ScheduleRevival {
+                id,
+                attempt: r.attempt,
+                after_ms: r.after_ms,
+            });
+        }
+        self.transport = Transport::Failed { id, failure };
+    }
+
     fn stop(&mut self) {
+        self.revival = None;
+        self.revivals = 0;
         self.effects.push(Effect::Stop);
         self.prefetch = None;
         self.transport = Transport::Idle;
@@ -543,6 +629,14 @@ impl Player {
                     self.pending_advance = false;
                     self.transport = Transport::Paused { id, loaded: false };
                 }
+                // Waiting to try again by itself: the listener wants quiet, so it stops trying. Play opens the song
+                // where it was.
+                Transport::Failed { id, .. } => {
+                    self.revival = None;
+                    self.revivals = 0;
+                    self.transport = Transport::Paused { id, loaded: false };
+                    self.dirty = true;
+                }
                 _ => {}
             },
             Command::Resume => match self.transport.clone() {
@@ -563,6 +657,18 @@ impl Player {
                     self.auto_skips = 0;
                     self.skip.remove(&id);
                     self.begin_load_fresh(id, self.position_ms);
+                }
+            }
+            Command::Revive { id, attempt } => {
+                let due = self
+                    .revival
+                    .is_some_and(|r| r.id == id && r.attempt == attempt)
+                    && matches!(self.transport, Transport::Failed { id: f, .. } if f == id);
+                if due && self.queue.contains(id) {
+                    self.no_prefetch_for = None;
+                    self.skip.remove(&id);
+                    // Not a fresh load: the attempts made so far still count until the song is heard again.
+                    self.begin_load(id, self.position_ms);
                 }
             }
             Command::Next => self.next_user(),
@@ -787,6 +893,7 @@ impl Player {
                 }
                 self.transport = Transport::Playing { id };
                 self.auto_skips = 0;
+                self.revivals = 0;
                 // Another song is audible: its retries start fresh. The same song coming back after a
                 // re-resolve keeps its count (see URL_RETRY_RESET_MS).
                 if self.url_retry_id != Some(id) {
@@ -863,6 +970,41 @@ impl Player {
                     };
                 }
             }
+            EngineEvent::Interrupted { id, failure, at_ms } => {
+                if self.transport == (Transport::Paused { id, loaded: true }) {
+                    // Paused on a stream that died: unload it and keep the place, so Play opens it again there.
+                    self.position_ms = at_ms;
+                    self.effects.push(Effect::Stop);
+                    self.prefetch = None;
+                    self.transport = Transport::Paused { id, loaded: false };
+                    self.dirty = true;
+                    return;
+                }
+                let mine = matches!(
+                    self.transport,
+                    Transport::Playing { id: p } | Transport::Stalled { id: p } | Transport::Loading { id: p } if p == id
+                );
+                // The song prepared to follow the one that plays, which ended: the engine waited for it in vain.
+                let followed = !mine
+                    && matches!(self.prefetch, Some((p, _)) if p == id)
+                    && matches!(
+                        self.transport,
+                        Transport::Playing { .. } | Transport::Stalled { .. }
+                    );
+                if !mine && !followed {
+                    return;
+                }
+                if followed {
+                    self.queue.jump_to(id);
+                }
+                self.position_ms = at_ms;
+                // The song queued behind it must not start playing under the failure.
+                self.effects.push(Effect::Stop);
+                self.prefetch = None;
+                self.pending_advance = false;
+                self.dirty = true;
+                self.fail(id, failure);
+            }
             EngineEvent::Stalled { id } => {
                 if self.transport == (Transport::Playing { id }) {
                     self.transport = Transport::Stalled { id };
@@ -935,7 +1077,7 @@ impl Player {
             return;
         }
         if failure.is_transient() {
-            self.transport = Transport::Failed { id, failure };
+            self.fail(id, failure);
             return;
         }
         self.skip.insert(id);

@@ -3,7 +3,7 @@
 //! audible, gapless handover into a prefetched track, position events, radio answers. It is a
 //! pure state machine driven by `tick`, so it is testable without threads or clocks.
 
-use pyxee_core::{Effect, EngineEvent, EntryId, Track};
+use pyxee_core::{Command, Effect, EngineEvent, EntryId, Track};
 
 pub const TICK_MS: u64 = 250;
 const LOAD_MS: u64 = 500;
@@ -16,6 +16,8 @@ pub enum SimOut {
     Engine(EngineEvent),
     /// Answer to `Effect::NeedRadio`.
     Radio(Vec<Track>),
+    /// A command the engine sends by itself (the attempt `Effect::ScheduleRevival` asked for).
+    Command(Command),
 }
 
 struct Slot {
@@ -57,6 +59,8 @@ pub struct Sim {
     paused: bool,
     prefetch: Option<Prefetch>,
     radio: Option<RadioJob>,
+    /// An automatic attempt to bring back a failed song, and the ms left until it is made.
+    revive: Option<(EntryId, u8, u64)>,
 }
 
 impl Sim {
@@ -67,6 +71,7 @@ impl Sim {
             paused: false,
             prefetch: None,
             radio: None,
+            revive: None,
         }
     }
 
@@ -84,6 +89,7 @@ impl Sim {
                     .is_some_and(|p| p.id == *id && p.ready);
                 self.prefetch = None;
                 self.paused = false;
+                self.revive = None;
                 self.current = Some(Slot::new(
                     *id,
                     track,
@@ -103,6 +109,7 @@ impl Sim {
             Effect::Pause => self.paused = true,
             Effect::Resume => self.paused = false,
             Effect::Stop => {
+                self.revive = None;
                 self.current = None;
                 self.prefetch = None;
                 self.paused = false;
@@ -119,12 +126,28 @@ impl Sim {
                     count: *count,
                 });
             }
+            Effect::ScheduleRevival {
+                id,
+                attempt,
+                after_ms,
+            } => self.revive = Some((*id, *attempt, *after_ms)),
             Effect::Persist => {}
         }
     }
 
     pub fn tick(&mut self, ms: u64) -> Vec<SimOut> {
         let mut out = Vec::new();
+
+        if let Some((id, attempt, left)) = self.revive.as_mut() {
+            *left = left.saturating_sub(ms);
+            if *left == 0 {
+                out.push(SimOut::Command(Command::Revive {
+                    id: *id,
+                    attempt: *attempt,
+                }));
+                self.revive = None;
+            }
+        }
 
         if let Some(p) = self.prefetch.as_mut() {
             if !p.ready {
@@ -263,6 +286,7 @@ mod tests {
                     let fx = match o {
                         SimOut::Engine(e) => self.p.engine(e),
                         SimOut::Radio(t) => self.p.command(Command::AppendRadio(t)),
+                        SimOut::Command(c) => self.p.command(c),
                     };
                     for e in fx {
                         self.sim.apply(&e);

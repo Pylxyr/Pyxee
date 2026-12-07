@@ -24,15 +24,21 @@ consumed counter, when the pipeline is flushed.
 - `CancelPrefetch`, `Pause`, `Resume`, `Stop`, `Seek{ms}`.
 - `NeedRadio{seed, count}`: answer with `Command::AppendRadio(tracks)` (an empty list means "nothing more").
 - `Persist`: save `Player::persisted()` (queue, position, autoplay). Positions arrive often; the app should save them on a timer, not per event.
+- `ScheduleRevival{id, attempt, after_ms}`: send `Command::Revive{id, attempt}` after that long. A later `StartTrack` or `Stop` cancels it; a stale attempt is ignored.
 
 ## Events the engine must send
 `Audible`, `Ended`, `Position` (about every 250 ms), `Prefetched`, `PrefetchFailed{failure}`,
 `LoadFailed{failure}`, `UrlExpired` (re-resolve at the current position, max 2 retries),
-`Stalled`/`Recovered`. After `StartTrack`, `Stop` or a seek that flushes the buffer, call
+`Stalled`/`Recovered`, `Interrupted{failure, at_ms}` (the song stopped arriving and was cut at `at_ms`). After `StartTrack`, `Stop` or a seek that flushes the buffer, call
 `HeardTracker::reset(consumed_total)`.
 
 ## Failure policy
-- `Offline` / `RateLimited`: stay on the track in `Failed` (no skipping through the queue); `Retry` restarts it.
+- `Offline` / `RateLimited`: stay on the track in `Failed` (no skipping through the queue) and try it again by itself
+  after 2, 4, 8, 16, then every 30 s (`REVIVAL_BACKOFF_MS`), at most 24 times in a row (about eleven minutes), at the
+  position it stopped. `Snapshot::revival` names the next attempt. `Retry` restarts it at once; a song becoming
+  audible, a new song, `Stop` or a pause resets the count (a paused song is not tried; play tries it).
+- `Interrupted` (a song that stopped arriving mid-play): the same as a transient load failure, at the position heard.
+  Paused, it only unloads the song and keeps the position.
 - `Unavailable` / `Decode`: mark the entry unplayable and skip to the next, at most 3 in a row, then `Failed`.
 - Expired stream URL: re-resolve in place, twice, then `Failed(Expired)`. Reaching "audible" again does not refill the
   two retries (a URL rejected right after every resume would otherwise loop forever); they refill when another song is

@@ -13,10 +13,18 @@
 //! frame of it is heard at which output frame ([`Event::Timing`]), so positions stay in song time. The stream is then
 //! split into low and high frequencies from its first sample (an all-pass, so nothing changes while it is not faded), so
 //! that the bass can be handed over in the middle of a mix without the phase of the bass jumping at its edges.
+//!
+//! A streamed track carries a `BufferProbe` (see `PreparedTrack::set_buffer`): the source never reads into a part of a
+//! stream that is not downloaded yet, so it never waits on the network while the producer holds it. A song starts, and
+//! goes on after it ran dry, only once `READY_SECS` of it are downloaded ahead (or all of the rest is); while it plays
+//! it is read as long as more than `GUARD_BYTES` are there. Until then `fill` hands out what it has and `waiting` says
+//! why it stopped. The song queued behind the one heard is held back (only its start is downloaded) until the one heard
+//! is downloaded to its end, or `LEAD_SECS` ahead.
 
 use crate::analysis::TrackAnalysis;
 use crate::automix::{self, Crossover, Limiter, MixKind, MixPlan, Transition};
 use crate::decode::SampleSource;
+use crate::http::BufferProbe;
 use crate::resample::StreamResampler;
 use crate::tune::{TuneControl, Tuner};
 use crate::{AudioError, CHANNELS};
@@ -25,6 +33,18 @@ use std::sync::Arc;
 
 /// Pre-decode this much of a track before it is queued (frames at output rate / 4 ≈ 250 ms).
 const PREFILL_DIVISOR: usize = 4;
+/// A stream is only read while more than this is downloaded past the decoder: more than libav takes in one read (32 KiB,
+/// `IO_BUF` in `pxdec.c`) and than one block of output decodes from, so a read never waits for the network.
+pub const GUARD_BYTES: u64 = 64 * 1024;
+/// Seconds of a song that must be downloaded ahead of the decoder before it starts, and before it goes on after it ran
+/// dry: a stream that comes back slowly then plays in stretches of at least this long, not in stutters.
+pub const READY_SECS: u64 = 3;
+/// The song queued behind the one heard downloads its whole self only once the one heard has this much downloaded ahead
+/// (or all of it): until then the bandwidth goes to what is heard.
+pub const LEAD_SECS: u64 = 30;
+/// The rate a stream of unknown length is taken to have when seconds are turned into bytes (320 kbps: more than any
+/// stream played here, so a wait is never too short).
+const FALLBACK_BYTES_PER_SEC: u64 = 40_000;
 /// A song's stated length is only an estimate. The decoder starts reading ahead this many seconds before the earliest
 /// point where a crossfade could begin, so a length that is a few seconds too long still finds the real end in time.
 const WATCH_MARGIN_SECS: u64 = 8;
@@ -117,6 +137,10 @@ pub struct PreparedTrack {
     gain: Gain,
     /// What was measured of the song, for automix.
     analysis: Option<Arc<TrackAnalysis>>,
+    /// How much of a streamed song is downloaded ahead of its decoder (`None`: a file, always there).
+    buffer: Option<BufferProbe>,
+    /// It ran dry (or has not started): it is read again only once `READY_SECS` are downloaded ahead.
+    starved: bool,
 }
 
 /// A song's own level. It can glide to a new value, so a song that is measured while it plays does not jump.
@@ -196,6 +220,8 @@ impl PreparedTrack {
             start_ms: 0,
             gain: Gain::default(),
             analysis: None,
+            buffer: None,
+            starved: false,
         };
         let target = out_rate as usize * CHANNELS / PREFILL_DIVISOR;
         while !t.src_done && t.pending.len() < target {
@@ -238,6 +264,59 @@ impl PreparedTrack {
         self.gain.step = (g - self.gain.now).abs() / frames;
         if ms == 0 {
             self.gain.now = g;
+        }
+    }
+
+    /// The download this track reads from (see the module notes). From now on it starts, and goes on after it runs
+    /// dry, only once `READY_SECS` of it are downloaded ahead.
+    pub fn set_buffer(&mut self, probe: BufferProbe) {
+        self.buffer = Some(probe);
+        self.starved = true;
+    }
+
+    /// Bytes of the stream that make `secs` of the song, from its size and length (or `FALLBACK_BYTES_PER_SEC`).
+    fn bytes_for(&self, secs: u64, total: u64) -> u64 {
+        match self.duration_ms.or_else(|| self.src.duration_ms()) {
+            Some(ms) if ms >= 1000 => total.saturating_mul(secs * 1000) / ms,
+            _ => FALLBACK_BYTES_PER_SEC * secs,
+        }
+    }
+
+    /// Whether the next `samples` can be produced without waiting for the network. A track that runs dry here is
+    /// `starved` until `READY_SECS` are downloaded ahead again.
+    fn flowing(&mut self, samples: usize) -> bool {
+        let Some(probe) = &self.buffer else {
+            return true;
+        };
+        if self.src_done || (!self.starved && self.pending.len() - self.pos >= samples) {
+            return true;
+        }
+        let ahead = probe.ahead();
+        let total = probe.total();
+        let ok = ahead.to_end
+            || ahead.failed
+            || ahead.bytes
+                >= if self.starved {
+                    self.bytes_for(READY_SECS, total).max(GUARD_BYTES)
+                } else {
+                    GUARD_BYTES
+                };
+        self.starved = !ok;
+        ok
+    }
+
+    /// Downloaded to its end, or far enough ahead that the song queued behind it may have the bandwidth.
+    fn settled(&self) -> bool {
+        let Some(probe) = &self.buffer else {
+            return true;
+        };
+        let ahead = probe.ahead();
+        ahead.to_end || ahead.failed || ahead.bytes >= self.bytes_for(LEAD_SECS, probe.total())
+    }
+
+    fn hold(&self, held: bool) {
+        if let Some(probe) = &self.buffer {
+            probe.set_held(held);
         }
     }
 
@@ -285,9 +364,13 @@ impl PreparedTrack {
     }
 
     /// Decodes until more than `frames` are waiting, or the source ends (so with `src_done` still unset, there is
-    /// more than `frames` left of the track). The listener's position does not move.
-    fn decode_ahead(&mut self, frames: usize) -> Result<(), AudioError> {
+    /// more than `frames` left of the track). The listener's position does not move. `Ok(false)`: it stopped short
+    /// because the stream is not downloaded that far yet (see `flowing`).
+    fn decode_ahead(&mut self, frames: usize) -> Result<bool, AudioError> {
         while !self.src_done && self.ready_frames() <= frames {
+            if self.buffer.is_some() && !self.flowing(usize::MAX) {
+                return Ok(false);
+            }
             // Played audio is dropped from the front once it is half of what is held, so this does not move the
             // whole buffer on every read.
             if self.pos > 0 && self.pos * 2 >= self.pending.len() {
@@ -296,7 +379,7 @@ impl PreparedTrack {
             }
             self.decode_more()?;
         }
-        Ok(())
+        Ok(true)
     }
 
     /// Jumps to `ms` in the same open source: what was decoded ahead is dropped and the resampler starts over (a
@@ -305,6 +388,8 @@ impl PreparedTrack {
     fn seek(&mut self, ms: u64) -> Result<(), AudioError> {
         self.src.seek_ms(ms)?;
         self.rs = StreamResampler::new(self.src.sample_rate(), self.out_rate)?;
+        // The new place has to be downloaded ahead like a start.
+        self.starved = self.buffer.is_some();
         self.pending.clear();
         self.pos = 0;
         self.src_done = false;
@@ -469,6 +554,8 @@ pub struct GaplessSource {
     planned: Option<(u64, u64, Transition)>,
     /// The song that plays, bent to the next one's tempo.
     bend: Option<Bend>,
+    /// The last `fill` stopped because a stream it needed is not downloaded far enough (see the module notes).
+    waiting: bool,
 }
 
 /// The song fading in during a crossfade.
@@ -512,6 +599,8 @@ enum Plan {
     Bend(usize),
     /// Start this automix mix into the queued song.
     Auto(MixPlan),
+    /// Nothing until the stream the plan needs is downloaded further.
+    Wait,
 }
 
 /// The gains for the outgoing and the incoming song at `t` (0 = the fade begins, 1 = it is over). Equal power:
@@ -643,6 +732,49 @@ impl GaplessSource {
         true
     }
 
+    /// The last `fill` handed out less than asked because a song it needed is still downloading: the caller fills
+    /// again a little later (nothing wakes it when the download moves on).
+    #[must_use]
+    pub fn waiting(&self) -> bool {
+        self.waiting
+    }
+
+    /// The song queued next downloads in full only once the one heard is settled; the ones after it wait their turn.
+    fn update_holds(&self) {
+        let heard = self
+            .mix
+            .as_ref()
+            .map(|m| &m.incoming)
+            .or(self.current.as_ref());
+        let free = heard.is_none_or(PreparedTrack::settled);
+        for (i, t) in self.queue.iter().enumerate() {
+            t.hold(!(free && i == 0));
+        }
+    }
+
+    /// Whether the next `samples` of the song heard (and of the one fading in) can be made without waiting for a
+    /// download. The next song is asked the same where a join or a fade is about to read it.
+    fn flowing(&mut self, samples: usize) -> bool {
+        // A bent song feeds its stretcher half a second ahead of what it hands out.
+        let ahead = self
+            .bend
+            .as_ref()
+            .zip(self.current.as_ref())
+            .map_or(0, |(_, t)| t.out_rate as usize / 2 * CHANNELS);
+        self.mix
+            .as_mut()
+            .is_none_or(|m| m.incoming.flowing(samples))
+            && self
+                .current
+                .as_mut()
+                .is_none_or(|t| t.flowing(samples + ahead))
+    }
+
+    /// The same for the song queued next (true when there is none).
+    fn next_flowing(&mut self, samples: usize) -> bool {
+        self.queue.front_mut().is_none_or(|t| t.flowing(samples))
+    }
+
     #[must_use]
     pub fn queued(&self) -> usize {
         self.queue.len() + usize::from(self.current.is_some()) + usize::from(self.mix.is_some())
@@ -668,7 +800,13 @@ impl GaplessSource {
     /// `fade_ms` as without automix.
     pub fn fill_auto(&mut self, out: &mut [f32], fade_ms: u32, automix: bool) -> usize {
         let mut n = 0;
+        self.update_holds();
+        self.waiting = false;
         while n < out.len() {
+            if !self.flowing(out.len() - n) {
+                self.waiting = true;
+                break;
+            }
             if self.mix.is_some() {
                 let mixed = self.fill_mix(&mut out[n..]);
                 n += mixed;
@@ -678,6 +816,10 @@ impl GaplessSource {
                 continue;
             }
             if self.current.is_none() {
+                if !self.next_flowing(out.len() - n) {
+                    self.waiting = true;
+                    break;
+                }
                 let Some(t) = self.queue.pop_front() else {
                     self.flowing = false;
                     break;
@@ -697,6 +839,13 @@ impl GaplessSource {
                 Some(plan) => plan,
                 None => self.plan_next(fade_ms),
             };
+            if plan == Plan::Wait
+                || matches!(plan, Plan::Mix(_) | Plan::Auto(_)) && !self.next_flowing(out.len() - n)
+            {
+                // The song to fade into is still downloading: the fade waits for it rather than read into the gap.
+                self.waiting = true;
+                break;
+            }
             let limit = match plan {
                 Plan::Mix(frames) => {
                     self.start_mix(frames);
@@ -707,6 +856,7 @@ impl GaplessSource {
                     continue;
                 }
                 Plan::Copy(max) | Plan::Bend(max) => max.min(out.len() - n),
+                Plan::Wait => unreachable!("handled above"),
             };
             let at_frame = self.total_frames;
             let Some(track) = self.current.as_mut() else {
@@ -1054,8 +1204,10 @@ impl GaplessSource {
             return NONE;
         }
         // A read that fails here fails again when the song is copied, which reports it; nothing to do about it now.
-        if track.decode_ahead(fade).is_err() {
-            return NONE;
+        match track.decode_ahead(fade) {
+            Ok(true) => {}
+            Ok(false) => return Plan::Wait,
+            Err(_) => return NONE,
         }
         if !track.src_done {
             // More than `fade` is left. Copy no further than the point where exactly `fade` is, and look again there:

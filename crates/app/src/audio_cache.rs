@@ -2,8 +2,10 @@
 //! and without yt-dlp: instantly, and when `YouTube` does not answer.
 //!
 //! A song is kept when its stream was downloaded completely while it played (the range reader reports that, see
-//! `pyxee_audio::http::CompletionHook`). The files live in one folder, named after the video, and the oldest-used ones
-//! are deleted when the folder grows past the limit the listener chose.
+//! `pyxee_audio::http::CompletionHook`). The files live in one folder, named by `pyxee_sources::key::cache_id` (the
+//! source, the video and a hash of its exact id, since the folder's file system ignores case and video ids do not), and
+//! the oldest-used ones are deleted when the folder grows past the limit the listener chose. Files kept by versions
+//! before 0.9 (named after the bare video id) are renamed when the cache opens.
 
 // Tauri hands a command its arguments by value (`State`, the deserialised payload): the signature is not ours to change.
 #![allow(clippy::needless_pass_by_value)]
@@ -20,7 +22,8 @@ use tauri::State;
 /// What a song is kept as: what `YouTube` serves for it, which is also all the player has to read.
 const EXTENSIONS: [&str; 2] = ["webm", "m4a"];
 const PART: &str = "part";
-/// A kept song's loudness (see `Leveling`), in a small file of its own beside it: the audio file has no place for it.
+/// A kept song's loudness (see `Leveling`), in a small file of its own beside it (`<name>.webm.loud`): the audio file
+/// has no place for it.
 const LOUD: &str = "loud";
 const MIB: u64 = 1024 * 1024;
 /// Numbers the temporary files, see `AudioCache::store`.
@@ -54,14 +57,14 @@ pub struct Usage {
     pub limit_mb: u32,
 }
 
-/// The video id of a `yt:` key, when it is one that is safe to use as a file name.
-fn stem(key: &str) -> Option<&str> {
-    let id = key.strip_prefix("yt:")?;
-    (id.len() == 11
-        && id
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'))
-    .then_some(id)
+/// The name a song is kept under (without extension), for a `yt:` key; `None` for anything that is not kept.
+fn stem(key: &str) -> Option<String> {
+    pyxee_sources::key::cache_id(key)
+}
+
+/// The loudness file beside the kept file `path`.
+fn loud_path(path: &std::path::Path) -> PathBuf {
+    path.with_added_extension(LOUD)
 }
 
 fn extension_of(ext: &str) -> Option<&'static str> {
@@ -87,6 +90,7 @@ impl AudioCache {
             lyrics: None,
         };
         cache.remove_partial_files();
+        cache.rename_old_files();
         if saved_mb > limit_mb {
             // A limit saved by an older version that allowed more than the cap: trim what no longer fits.
             cache.evict();
@@ -214,10 +218,14 @@ impl AudioCache {
         None
     }
 
-    /// How far above `YouTube`'s reference level the kept song `key` is, when it was known as it was kept.
-    pub fn loudness(&self, key: &str) -> Option<f64> {
-        let path = self.dir.as_ref()?.join(format!("{}.{LOUD}", stem(key)?));
-        let db: f64 = std::fs::read_to_string(path).ok()?.trim().parse().ok()?;
+    /// How far above `YouTube`'s reference level the kept file `kept` (from `lookup`) is, when it was known as it was
+    /// kept.
+    pub fn loudness(kept: &std::path::Path) -> Option<f64> {
+        let db: f64 = std::fs::read_to_string(loud_path(kept))
+            .ok()?
+            .trim()
+            .parse()
+            .ok()?;
         db.is_finite().then_some(db)
     }
 
@@ -227,9 +235,10 @@ impl AudioCache {
             return;
         };
         for ext in EXTENSIONS {
-            let _ = std::fs::remove_file(dir.join(format!("{id}.{ext}")));
+            let path = dir.join(format!("{id}.{ext}"));
+            let _ = std::fs::remove_file(&path);
+            let _ = std::fs::remove_file(loud_path(&path));
         }
-        let _ = std::fs::remove_file(dir.join(format!("{id}.{LOUD}")));
     }
 
     /// Keeps a song without a loudness.
@@ -268,7 +277,7 @@ impl AudioCache {
         match write() {
             Ok(()) => {
                 log::info!("{key}: kept for offline replay ({} KiB)", size / 1024);
-                let sidecar = dir.join(format!("{id}.{LOUD}"));
+                let sidecar = loud_path(&dir.join(format!("{id}.{ext}")));
                 match loudness.filter(|db| db.is_finite()) {
                     Some(db) => {
                         let _ = pyxee_shell::atomic::write(&sidecar, format!("{db:.2}").as_bytes());
@@ -315,7 +324,7 @@ impl AudioCache {
             }
             if std::fs::remove_file(&path).is_ok() {
                 total = total.saturating_sub(len);
-                let _ = std::fs::remove_file(path.with_extension(LOUD));
+                let _ = std::fs::remove_file(loud_path(&path));
             }
         }
     }
@@ -323,10 +332,53 @@ impl AudioCache {
     pub fn clear(&self) {
         for (path, _, _) in self.files() {
             let _ = std::fs::remove_file(&path);
-            let _ = std::fs::remove_file(path.with_extension(LOUD));
+            let _ = std::fs::remove_file(loud_path(&path));
         }
         if let Some(store) = &self.lyrics {
             store.clear();
+        }
+    }
+
+    /// Files kept before the names were scoped by source (`<video id>.webm`, with `<video id>.loud` shared by both of a
+    /// song's files) get their names (see `stem`), each with its own copy of the loudness.
+    fn rename_old_files(&self) {
+        let Some(dir) = &self.dir else {
+            return;
+        };
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        let mut old_loud = Vec::new();
+        for e in entries.flatten() {
+            let path = e.path();
+            let (Some(name), Some(ext)) = (
+                path.file_stem().and_then(|n| n.to_str()),
+                path.extension().and_then(|x| x.to_str()),
+            ) else {
+                continue;
+            };
+            // Old names were exactly an 11-character video id; new ones are longer.
+            if name.len() != 11 {
+                continue;
+            }
+            let Some(id) = stem(&pyxee_sources::key::youtube(name)) else {
+                continue;
+            };
+            if ext == LOUD {
+                old_loud.push(path);
+                continue;
+            }
+            let Some(ext) = extension_of(ext) else {
+                continue;
+            };
+            let to = dir.join(format!("{id}.{ext}"));
+            if std::fs::rename(&path, &to).is_ok() {
+                let _ = std::fs::copy(dir.join(format!("{name}.{LOUD}")), loud_path(&to));
+                log::info!("offline cache: {name}.{ext} renamed to {id}.{ext}");
+            }
+        }
+        for path in old_loud {
+            let _ = std::fs::remove_file(path);
         }
     }
 
@@ -423,24 +475,38 @@ mod tests {
     fn a_songs_loudness_is_kept_with_it_and_goes_when_it_goes() {
         let dir = scratch("loudness");
         let c = cache(&dir, 100);
+        let loud = |key: &str| c.lookup(key).and_then(|(p, _)| AudioCache::loudness(&p));
         let hook = c.hook_for(A, "webm", Some(3.9)).unwrap();
         hook(&chunks(2000));
-        assert_eq!(c.loudness(A), Some(3.9));
-        assert_eq!(c.loudness(B), None);
+        assert_eq!(loud(A), Some(3.9));
+        assert_eq!(loud(B), None);
         // The same song kept again without a loudness forgets the old one.
         c.keep(A, "webm", &chunks(2000), None);
-        assert_eq!(c.loudness(A), None);
+        assert_eq!(loud(A), None);
         c.keep(A, "webm", &chunks(2000), Some(-1.5));
-        assert_eq!(c.loudness(A), Some(-1.5));
+        assert_eq!(loud(A), Some(-1.5));
+        // Its other file keeps a loudness of its own: losing one does not take the other's.
+        c.keep(A, "m4a", &chunks(2000), Some(2.0));
+        let webm = c.lookup(A).unwrap().0;
+        assert_eq!(AudioCache::loudness(&webm), Some(-1.5));
+        std::fs::remove_file(&webm).unwrap();
+        std::fs::remove_file(loud_path(&webm)).unwrap();
+        assert_eq!(
+            loud(A),
+            Some(2.0),
+            "the M4A is still there, with its loudness"
+        );
         c.remove(A);
-        assert_eq!(c.loudness(A), None);
+        assert_eq!(loud(A), None);
         c.keep(B, "webm", &chunks(2000), Some(1.0));
         c.clear();
-        assert_eq!(c.loudness(B), None);
+        assert_eq!(loud(B), None);
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
         // A damaged file is no loudness.
-        std::fs::write(dir.join(format!("{}.loud", &A[3..])), "loud").unwrap();
-        assert_eq!(c.loudness(A), None);
+        c.keep(A, "webm", &chunks(2000), None);
+        let (kept, _) = c.lookup(A).unwrap();
+        std::fs::write(loud_path(&kept), "loud").unwrap();
+        assert_eq!(AudioCache::loudness(&kept), None);
     }
 
     #[test]
@@ -449,7 +515,7 @@ mod tests {
         let c = cache(&dir, 100);
         c.store("file:/music/x.mp3", "webm", &chunks(100));
         c.store("yt:../../etc/passwd", "webm", &chunks(100));
-        c.store("yt:short", "webm", &chunks(100));
+        c.store("yt:with/slash", "webm", &chunks(100));
         c.store(A, "exe", &chunks(100));
         c.store(A, "mp3", &chunks(100));
         assert_eq!(c.usage().songs, 0);
@@ -522,6 +588,52 @@ mod tests {
         std::fs::write(&settings, br#"{"limit_mb":16384}"#).unwrap();
         let again = AudioCache::open(Some(dir), Some(settings));
         assert_eq!(again.usage().limit_mb, MAX_LIMIT_MB);
+    }
+
+    #[test]
+    fn songs_kept_by_an_older_version_are_renamed_and_keep_their_loudness() {
+        let dir = scratch("rename");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("aaaaaaaaaaa.webm"), b"webm").unwrap();
+        std::fs::write(dir.join("aaaaaaaaaaa.m4a"), b"m4a").unwrap();
+        std::fs::write(dir.join("aaaaaaaaaaa.loud"), "1.25").unwrap();
+        std::fs::write(dir.join("notes.txt"), b"not ours").unwrap();
+        let c = cache(&dir, 100);
+        let (path, ext) = c.lookup(A).expect("found under its new name");
+        assert_eq!(ext, "webm");
+        assert_eq!(
+            path.file_name().unwrap().to_str().unwrap(),
+            format!("{}.webm", stem(A).unwrap())
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), b"webm");
+        assert_eq!(AudioCache::loudness(&path), Some(1.25));
+        let m4a = dir.join(format!("{}.m4a", stem(A).unwrap()));
+        assert_eq!(
+            AudioCache::loudness(&m4a),
+            Some(1.25),
+            "each file has its own copy"
+        );
+        assert!(!dir.join("aaaaaaaaaaa.loud").exists());
+        assert!(
+            dir.join("notes.txt").exists(),
+            "what is not ours is left alone"
+        );
+        assert_eq!(c.usage().songs, 2);
+        // Opening it again changes nothing.
+        let again = cache(&dir, 100);
+        assert_eq!(again.usage().songs, 2);
+        assert_eq!(again.lookup(A).unwrap().0, path);
+    }
+
+    #[test]
+    fn two_videos_whose_ids_differ_only_in_case_are_kept_apart() {
+        let dir = scratch("case");
+        let c = cache(&dir, 100);
+        c.store("yt:abcdefghijK", "webm", &[Arc::new(b"upper".to_vec())]);
+        c.store("yt:abcdefghijk", "webm", &[Arc::new(b"lower".to_vec())]);
+        let read = |key: &str| std::fs::read(c.lookup(key).unwrap().0).unwrap();
+        assert_eq!(read("yt:abcdefghijK"), b"upper");
+        assert_eq!(read("yt:abcdefghijk"), b"lower");
     }
 
     #[test]

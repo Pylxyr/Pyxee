@@ -257,6 +257,47 @@ the mixes sound with real music, how often the tempo reader is wrong on real son
 on made-up material), and bars or phrases (the beat tracker does not find the first beat of a bar, so a mix can begin
 mid-phrase).
 
+## Resilience
+
+What happens when a stream arrives slower than it plays, or stops (`gapless.rs`, `http.rs`, `pipeline.rs`, `engine.rs`,
+`pyxee_core::player`).
+
+- **Readiness.** A song from the network starts only once `READY_SECS` (3 s) of it is downloaded ahead of the decoder,
+  plus `GUARD_BYTES` (64 KiB, more than libav's 32 KiB read buffer), or once it is downloaded to its end. Seconds are
+  turned into bytes from the stream's length and duration (320 kbps when either is unknown). The same holds after it ran
+  dry and after a seek. The decoder never asks for bytes that are not there yet, so a read never blocks the producer:
+  it waits, polling every 50 ms, and the device keeps getting silence. ExoPlayer, Android's media player, waits for
+  2.5 s before starting and 5 s after running dry by default (`DefaultLoadControl`) [1]; 3 s is in the same range for a
+  single audio stream that fills at the network's speed.
+- **The next song waits its turn.** The song queued behind the one heard downloads only its first 512 KiB (one chunk:
+  enough to open it and decode its start) until the one heard is downloaded to its end or 30 s (`LEAD_SECS`) ahead of
+  its decoder. Before, it downloaded in full at once and took bandwidth from the song being heard on a slow line. A
+  crossfade or beat-matched mix starts only when both songs are ready.
+- **A clean cut.** When the buffer runs dry the last 8 ms (`CUT_FADE_MS`) before the gap fade out and the first 8 ms
+  after it fade in, so neither edge clicks. A test plays a 440 Hz tone over a stream that stops and measures the
+  largest step between samples at the cut: below 0.035 with the fade, 0.49 without.
+- **Giving up and coming back.** After 12 s (`STARVE_LIMIT`) without sound the engine stops the song and reports
+  `Interrupted` at the exact frame heard. A song that fails mid-play with a network or rate-limit error (the download
+  gave up after 45 s, or the server kept answering 503) is treated the same once its last sample is heard, instead of
+  being reported as stopped early and skipped. The player then shows the failure and tries again by itself after 2, 4,
+  8, 16, then every 30 s, at most 24 times in a row (about eleven minutes), at the position it stopped; each attempt
+  resolves the stream again and opens it at that offset. The window says the song will carry on by itself and offers
+  **Retry now**; it shows no countdown. A song that could not start at all is tried again in the same way. Doubling
+  the wait up to a cap is the usual way to retry a service that is down or overloaded without adding to its load [2];
+  a 503 means the condition is expected to pass [3]. Pausing stops the attempts; pressing play tries at once.
+
+Not checked here: a real slow or dropping network, a real audio device, and how the 8 ms fades sound by ear. libav reads
+about 4 s of a stream while it opens it, so the readiness count overstates how far the decoder is and starts are
+slightly later than 3 s ahead would need.
+
+[1] Android Developers, *Media3 ExoPlayer `DefaultLoadControl`*,
+`DEFAULT_BUFFER_FOR_PLAYBACK_MS` and `DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS`,
+<https://developer.android.com/reference/androidx/media3/exoplayer/DefaultLoadControl>.
+[2] M. Brooker, *Exponential Backoff And Jitter*, AWS Architecture Blog, 2015,
+<https://aws.amazon.com/blogs/architecture/exponential-backoff-and-jitter/>. Pyxee adds no jitter: one listener's
+attempts are spaced by seconds and go to one server.
+[3] RFC 9110, *HTTP Semantics*, section 15.6.4 (503 Service Unavailable), <https://www.rfc-editor.org/rfc/rfc9110#section-15.6.4>.
+
 ## Seeking
 A seek normally jumps inside the open source (see the engine steps above), so none of this applies. When it cannot, the
 track is re-opened at the offset. Over a network that is slow, while the already-known next track is prepared

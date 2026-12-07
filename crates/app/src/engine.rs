@@ -14,7 +14,7 @@ use pyxee_audio::analysis::TrackAnalysis;
 use pyxee_audio::decode::{LibavSource, SampleSource};
 use pyxee_audio::eq::EqControl;
 use pyxee_audio::gapless::{FailKind, PreparedTrack};
-use pyxee_audio::http::{CompletionHook, HttpRangeSource};
+use pyxee_audio::http::{BufferProbe, CompletionHook, HttpRangeSource};
 use pyxee_audio::pipeline::{Consumer, Crossfade, PipeEvent, Pipeline, Volume};
 use pyxee_audio::tune::TuneControl;
 use pyxee_core::{Command, Effect, EngineEvent, EntryId, Failure, Heard, Track, TrackDetails};
@@ -29,6 +29,10 @@ use std::time::{Duration, Instant};
 
 const URL_TTL: Duration = Duration::from_mins(15);
 const RECOVER_AFTER: Duration = Duration::from_millis(600);
+/// A song whose sound has been cut this long because its stream stopped arriving is given up on: it is closed and the
+/// player brings it back by itself where it stopped (`Failure::Offline`, see `pyxee_core::Revival`). Shorter outages are
+/// ridden out by the download, which keeps retrying, and the song goes on once `READY_SECS` are downloaded again.
+pub const STARVE_LIMIT: Duration = Duration::from_secs(12);
 /// How often the engine looks at its queues. Quick while something is being started or is about to change (a seek, the
 /// end of a song, a stall being watched); slower mid-song, where the only regular work is the once-a-second position
 /// report; slowest when nothing is audible.
@@ -251,6 +255,14 @@ pub struct Engine {
     last_position_second: Option<(EntryId, u64)>,
     seen_underruns: u64,
     stalled_since: Option<(EntryId, Instant)>,
+    /// The song whose sound is cut because its download fell behind, and since when (not counted while paused).
+    starving_since: Option<(EntryId, Instant)>,
+    /// The song given up on after `STARVE_LIMIT`: nothing more is reported for it until something new starts.
+    cut_off: Option<EntryId>,
+    /// When to send `Command::Revive` (see `Effect::ScheduleRevival`).
+    revive_at: Option<(EntryId, u8, Instant)>,
+    /// `STARVE_LIMIT`, shorter in tests.
+    starve_limit: Duration,
     /// Polling stays quick until then (set by every command).
     busy_until: Instant,
     /// The parts of a song that are stepped over (`None`: there is no such thing, as in most tests).
@@ -323,6 +335,10 @@ impl Engine {
             last_position_second: None,
             seen_underruns: 0,
             stalled_since: None,
+            starving_since: None,
+            cut_off: None,
+            revive_at: None,
+            starve_limit: STARVE_LIMIT,
             busy_until: Instant::now(),
             sponsor: None,
             skipper: Skipper::default(),
@@ -330,6 +346,12 @@ impl Engine {
             skip_id: None,
             started: Instant::now(),
         }
+    }
+
+    /// How long a song's sound may stay cut by a download that fell behind before it is closed (`STARVE_LIMIT`).
+    #[cfg(test)]
+    pub fn set_starve_limit(&mut self, limit: Duration) {
+        self.starve_limit = limit;
     }
 
     /// Turns on stepping over the parts of a song that are not the song (see `sponsor`).
@@ -432,9 +454,9 @@ impl Engine {
     pub fn poll_interval(&self) -> Duration {
         // `start_id` stays set for as long as the song plays: it is a start that is still being waited for only until
         // that song has been heard.
-        let starting = self
-            .start_id
-            .is_some_and(|id| !self.audible.contains(&id) && self.start_failed != Some(id));
+        let starting = self.start_id.is_some_and(|id| {
+            !self.audible.contains(&id) && self.start_failed != Some(id) && self.cut_off != Some(id)
+        });
         // A song that failed to load is still the current one (so `is_playing` holds), but nothing is audible or on its
         // way: the engine is as idle as when paused.
         let failed = self
@@ -459,6 +481,7 @@ impl Engine {
     fn watch_closely(&self) -> bool {
         Instant::now() < self.busy_until
             || self.stalled_since.is_some()
+            || self.starving_since.is_some()
             || self.suppress_heard
             || self.skip_audible_for.is_some()
             || !self.failed_later.is_empty()
@@ -509,6 +532,7 @@ impl Engine {
         self.held_prefetch = None;
         self.prefetched = None;
         self.stalled_since = None;
+        self.starving_since = None;
         if let (Some((id, track)), Some(ms)) = (self.current.clone(), at) {
             self.start(id, &track, ms, true);
             if let Some((pid, pkey)) = self.prefetch_req.clone() {
@@ -541,6 +565,7 @@ impl Engine {
                 track,
                 start_ms,
             } => {
+                self.revive_at = None;
                 log::info!(
                     "start: \"{}\" ({}) at {} ms",
                     track.title,
@@ -581,6 +606,8 @@ impl Engine {
             }
             Effect::Stop => {
                 log::info!("stop");
+                self.revive_at = None;
+                self.starving_since = None;
                 self.bump_generation();
                 self.current = None;
                 self.known.clear();
@@ -606,6 +633,22 @@ impl Engine {
                     })));
                 });
             }
+            Effect::ScheduleRevival {
+                id,
+                attempt,
+                after_ms,
+            } => {
+                log::info!(
+                    "{}: trying again by itself in {} s (attempt {attempt})",
+                    self.describe(id),
+                    after_ms / 1000
+                );
+                self.revive_at = Some((
+                    id,
+                    attempt,
+                    Instant::now() + Duration::from_millis(after_ms),
+                ));
+            }
             Effect::Persist => {}
         }
     }
@@ -623,6 +666,7 @@ impl Engine {
                 self.offsets.insert(id, ms);
                 self.audible.remove(&id);
                 self.stalled_since = None;
+                self.starving_since = None;
             } else {
                 // Not possible (the song is not the one in the pipeline any more, its source cannot seek
                 // in place, or the producer is waiting on the network): open it again at the offset.
@@ -639,6 +683,11 @@ impl Engine {
     fn start(&mut self, id: EntryId, track: &Track, start_ms: u64, is_seek: bool) {
         self.bump_generation();
         self.pipeline.flush();
+        if start_ms > 0 {
+            // Opened in the middle (a resume after a failure, a seek that could not stay in place): it fades in rather
+            // than begin on whatever sample it is at.
+            self.pipeline.fade_in();
+        }
         if !is_seek {
             // A new song starts playing even if the previous one was paused.
             self.paused = false;
@@ -651,6 +700,8 @@ impl Engine {
         self.audible.clear();
         self.failed_later.clear();
         self.stalled_since = None;
+        self.starving_since = None;
+        self.cut_off = None;
         self.start_id = Some(id);
         self.start_failed = None;
         self.start_queued = false;
@@ -697,6 +748,8 @@ impl Engine {
         self.audible.clear();
         self.failed_later.clear();
         self.stalled_since = None;
+        self.starving_since = None;
+        self.cut_off = None;
         self.start_id = Some(id);
         self.start_failed = None;
         self.start_queued = true;
@@ -768,6 +821,8 @@ impl Engine {
                 key: &key,
                 start_ms,
                 measure,
+                // A song opened to follow the one heard downloads only its start until that one is settled.
+                held: purpose == Purpose::Prefetch,
             };
             let run = || {
                 prepare(
@@ -1002,6 +1057,25 @@ impl Engine {
                     self.suppress_heard = true;
                     self.host.engine_event(EngineEvent::UrlExpired { id });
                 }
+                Some((kind @ (FailKind::Network | FailKind::RateLimited), frames)) => {
+                    // The stream gave out mid-song for a reason that passes: open it again exactly where it stopped,
+                    // by itself, instead of moving on to the next song.
+                    let at_ms = self.offsets.get(&id).copied().unwrap_or(0)
+                        + frames * 1000 / u64::from(self.rate);
+                    log::warn!(
+                        "{}: the stream gave out at {at_ms} ms ({kind:?}); it will be opened again there",
+                        self.describe(id)
+                    );
+                    self.host
+                        .engine_event(EngineEvent::Position { id, ms: at_ms });
+                    self.suppress_heard = true;
+                    self.cut_off = Some(id);
+                    self.host.engine_event(EngineEvent::Interrupted {
+                        id,
+                        failure: failure_for(kind),
+                        at_ms,
+                    });
+                }
                 failed => {
                     let heard = self.last_heard_ms.get(&id).copied().unwrap_or(0);
                     let expected = self.known.get(&id).and_then(|t| t.duration_ms);
@@ -1172,8 +1246,16 @@ impl Engine {
     fn tick(&mut self) {
         self.follow_leveling();
         let now = Instant::now();
+        if let Some((id, attempt, at)) = self.revive_at
+            && now >= at
+        {
+            self.revive_at = None;
+            self.host.command(Command::Revive { id, attempt });
+        }
         let underruns = self.pipeline.underruns();
-        if let Some((id, ms)) = self.pipeline.heard_position() {
+        let heard = self.pipeline.heard_position();
+        self.watch_starvation(heard.map(|(id, _)| id), now);
+        if let Some((id, ms)) = heard {
             self.last_heard_ms
                 .insert(id, self.offsets.get(&id).copied().unwrap_or(0) + ms);
             if !self.paused && underruns > self.seen_underruns && self.stalled_since.is_none() {
@@ -1196,6 +1278,91 @@ impl Engine {
                 self.stalled_since = Some((id, now)); // still starving: restart the recovery timer
             }
         }
+    }
+}
+
+impl Engine {
+    /// Follows a song whose sound is cut because its download fell behind (see `Pipeline::starving`): it is reported
+    /// as stalled at once, and after `STARVE_LIMIT` (not counting pauses) it is given up on where it stopped, for the
+    /// player to bring back by itself. A song that has not been heard yet (it is waiting for `READY_SECS` of its start,
+    /// as the one asked for or as the one that follows a song that ended) is given up on the same way.
+    fn watch_starvation(&mut self, heard: Option<EntryId>, now: Instant) {
+        // What the sound waits for: the song heard, else the song asked for, else the one queued to follow.
+        let waited = heard.or_else(|| {
+            self.start_id
+                .filter(|s| {
+                    self.start_queued && !self.audible.contains(s) && self.start_failed != Some(*s)
+                })
+                .or(self.prefetched)
+        });
+        let Some(id) = waited.filter(|id| {
+            !self.paused
+                && !self.suppress_heard
+                && self.cut_off != Some(*id)
+                && self.pipeline.starving()
+        }) else {
+            if let Some((was, _)) = self.starving_since.take()
+                && !self.paused
+            {
+                log::info!("{}: the download caught up; playing on", self.describe(was));
+            }
+            return;
+        };
+        let Some((_, since)) = self.starving_since.filter(|(s, _)| *s == id) else {
+            log::warn!(
+                "{}: waiting for the download at {} ms; the sound is cut until it is ahead again",
+                self.describe(id),
+                self.last_heard_ms.get(&id).copied().unwrap_or(0)
+            );
+            self.starving_since = Some((id, now));
+            if heard.is_some() && self.stalled_since.is_none() {
+                self.stalled_since = Some((id, now));
+                self.host.engine_event(EngineEvent::Stalled { id });
+            }
+            return;
+        };
+        if now.duration_since(since) < self.starve_limit {
+            return;
+        }
+        self.starving_since = None;
+        self.cut_off = Some(id);
+        if heard.is_none() && self.start_id == Some(id) {
+            // Asked for and never heard: a start that failed. Nothing of it may play later.
+            log::warn!(
+                "could not start {}: nothing arrived for {} s",
+                self.describe(id),
+                self.starve_limit.as_secs()
+            );
+            self.bump_generation();
+            self.pipeline.flush();
+            self.start_failed = Some(id);
+            self.host.engine_event(EngineEvent::LoadFailed {
+                id,
+                failure: Failure::Offline,
+            });
+            return;
+        }
+        let at_ms = if heard.is_some() {
+            self.last_heard_ms.get(&id).copied().unwrap_or(0)
+        } else {
+            self.offsets.get(&id).copied().unwrap_or(0)
+        };
+        log::warn!(
+            "{}: nothing arrived for {} s; closing it, to open it again at {at_ms} ms",
+            self.describe(id),
+            self.starve_limit.as_secs()
+        );
+        // Songs queued behind it must not be announced while it waits.
+        self.suppress_heard = true;
+        if heard.is_some() {
+            self.host
+                .engine_event(EngineEvent::Position { id, ms: at_ms });
+        }
+        self.host.engine_event(EngineEvent::Interrupted {
+            id,
+            failure: Failure::Offline,
+            at_ms,
+        });
     }
 }
 
@@ -1258,21 +1425,26 @@ fn forget(cache: &UrlCache, key: &str) {
 /// Opens a stream with the in-process libav decoder (no ffmpeg process is ever started). A format
 /// it cannot read fails here with the format named in the log, and the song is skipped: `yt-dlp` is
 /// asked only for formats the minimal build plays (see `FORMAT_SELECTOR`), so this is the safety net.
+/// With a stream, the probe of its download (see `BufferProbe`); `held` opens that download held back.
 fn open_stream(
     s: &StreamInfo,
     start_ms: u64,
     cancel: &Arc<AtomicBool>,
     keep: Option<&CompletionHook>,
-) -> Result<Box<dyn SampleSource>, AudioError> {
+    held: bool,
+) -> Result<(Box<dyn SampleSource>, Option<BufferProbe>), AudioError> {
     let remote = s.url.starts_with("http");
-    let open = || -> Result<LibavSource, AudioError> {
+    let mut probe = None;
+    let mut open = || -> Result<LibavSource, AudioError> {
         if remote {
-            let http = HttpRangeSource::open_with_hook(
+            let http = HttpRangeSource::open_held(
                 &s.url,
                 &s.headers,
                 Arc::clone(cancel),
                 keep.cloned(),
+                held,
             )?;
+            probe = Some(http.probe());
             LibavSource::open(Box::new(http))
         } else {
             LibavSource::open_path(std::path::Path::new(&s.url))
@@ -1300,7 +1472,7 @@ fn open_stream(
             }
         }
     }
-    Ok(Box::new(src))
+    Ok((Box::new(src), probe))
 }
 
 /// What `prepare` tells the engine about a stream once it has opened.
@@ -1318,6 +1490,8 @@ struct PrepareJob<'a> {
     start_ms: u64,
     /// Where to send the song to be measured (`None`: it is not measured).
     measure: Option<Measure>,
+    /// Open its download held back (see `BufferProbe::set_held`).
+    held: bool,
 }
 
 /// What the range reader calls when a stream has arrived completely: it is kept (when it should be) and measured.
@@ -1348,6 +1522,7 @@ fn prepare(
         key,
         start_ms,
         ref measure,
+        held,
     } = *job;
     let build = |stream: &StreamInfo,
                  loudness: Option<f64>|
@@ -1364,11 +1539,11 @@ fn prepare(
             Some((m, i)) => Some(measure_when_whole(m.clone(), i.clone(), keep)),
             None => keep,
         };
-        let track = PreparedTrack::new(
-            id.0,
-            open_stream(stream, start_ms, cancel, hook.as_ref())?,
-            rate,
-        )?;
+        let (src, probe) = open_stream(stream, start_ms, cancel, hook.as_ref(), held)?;
+        let mut track = PreparedTrack::new(id.0, src, rate)?;
+        if let Some(probe) = probe {
+            track.set_buffer(probe);
+        }
         if let Some((m, i)) = unmeasured.filter(|_| !remote) {
             m.submit(i, Input::File(std::path::PathBuf::from(&stream.url)));
         }
@@ -1385,7 +1560,7 @@ fn prepare(
             ext: ext.to_string(),
             ..StreamInfo::default()
         };
-        match build(&kept, disk.and_then(|d| d.loudness(key))) {
+        match build(&kept, AudioCache::loudness(&path)) {
             Ok(opened) => {
                 log::info!("{key}: playing the copy kept on this PC");
                 if let Some(label) = crate::quality::label(&kept) {
@@ -1480,6 +1655,7 @@ mod tests {
             key,
             start_ms: 0,
             measure: None,
+            held: false,
         };
         let nothing = |_: StreamMeta| {};
         let none = |_: String| {};
