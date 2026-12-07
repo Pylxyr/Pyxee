@@ -57,4 +57,10 @@ list. The full licence notices of everything bundled ship with the installer and
 | S. Lipshitz, R. Wannamaker, J. Vanderkooy, ["Quantization and Dither: A Theoretical Survey"](https://www.aes.org/e-lib/browse.cfm?elib=7047), JAES 40, 1992 | Why and how integer output is dithered (triangular, one step). |
 | [RFC 7636](https://www.rfc-editor.org/rfc/rfc7636), "Proof Key for Code Exchange" | The sign-in to Spotify without a client secret ([Spotify's PKCE guide](https://developer.spotify.com/documentation/web-api/tutorials/code-pkce-flow)); its appendix B example is a test. |
 
+## Screenshots
+
+The screenshots in `docs/screenshots/real` were taken from a real Pyxee playing real music. The album art and artist
+images in them belong to their respective owners and are shown only to illustrate the app; they are not covered by
+Pyxee's MIT licence. The other screenshots use the demo backend's generated covers.
+
 Back to the [README](../README.md).

@@ -19,11 +19,16 @@ A gapless music player for Windows and Linux that plays music found online and t
 <br />
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/home-1280-dark.webp" />
-  <img src="docs/screenshots/home-1280-light.webp" alt="Pyxee's Home page: the song playing over its cover colours, Recently played below, and the player along the bottom" width="1280" />
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/real/home-1280-dark.webp" />
+  <img src="docs/screenshots/real/home-1280-light.webp" alt="Pyxee's Home page: the last song over its cover colours, Recently played below, and the player along the bottom" width="1280" />
 </picture>
 
-<sub>More screenshots, light and dark, in [docs/screenshots](docs/screenshots).</sub>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/real/now-playing-1280-dark.webp" />
+  <img src="docs/screenshots/real/now-playing-1280-light.webp" alt="Pyxee's Now Playing: the cover, the controls, and Up next beside them" width="1280" />
+</picture>
+
+<sub>Album art and artist images shown belong to their respective owners and appear only to show the app. More screenshots in [docs/screenshots](docs/screenshots).</sub>
 
 > [!NOTE]
 > Pyxee is a hobby project, not affiliated with YouTube or Google. It streams music from YouTube directly; [yt-dlp](https://github.com/yt-dlp/yt-dlp) is an optional fallback you can install from **Settings** -> **Updates**.
