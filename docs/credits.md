@@ -1,20 +1,53 @@
 # Credits
 
-Pyxee is MIT licensed. These projects made it possible or showed how:
+Pyxee is MIT licensed. These projects made it possible or showed how. The README lists the major ones; this is the whole
+list. The full licence notices of everything bundled ship with the installer and every release
+(`crates/app/licenses/THIRD_PARTY.txt`).
+
+## Built with
+
+| Project | What Pyxee takes from it |
+|---|---|
+| [Rust](https://www.rust-lang.org/), [Tauri 2](https://tauri.app/), [Svelte](https://svelte.dev/), [TypeScript](https://www.typescriptlang.org/), [Tailwind CSS](https://tailwindcss.com/) (MIT / Apache-2.0) | What the app is built with. |
+
+## Code in the app
+
+| Project | What Pyxee takes from it |
+|---|---|
+| [FFmpeg](https://ffmpeg.org) (LGPLv2.1) | Decoding, linked into the app. |
+| [ebur128](https://github.com/sdroege/ebur128) (MIT), a Rust port of [libebur128](https://github.com/jiixyj/libebur128) (MIT) | Integrated loudness and true-peak measurement, as a library. |
+| [Signalsmith Stretch](https://github.com/Signalsmith-Audio/signalsmith-stretch) (MIT), by Geraint Luff, through the [ssstretch](https://github.com/bmisiak/ssstretch) crate (MIT, Brian Misiak) and [cxx](https://github.com/dtolnay/cxx) (MIT or Apache-2.0, used under MIT) | Changing the tempo and the pitch of a song independently (**Settings** -> **Playback**), as a library compiled into the app. |
+| [realfft](https://github.com/HEnquist/realfft) (MIT), by Henrik Enquist, on [RustFFT](https://github.com/ejmahler/RustFFT) (MIT or Apache-2.0, used under MIT) | The FFT of the onset reading that automix's tempo and beats come from, as a library. |
+| [base64](https://github.com/marshallpierce/rust-base64) (MIT or Apache-2.0, used under MIT) and [getrandom](https://github.com/rust-random/getrandom) (MIT or Apache-2.0, used under MIT) | Reading the country out of a chart key, and the random verifier and state of the Spotify sign-in, as libraries. |
+| [Oklab](https://bottosson.github.io/posts/oklab/) by Björn Ottosson (public domain, also offered under MIT) | The perceptual colour space cover colours are found and rebuilt in; `lib/tonal.ts` uses its published conversion matrices. |
+
+## Fonts
+
+| Project | What Pyxee takes from it |
+|---|---|
+| [Google Sans Flex](https://github.com/google/fonts) by Google (SIL OFL 1.1, from the Google Fonts catalogue), packaged by [Fontsource](https://fontsource.org) | The heading typeface, bundled with the app. |
+
+## Services and data
 
 | Project | What Pyxee takes from it |
 |---|---|
 | [yt-dlp](https://github.com/yt-dlp/yt-dlp) (Unlicense; Windows build GPLv3+) | Optional and not included; if installed, it runs as a separate program for what YouTube's own endpoint does not answer (video, artist and playlist search, and songs it refuses). The player-client identities in `innertube.rs` follow its `INNERTUBE_CLIENTS` table. |
-| [YumaPlayer](https://github.com/MuwMx/YumaPlayer) and [ArchiveTune](https://github.com/rukamori/ArchiveTune) (GPL-3.0) | Ideas, checked against their behaviour: which player clients to try and in what order, the rule for spotting a short preview stream, skipping SponsorBlock ranges in a music player. **No source code of either is used.** |
+| [LRCLIB](https://lrclib.net) (server MIT) | Synced and plain lyrics. |
 | [SponsorBlock](https://sponsor.ajay.app) (data CC BY-NC-SA 4.0) | The marked ranges that **SponsorBlock** in **Settings** -> **Playback** steps over. Pyxee only reads them. |
-| [LRCLIB](https://lrclib.net) | Synced and plain lyrics. |
-| [ytmusicapi](https://github.com/sigma67/ytmusicapi) (MIT), by sigma67 | Where to look: the `params` of YouTube Music's Albums search tab and the `formData.selectedValues` country of the charts request. Pyxee's requests and parsers are its own and are tested against saved live answers (`crates/sources/src/testdata/charts-us.json`, `search-albums-radiohead.json`, `station-radiohead.json`). **No source code is used.** |
 | [Spotify Web API](https://developer.spotify.com/documentation/web-api) | The names and songs of your own playlists and Liked Songs, read with your own Spotify app (`/me/playlists`, `/playlists/{id}/items`, `/me/tracks`), following the [February 2026 changes](https://developer.spotify.com/documentation/web-api/tutorials/february-2026-migration-guide) and the [redirect URI rules](https://developer.spotify.com/documentation/web-api/concepts/redirect_uri) (a loopback `http://127.0.0.1` with any port). Nothing is played from Spotify. |
-| [RFC 7636](https://www.rfc-editor.org/rfc/rfc7636), "Proof Key for Code Exchange" | The sign-in to Spotify without a client secret ([Spotify's PKCE guide](https://developer.spotify.com/documentation/web-api/tutorials/code-pkce-flow)); its appendix B example is a test. |
-| [base64](https://github.com/marshallpierce/rust-base64) (MIT or Apache-2.0, used under MIT) and [getrandom](https://github.com/rust-random/getrandom) (MIT or Apache-2.0, used under MIT) | Reading the country out of a chart key, and the random verifier and state of the Spotify sign-in, as libraries. |
-| [ebur128](https://github.com/sdroege/ebur128) (MIT), a Rust port of [libebur128](https://github.com/jiixyj/libebur128) (MIT) | Integrated loudness and true-peak measurement, as a library. |
-| [Signalsmith Stretch](https://github.com/Signalsmith-Audio/signalsmith-stretch) (MIT), by Geraint Luff, through the [ssstretch](https://github.com/bmisiak/ssstretch) crate (MIT, Brian Misiak) and [cxx](https://github.com/dtolnay/cxx) (MIT or Apache-2.0, used under MIT) | Changing the tempo and the pitch of a song independently (**Settings** -> **Playback**), as a library compiled into the app. |
-| [realfft](https://github.com/HEnquist/realfft) (MIT), by Henrik Enquist, on [RustFFT](https://github.com/ejmahler/RustFFT) (MIT or Apache-2.0, used under MIT) | The FFT of the onset reading that automix's tempo and beats come from, as a library. |
+
+## Ideas and references (no code)
+
+| Project | What Pyxee takes from it |
+|---|---|
+| [YumaPlayer](https://github.com/MuwMx/YumaPlayer) and [ArchiveTune](https://github.com/rukamori/ArchiveTune) (GPL-3.0) | Ideas, checked against their behaviour: which player clients to try and in what order, the rule for spotting a short preview stream, skipping SponsorBlock ranges in a music player. **No source code of either is used.** |
+| [ytmusicapi](https://github.com/sigma67/ytmusicapi) (MIT), by sigma67 | Where to look: the `params` of YouTube Music's Albums search tab and the `formData.selectedValues` country of the charts request. Pyxee's requests and parsers are its own and are tested against saved live answers (`crates/sources/src/testdata/charts-us.json`, `search-albums-radiohead.json`, `station-radiohead.json`). **No source code is used.** |
+| [HCT, "The science of color and design"](https://material.io/blog/science-of-color-design) (Material Design, Google) | The idea behind the tonal palettes: take tone to be CIE L*, so the contrast of two colours is fixed by their tones whatever the hue. Pyxee pairs that with OKLCH hue and chroma; no Material code is used. |
+
+## Methods: papers and specifications
+
+| Source | What Pyxee takes from it |
+|---|---|
 | D. P. W. Ellis, ["Beat Tracking by Dynamic Programming"](https://doi.org/10.1080/09298210701653344), JNMR 36(1), 2007 | The tempo preference and the dynamic-programming beat tracker of automix (`analysis.rs`). |
 | S. Böck, F. Krebs, M. Schedl, ["Evaluating the Online Capabilities of Onset Detection Methods"](https://ismir2012.ismir.net/event/papers/049_ISMIR_2012.pdf), ISMIR 2012 | The onset strength: log-filtered spectral flux. |
 | O. Lartillot, T. Eerola, P. Toiviainen, J. Fornari, ["Multi-feature modeling of pulse clarity"](https://ismir2008.ismir.net/papers/ISMIR2008_181.pdf), ISMIR 2008 | How sure the beat reading is: the autocorrelation at the beat period. |
@@ -22,10 +55,6 @@ Pyxee is MIT licensed. These projects made it possible or showed how:
 | G. Luff, ["Designing a straightforward limiter"](https://signalsmith-audio.co.uk/writing/2022/limiter/), Signalsmith Audio, 2022 | The lookahead limiter of automix: a minimum hold followed by a moving average of the same length. |
 | [EBU R 128](https://tech.ebu.ch/publications/r128), [ITU-R BS.1770](https://www.itu.int/rec/R-REC-BS.1770) | How loudness and true peak are defined; the broadcast target (-23 LUFS) and peak ceiling (-1 dBTP). |
 | S. Lipshitz, R. Wannamaker, J. Vanderkooy, ["Quantization and Dither: A Theoretical Survey"](https://www.aes.org/e-lib/browse.cfm?elib=7047), JAES 40, 1992 | Why and how integer output is dithered (triangular, one step). |
-| [Oklab](https://bottosson.github.io/posts/oklab/) by Björn Ottosson (public domain, also offered under MIT) | The perceptual colour space cover colours are found and rebuilt in; `lib/tonal.ts` uses its published conversion matrices. |
-| [HCT, "The science of color and design"](https://material.io/blog/science-of-color-design) (Material Design, Google) | The idea behind the tonal palettes: take tone to be CIE L*, so the contrast of two colours is fixed by their tones whatever the hue. Pyxee pairs that with OKLCH hue and chroma; no Material code is used. |
-| [Google Sans Flex](https://github.com/google/fonts) by Google (SIL OFL 1.1, from the Google Fonts catalogue), packaged by [Fontsource](https://fontsource.org) | The heading typeface, bundled with the app. |
-| [FFmpeg](https://ffmpeg.org) (LGPLv2.1) | Decoding, linked into the app. |
-| [Rust](https://www.rust-lang.org/), [Tauri 2](https://tauri.app/), [Svelte](https://svelte.dev/), [Tailwind CSS](https://tailwindcss.com/) | What the app is built with. |
+| [RFC 7636](https://www.rfc-editor.org/rfc/rfc7636), "Proof Key for Code Exchange" | The sign-in to Spotify without a client secret ([Spotify's PKCE guide](https://developer.spotify.com/documentation/web-api/tutorials/code-pkce-flow)); its appendix B example is a test. |
 
-The full licence notices of everything bundled ship with the installer and every release. Back to the [README](../README.md).
+Back to the [README](../README.md).
