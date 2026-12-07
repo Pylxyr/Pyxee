@@ -4892,7 +4892,10 @@ mark.hit {
   padding: 0;
   list-style: none;
 }
-@container home (min-width: 820px) {
+.chart-box {
+  container: chart / inline-size;
+}
+@container chart (min-width: 820px) {
   .chart {
     grid-auto-flow: column;
     grid-template-columns: repeat(2, minmax(0, 1fr));

@@ -682,7 +682,10 @@ describe('search', () => {
     expect(nav.route).toBe('artist');
     expect(screen.getByRole('heading', { name: 'Demo Artist' })).toBeTruthy();
     expect(screen.getByText('1.2M monthly audience')).toBeTruthy();
-    expect(screen.getByRole('list', { name: 'Top songs by Demo Artist' })).toBeTruthy();
+    // Top songs are a ranking, numbered like Home's On repeat; a rank plays from that song.
+    const chart = screen.getByRole('list', { name: 'Top songs by Demo Artist' });
+    expect(within(chart).getAllByRole('listitem').map((li) => li.querySelector('.chart-rank')?.textContent)).toEqual(['01', '02', '03']);
+    expect(within(chart).getByRole('button', { name: `Play ${DEMO_TRACKS[1]!.title}` })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Open First Album' })).toBeTruthy();
     expect(screen.getByTestId('artist-about').textContent).toContain('A demo artist.');
     // The banner shows the whole picture (contained, never cropped) over a blurred copy of itself.

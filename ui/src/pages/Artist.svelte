@@ -18,7 +18,8 @@
   import SectionHead from '../components/SectionHead.svelte';
   import Skeleton from '../components/Skeleton.svelte';
   import Thumb from '../components/Thumb.svelte';
-  import TrackList from '../components/TrackList.svelte';
+  import RankChart from '../components/RankChart.svelte';
+  import { usePageTint } from '$lib/pagetint.svelte';
 
   // The page is made for one artist (App draws it again, from scratch, when another is opened). When only the name is
   // known the id is looked up first; a name YouTube Music has no artist for shows that name's songs in a search instead.
@@ -59,6 +60,8 @@
   });
 
   const top = $derived(page?.top ?? []);
+  // The page takes its tint from the artist's own picture (their first top song's cover without one).
+  usePageTint(() => page?.banner ?? top[0]?.thumbnail ?? null);
 
   function play(shuffle: boolean) {
     if (top.length === 0) return;
@@ -134,7 +137,7 @@
 
       {#if top.length > 0}
         <SectionHead count={top.length}>Top songs</SectionHead>
-        <TrackList label="Top songs by {page.name}" tracks={top} onplay={(i) => player.playTracks(top, i)} />
+        <RankChart label="Top songs by {page.name}" tracks={top} onplay={(i) => player.playTracks(top, i)} />
       {/if}
 
       {#each page.shelves as shelf (shelf.id)}

@@ -10,7 +10,7 @@
   import { Loaded } from '$lib/loaded.svelte';
   import { heroTones } from '$lib/color';
   import { coverColorsOf } from '$lib/covercolors.svelte';
-  import { artistOf, formatTime, titleOf } from '$lib/format';
+  import { artistOf, titleOf } from '$lib/format';
   import { look } from '$lib/look.svelte';
   import type { HomeDto } from '$lib/bindings/HomeDto';
   import type { TrackDto } from '$lib/bindings/TrackDto';
@@ -24,6 +24,8 @@
   import SectionHead from '../components/SectionHead.svelte';
   import Skeleton from '../components/Skeleton.svelte';
   import Thumb from '../components/Thumb.svelte';
+  import RankChart from '../components/RankChart.svelte';
+  import { usePageTint } from '$lib/pagetint.svelte';
   import Wash from '../components/Wash.svelte';
   import TrackList from '../components/TrackList.svelte';
 
@@ -97,14 +99,7 @@
   });
   // The top of the page takes a tint from the cover of the song in the top card (the one colour on the page that is not the
   // accent); it is a custom property on the root that the page's background reads, and it is removed when Home goes away.
-  const tintColors = coverColorsOf(() => hero?.track.thumbnail ?? null);
-  $effect(() => {
-    const tone = tintColors.value ? heroTones(tintColors.value).a : null;
-    const root = document.documentElement;
-    if (tone) root.style.setProperty('--page-tint', tone);
-    else root.style.removeProperty('--page-tint');
-    return () => root.style.removeProperty('--page-tint');
-  });
+  usePageTint(() => hero?.track.thumbnail ?? null);
   function seeHistory() {
     nav.libraryTab = 'history';
     nav.go('library');
@@ -185,18 +180,7 @@
           {/snippet}
         </SectionHead>
         <!-- A chart: the songs you come back to most, numbered, two columns when the page is wide enough. -->
-        <ol class="chart" aria-label="On repeat" style="--rows:{Math.ceil(favourites.length / 2)}">
-          {#each favourites as t, i (t.key)}
-            <li oncontextmenu={(e) => openTrackMenu(t, { event: e, opener: e.currentTarget.querySelector<HTMLElement>('button') })}>
-              <button class="chart-row" aria-label="Play {titleOf(t)}" onclick={() => void playPick(favourites, i)}>
-                <span class="chart-rank nums" aria-hidden="true">{String(i + 1).padStart(2, '0')}</span>
-                <span class="chart-art"><Thumb src={t.thumbnail} seed={t.key} size={48} fill rounded="r-sm" /></span>
-                <span class="chart-text"><span class="chart-title truncate" dir="auto">{titleOf(t)}</span><span class="chart-artist truncate" dir="auto">{artistOf(t)}</span></span>
-                <span class="chart-time nums">{formatTime(t.durationMs)}</span>
-              </button>
-            </li>
-          {/each}
-        </ol>
+        <RankChart label="On repeat" tracks={favourites} onplay={(i) => void playPick(favourites, i)} />
       </section>
     {/if}
     </div>
