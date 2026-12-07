@@ -468,7 +468,7 @@ $script:UiBefore = @{ Components = 35; SvelteLines = 2528; CssLines = 252; TsLin
 # each of these by name and fails when one did not run (renamed or removed) or did not pass.
 $script:UiNamedTests = @(
   @{ File = 'App.test.ts'; Names = @(
-    'uses the bottom bar when narrow, with the four destinations',
+    'uses the navigation island when narrow, with the four destinations',
     'wide layout puts the wordmark, the four destinations and Settings in a sidebar, the search on top and the player along the bottom',
     'the wide layout shows what plays on the deck (transport, seek) and Up next in the lane, with a way to play from it',
     'marks the song that is playing in every list it appears in') },
@@ -1125,7 +1125,7 @@ if ($Manual) {
     @('app-no-discord-id-field', 'Settings has no Discord application ID field, and (with the Discord desktop app running and the Discord option on) "Listening to Pyxee" still shows your song in Discord?'),
     @('ui-wide', 'UI: maximise the window (1280 px or wider). Is there a sidebar on the left (the search box, Home, Explore, Library, Queue, your playlists, Settings), the player bar along the bottom (transport, the song with its seek line under it, volume) and, from 1440 px, the Now playing panel (large cover, Up next) on the right, and nothing cut off or overlapping?'),
     @('ui-medium', 'UI: make the window about 1000 px wide. Does the sidebar still fit (the fold button next to the name turns it into icons only, with a tooltip on each; the search icon unfolds it), does the queue button open the Now playing panel as a drawer, and is the song list still easy to read?'),
-    @('ui-narrow', 'UI: make the window about 400 px wide. Are the sidebar and the Now playing panel gone, a one-line player (dock) above the bottom bar, Settings at the top right, and does tapping the dock open Now Playing?'),
+    @('ui-narrow', 'UI: make the window about 400 px wide. Are the sidebar and the Now playing panel gone, a one-line player (dock) at the foot with the navigation island floating above it, Settings at the top right, does tapping the dock open Now Playing, and can the island be dragged to a corner or a side, snapping there?'),
     @('ui-smallest', 'UI: make the window as small as it goes (360 x 560). Is there no sideways scroll bar and nothing important cut off, on Home and on a song list?'),
     @('ui-views', 'UI: open Home, Explore, Library (all four tabs), Queue, a playlist and a search. Does every view keep its title at the top while the list scrolls, and do the column names (#, Title, Artist, Time) line up with the rows?'),
     @('ui-playing-mark', 'UI: play a song and look at every list it is in. Does its row show moving bars and an accent-coloured title, and do the bars stand still when you pause?'),

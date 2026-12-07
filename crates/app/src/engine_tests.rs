@@ -1917,7 +1917,14 @@ fn a_song_is_measured_while_it_plays_and_starts_at_the_right_level_ever_after() 
     let leveling = Leveling::default();
 
     // The first time nothing is known: it starts as it is, and eases to the target once it has been measured.
-    let first = play_tone(&analyzer, &leveling, |_| {});
+    // Measuring runs on its own thread while the rig's device takes audio by the wall clock; on a slow machine (a CI
+    // runner, a debug build) it could finish only after the song had played, so the device waits for it here, mid-song.
+    let first = play_tone(&analyzer, &leveling, |_| {
+        let until = Instant::now() + Duration::from_secs(60);
+        while analyzer.get(&tone_identity()).is_none() && Instant::now() < until {
+            sleep(Duration::from_millis(10));
+        }
+    });
     let measured = analyzer
         .get(&tone_identity())
         .expect("the stream was measured once it had arrived");
