@@ -2426,7 +2426,7 @@ esac"#,
             let s = YtDlpSource::new(&script)
                 .with_gate(GateConfig::NONE)
                 .with_music_endpoint(&url);
-            assert_eq!(s.supported_filters().len(), 5);
+            assert_eq!(s.supported_filters().len(), 6); // YouTube Music answers albums too
             assert!(s.search("neon", SearchFilter::Songs).is_ok());
             assert_eq!(runs_logged(&log), 1);
         }
