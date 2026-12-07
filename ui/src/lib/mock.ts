@@ -23,6 +23,9 @@ import type { SleepStatusDto } from './bindings/SleepStatusDto';
 import type { ArtistDto } from './bindings/ArtistDto';
 import type { ExploreShelfDto } from './bindings/ExploreShelfDto';
 import type { GenreDto } from './bindings/GenreDto';
+import type { ChartsDto } from './bindings/ChartsDto';
+import type { SpotifyPlaylistDto } from './bindings/SpotifyPlaylistDto';
+import type { SpotifyStatusDto } from './bindings/SpotifyStatusDto';
 import type { FilterInfoDto } from './bindings/FilterInfoDto';
 import type { SearchFilterDto } from './bindings/SearchFilterDto';
 import type { SearchItemDto } from './bindings/SearchItemDto';
@@ -364,10 +367,12 @@ export class MockBackend extends MockLibrary implements Backend {
   async flyoutOpenMain() { this.trayCalls.push('flyoutOpenMain'); }
   async miniToggle() { this.trayCalls.push('miniToggle'); }
   async mainShow() { this.trayCalls.push('mainShow'); }
+  /** Filters this demo source pretends not to support (a search with one is refused), to test how the UI says so. */
+  unsupportedFilters: SearchFilterDto[] = [];
   async searchFilters(): Promise<FilterInfoDto[]> {
     return (['all', 'songs', 'videos', 'albums', 'artists', 'playlists'] as SearchFilterDto[]).map((filter) => ({
       filter,
-      supported: filter !== 'albums',
+      supported: !this.unsupportedFilters.includes(filter),
     }));
   }
   /** Set to make `relatedGet` reject, e.g. `{ kind: 'offline', message: '...' }`. */
@@ -438,7 +443,8 @@ export class MockBackend extends MockLibrary implements Backend {
       { kind: 'playlists', id: 'artist-1', title: 'Albums', playlists: [{ id: 'OLAK5uy_demo', title: 'First Album', subtitle: '2021', thumbnail: null }] },
       { kind: 'songs', id: 'artist-2', title: 'Videos', tracks: DEMO_TRACKS.slice(3, 5) },
     ],
-    similar: [{ id: 'UC-other', name: 'Other Artist', subtitle: '2.8M monthly audience', thumbnail: null }],
+    similar: [{ id: 'UC-other', name: 'Other Artist', subtitle: '2.8M monthly audience', thumbnail: null, station: null }],
+    station: 'RDEMdemo1',
   };
   async artistFind(name: string): Promise<string | null> {
     this.artistFindCalls.push(name);
@@ -449,6 +455,93 @@ export class MockBackend extends MockLibrary implements Backend {
     this.artistCalls.push(id);
     if (this.artistFailure) throw this.artistFailure;
     return clone({ ...this.artistPage, id });
+  }
+  /** Set to make `chartsGet` reject, e.g. `{ kind: 'offline', message: '...' }`. */
+  chartsFailure: unknown = null;
+  /** Every `chartsGet` call (`null`: the country YouTube picks). */
+  chartsCalls: (string | null)[] = [];
+  chartCountries = [
+    { code: 'ZZ', name: 'Global' },
+    { code: 'DE', name: 'Germany' },
+    { code: 'JP', name: 'Japan' },
+    { code: 'US', name: 'United States' },
+  ];
+  async chartsGet(country: string | null): Promise<ChartsDto> {
+    this.chartsCalls.push(country);
+    if (this.chartsFailure) throw this.chartsFailure;
+    const picked = this.chartCountries.find((c) => c.code === (country ?? 'US')) ?? { code: 'ZZ', name: 'Global' };
+    return clone({
+      country: picked,
+      countries: this.chartCountries,
+      shelves: [
+        {
+          kind: 'playlists',
+          id: 'charts-0',
+          title: 'Video charts',
+          playlists: [
+            { id: `PLtop-${picked.code}`, title: `Top 100 Music Videos ${picked.name}`, subtitle: 'YouTube Music', thumbnail: null },
+            { id: `PLtrend-${picked.code}`, title: `Trending 20 ${picked.name}`, subtitle: 'YouTube Music', thumbnail: null },
+          ],
+        },
+        {
+          kind: 'artists',
+          id: 'charts-1',
+          title: 'Top artists',
+          artists: [
+            { id: 'UC-demo', name: 'Demo Artist', subtitle: '12.4M views', thumbnail: null, station: 'RDEMdemo1' },
+            { id: 'UC-other', name: 'Other Artist', subtitle: '8.1M views', thumbnail: null, station: null },
+          ],
+        },
+      ],
+    } satisfies ChartsDto);
+  }
+  /** Set to make `stationGet` reject. */
+  stationFailure: unknown = null;
+  /** Every `stationGet` call. */
+  stationCalls: { id: string; count: number }[] = [];
+  async stationGet(id: string, count: number): Promise<TrackDto[]> {
+    this.stationCalls.push({ id, count });
+    if (this.stationFailure) throw this.stationFailure;
+    return DEMO_TRACKS.slice(0, Math.min(count, DEMO_TRACKS.length));
+  }
+  spotify: SpotifyStatusDto = { clientId: null, connected: false, signingIn: false, kept: true };
+  /** Set to make `spotifyConnect`, `spotifyPlaylists` or `spotifyImport` reject with this sentence. */
+  spotifyFailure: string | null = null;
+  spotifyLists: SpotifyPlaylistDto[] = [
+    { id: 'liked', name: 'Liked Songs', owner: 'You', total: 3, image: null },
+    { id: '37i9dQZF1DXcBWIGoYBM5M', name: 'Road trip', owner: 'You', total: 2, image: null },
+    { id: '1a2b3c4d5e6f7g8h9i0j', name: 'Followed mix', owner: 'Someone else', total: null, image: null },
+  ];
+  /** Every `spotifyImport` call. */
+  spotifyImports: { id: string; name: string }[] = [];
+  async spotifyStatus() { return { ...this.spotify }; }
+  async spotifyConnect(clientId: string) {
+    const id = clientId.trim().toLowerCase();
+    if (!/^[0-9a-f]{32}$/.test(id)) throw "A client id is the 32 letters and digits that Spotify's developer dashboard shows for your app.";
+    // Like the app: the id is saved before the browser opens, so a failed sign-in keeps it.
+    this.spotify = { ...this.spotify, clientId: id };
+    if (this.spotifyFailure) throw this.spotifyFailure;
+    this.spotify = { ...this.spotify, connected: true };
+    return { ...this.spotify };
+  }
+  async spotifyDisconnect() {
+    this.spotify = { ...this.spotify, connected: false };
+    return { ...this.spotify };
+  }
+  async spotifyPlaylists() {
+    if (this.spotifyFailure) throw this.spotifyFailure;
+    if (!this.spotify.connected) throw 'Connect Spotify first, in Settings > Connections.';
+    return clone(this.spotifyLists);
+  }
+  async spotifyImport(id: string, name: string): Promise<ImportedPlaylistDto> {
+    this.spotifyImports.push({ id, name });
+    if (this.spotifyFailure) throw this.spotifyFailure;
+    const list = this.spotifyLists.find((l) => l.id === id);
+    const songs = DEMO_TRACKS.slice(0, list?.total ?? 0);
+    if (songs.length === 0) throw 'That playlist has no songs Pyxee can look up.';
+    songs.forEach((_, i) => this.emitImportProgress({ done: i + 1, total: songs.length }));
+    const made = await this.playlistCreate(name, songs);
+    return { id: made, name, songs: songs.length, skipped: 0, stopped: null };
   }
   async playlistTracksGet(id: string): Promise<TrackDto[]> {
     this.playlistCalls.push(id);
@@ -467,11 +560,15 @@ export class MockBackend extends MockLibrary implements Backend {
     if (q.startsWith('!offline')) throw { kind: 'offline', message: "You're offline, or the music service can't be reached." };
     if (q.startsWith('!ratelimit')) throw { kind: 'rateLimited', message: 'The music service is limiting requests right now. Try again in a moment.' };
     if (q.startsWith('!missing')) throw { kind: 'toolMissing', message: 'yt-dlp was not found. Check that it is installed or set its path.' };
-    if (filter === 'albums') throw { kind: 'unsupported', message: 'Album search is not supported by this source yet.' };
+    if (this.unsupportedFilters.includes(filter)) throw { kind: 'unsupported', message: 'This search is not supported by this source.' };
     const hits = DEMO_TRACKS.filter((t) => `${t.title} ${t.artist}`.toLowerCase().includes(q));
     let items: SearchItemDto[];
     if (filter === 'artists') {
       items = [...new Set(hits.map((t) => t.artist))].map((name) => ({ type: 'artist', key: `demo-artist:${name}`, name, thumbnail: null }));
+    } else if (filter === 'albums') {
+      items = [...new Set(hits.map((t) => t.artist))].map((artist, i) => ({
+        type: 'album', key: `yt-album:OLAK5uy_demo${i}`, title: `${artist} essentials`, artist, subtitle: 'Album • 2024', thumbnail: null,
+      }));
     } else if (filter === 'playlists') {
       items = hits.length ? [{ type: 'playlist', key: 'demo-playlist:1', title: `${query.trim()} mix`, uploader: 'Pyxee demo', thumbnail: null }] : [];
     } else {

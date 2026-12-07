@@ -27,6 +27,7 @@ mod session;
 mod shell;
 mod sim;
 mod sponsor;
+mod spotify;
 mod state;
 mod tools;
 mod updater;
@@ -300,6 +301,7 @@ fn main() {
             app.manage(shell::ShellState::load(
                 data_dir.as_ref().map(|d| d.join("shell.json")),
             ));
+            app.manage(spotify::SpotifyState::default());
             app.manage(shell::UiPrefsState::load(
                 data_dir
                     .as_ref()
@@ -347,12 +349,19 @@ fn main() {
             commands::link_track,
             playlist_file::playlist_export,
             playlist_file::playlist_import,
+            spotify::spotify_status,
+            spotify::spotify_connect,
+            spotify::spotify_disconnect,
+            spotify::spotify_playlists,
+            spotify::spotify_import,
             commands::related_get,
             commands::explore_get,
             commands::genres_get,
             commands::genre_get,
             commands::playlist_tracks_get,
             commands::artist_get,
+            commands::charts_get,
+            commands::station_get,
             commands::artist_find,
             updater::update_check_app,
             updater::update_install_app,

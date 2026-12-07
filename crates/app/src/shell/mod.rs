@@ -14,6 +14,7 @@ mod sleep;
 mod tray;
 mod tray_buttons;
 mod trim;
+pub mod vault;
 mod webview_power;
 pub use webview_power::{emit_awake, emit_noted};
 

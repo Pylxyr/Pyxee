@@ -2,10 +2,10 @@
 #![allow(clippy::needless_pass_by_value)]
 
 use crate::dto::{
-    AddResultDto, ArtistDto, CommandDto, ExploreShelfDto, FilterInfoDto, GenreDto, HistoryItemDto,
-    HomeDto, LibrarySnapshotDto, LogInfoDto, PerfReportDto, PlayerStateDto, PlaylistDto,
-    PlaylistSnapshotDto, RemovedEntryDto, SearchErrorDto, SearchFilterDto, SearchItemDto,
-    SearchResponseDto, TrackDto, WindowInfoDto, state_dto,
+    AddResultDto, ArtistDto, ChartsDto, CommandDto, ExploreShelfDto, FilterInfoDto, GenreDto,
+    HistoryItemDto, HomeDto, LibrarySnapshotDto, LogInfoDto, PerfReportDto, PlayerStateDto,
+    PlaylistDto, PlaylistSnapshotDto, RemovedEntryDto, SearchErrorDto, SearchFilterDto,
+    SearchItemDto, SearchResponseDto, TrackDto, WindowInfoDto, state_dto,
 };
 use crate::sim::catalog;
 use crate::state::{AppState, now_ms, publish, with_library};
@@ -223,6 +223,43 @@ pub async fn artist_get(
             message: e.to_string(),
         })?
         .map(|page| ArtistDto::from(&page))
+        .map_err(|e| SearchErrorDto::from(&e))
+}
+
+/// `YouTube` Music's charts for `country` (an ISO code, `ZZ` for the world; none: the country it picks for the network).
+/// The listener opened them, so not at background priority.
+#[tauri::command]
+pub async fn charts_get(
+    state: State<'_, AppState>,
+    country: Option<String>,
+) -> Result<ChartsDto, SearchErrorDto> {
+    let source = std::sync::Arc::clone(&state.source);
+    tauri::async_runtime::spawn_blocking(move || source.charts(country.as_deref()))
+        .await
+        .map_err(|e| SearchErrorDto {
+            kind: crate::dto::SearchErrorKind::Other,
+            message: e.to_string(),
+        })?
+        .map(|charts| ChartsDto::from(&charts))
+        .map_err(|e| SearchErrorDto::from(&e))
+}
+
+/// The songs of a station, to play: an artist's (`RDEM...`), or the radio of a playlist or release (its playlist id).
+#[tauri::command]
+pub async fn station_get(
+    state: State<'_, AppState>,
+    id: String,
+    count: u32,
+) -> Result<Vec<TrackDto>, SearchErrorDto> {
+    let source = std::sync::Arc::clone(&state.source);
+    let count = count.clamp(1, 50) as usize;
+    tauri::async_runtime::spawn_blocking(move || source.station(&id, count))
+        .await
+        .map_err(|e| SearchErrorDto {
+            kind: crate::dto::SearchErrorKind::Other,
+            message: e.to_string(),
+        })?
+        .map(|tracks| tracks.iter().map(TrackDto::from).collect())
         .map_err(|e| SearchErrorDto::from(&e))
 }
 

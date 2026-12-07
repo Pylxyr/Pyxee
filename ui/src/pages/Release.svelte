@@ -4,8 +4,10 @@
   import { player } from '$lib/player.svelte';
   import { messageOf, toSearchError } from '$lib/backend';
   import { Loaded } from '$lib/loaded.svelte';
+  import { playStation } from '$lib/radio';
   import type { TrackDto } from '$lib/bindings/TrackDto';
   import Button from '../components/Button.svelte';
+  import Icon from '../components/Icon.svelte';
   import EmptyState from '../components/EmptyState.svelte';
   import PageHeader from '../components/PageHeader.svelte';
   import ScrollPage from '../components/ScrollPage.svelte';
@@ -13,7 +15,7 @@
   import Thumb from '../components/Thumb.svelte';
   import TrackList from '../components/TrackList.svelte';
 
-  // An album, single or EP from an artist page. App draws this page again, from scratch, for each release opened.
+  // An album, single or EP (from an artist page or an album search result), or a playlist from search. App draws this page again, from scratch, for each release opened.
   const release = nav.release;
   const source = new Loaded<TrackDto[]>();
   const tracks = $derived(source.data ?? []);
@@ -50,6 +52,8 @@
       {#snippet actions()}
         <Button variant="primary" disabled={tracks.length === 0} onclick={() => play(false)}>Play</Button>
         <Button disabled={tracks.length === 0} onclick={() => play(true)}>Shuffle</Button>
+        <!-- Songs like this release's, from YouTube Music's radio of it; its first song starts a radio when there is none. -->
+        <Button disabled={!release} onclick={() => release && void playStation(release.id, `${release.title} radio`, tracks[0])}><Icon name="radio" size={16} />Radio</Button>
       {/snippet}
     </PageHeader>
   {/snippet}

@@ -130,4 +130,28 @@ describe('ExploreStore', () => {
     expect(s.selectedGenre).toEqual(second);
     expect(s.genreShelves.map((x) => x.id)).not.toContain('late');
   });
+
+  it('charts: an older answer is dropped, a country is asked once, and the picked one is remembered', async () => {
+    const m = new MockBackend();
+    const gates = new Map<string, () => void>();
+    const real = m.chartsGet.bind(m);
+    m.chartsGet = (country) => new Promise((resolve) => gates.set(String(country), () => resolve(real(country))));
+    const saved = new Map<string, string>();
+    const s = new ExploreStore({ getItem: (k) => saved.get(k) ?? null, setItem: (k, v) => void saved.set(k, v) });
+    const slow = s.openCharts(m as Backend, 'DE');
+    const fast = s.openCharts(m as Backend, 'JP');
+    gates.get('JP')!();
+    await fast;
+    gates.get('DE')!();
+    await slow;
+    expect(s.charts?.country?.code).toBe('JP');
+    expect(saved.get('pyxee.chartsCountry')).toBe('JP');
+    m.chartsGet = real;
+    const before = m.chartsCalls.length;
+    await s.openCharts(m as Backend, 'JP');
+    expect(m.chartsCalls.length).toBe(before);
+    // A new store starts on the country picked last.
+    expect(new ExploreStore({ getItem: (k) => saved.get(k) ?? null, setItem: () => {} }).chartsCountry).toBe('JP');
+    expect(new ExploreStore({ getItem: () => 'not a country', setItem: () => {} }).chartsCountry).toBeNull();
+  });
 });

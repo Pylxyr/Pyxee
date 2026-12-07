@@ -32,6 +32,8 @@ souvlaki = { version = "0.9.3", default-features = false, features = ["use_zbus"
 discord-rich-presence = "1.1.0"
 md-5 = "0.11.0"
 sha2.workspace = true
+base64.workspace = true
+getrandom = "0.4.3"
 tauri-plugin-dialog = "2.9.0"
 
 [target.'cfg(windows)'.dependencies]

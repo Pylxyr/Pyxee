@@ -11,7 +11,8 @@ use std::time::{Duration, Instant};
 
 /// Songs whose ranges are kept: enough for a long queue and the songs just played.
 const KEEP: usize = 96;
-/// After a failed lookup the same song is not asked for again for this long (a rate limit is not hammered).
+/// After a failed lookup the same song is not asked for again for this long, and after the server said to slow down
+/// no song is (a rate limit is not hammered).
 const RETRY_AFTER: Duration = Duration::from_secs(60);
 
 type Fetcher =
@@ -36,6 +37,8 @@ struct Inner {
     version: AtomicU64,
     config: Mutex<Config>,
     slots: Mutex<(HashMap<String, Slot>, VecDeque<String>)>,
+    /// Until when nothing is asked, after the server answered that requests are coming too fast.
+    cooling: Mutex<Option<Instant>>,
     fetch: Box<Fetcher>,
 }
 
@@ -65,6 +68,7 @@ impl SponsorBlock {
                 version: AtomicU64::new(0),
                 config: Mutex::new(Config::default()),
                 slots: Mutex::new((HashMap::new(), VecDeque::new())),
+                cooling: Mutex::new(None),
                 fetch,
             }),
         }
@@ -102,12 +106,17 @@ impl SponsorBlock {
         self.inner.on.load(Ordering::SeqCst) && !lock(&self.inner.config).categories.is_empty()
     }
 
-    /// Starts the lookup for the song `key` unless it is off, not a `YouTube` song, or already known or being looked up.
+    /// Starts the lookup for the song `key` unless it is off, not a `YouTube` song, already known or being looked up,
+    /// failed less than a minute ago, or the server asked for a pause. Cheap when there is nothing to do: the engine
+    /// calls it for the song that plays on every poll, so a lookup that failed is tried again by itself.
     pub fn want(&self, key: &str, length_ms: Option<u64>) {
         let Some(id) = sponsorblock::video_id_of(key) else {
             return;
         };
         if !self.enabled() {
+            return;
+        }
+        if lock(&self.inner.cooling).is_some_and(|until| Instant::now() < until) {
             return;
         }
         {
@@ -152,6 +161,9 @@ impl SponsorBlock {
                     }
                     Err(e) => {
                         log::info!("sponsorblock: no ranges for {key} ({e})");
+                        if e == SourceError::RateLimited {
+                            *lock(&this.inner.cooling) = Some(Instant::now() + RETRY_AFTER);
+                        }
                         s.0.insert(key, Slot::Failed(Instant::now()));
                     }
                 }
@@ -292,6 +304,51 @@ mod tests {
         sb.want(KEY, None);
         std::thread::sleep(Duration::from_millis(100));
         assert!(sb.segments(KEY).is_none());
+    }
+
+    #[test]
+    fn a_lookup_that_failed_a_while_ago_is_tried_again() {
+        let (sb, calls) = counting(Ok(vec![seg(1_000, 2_000)]));
+        sb.configure(true, &cats(), "");
+        let long_ago = Instant::now()
+            .checked_sub(RETRY_AFTER + Duration::from_secs(1))
+            .unwrap();
+        lock(&sb.inner.slots)
+            .0
+            .insert(KEY.to_string(), Slot::Failed(long_ago));
+        sb.want(KEY, None);
+        assert!(wait_for(&sb, KEY).is_some());
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn a_rate_limit_holds_back_the_lookups_of_every_song_for_a_while() {
+        let (sb, calls) = counting(Err(SourceError::RateLimited));
+        sb.configure(true, &cats(), "");
+        sb.want(KEY, None);
+        for _ in 0..200 {
+            if lock(&sb.inner.cooling).is_some() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        sb.want("yt:aaaaaaaaaaa", None);
+        sb.want("yt:bbbbbbbbbbb", None);
+        std::thread::sleep(Duration::from_millis(50));
+        assert_eq!(calls.load(Ordering::SeqCst), 1, "nothing else was asked");
+        // Once the pause is over, songs are asked again.
+        *lock(&sb.inner.cooling) = Instant::now().checked_sub(Duration::from_secs(1));
+        sb.want("yt:aaaaaaaaaaa", None);
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+        // Any other failure pauses nothing but that song.
+        let (sb, calls) = counting(Err(SourceError::Offline));
+        sb.configure(true, &cats(), "");
+        sb.want(KEY, None);
+        std::thread::sleep(Duration::from_millis(100));
+        sb.want("yt:aaaaaaaaaaa", None);
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
     }
 
     #[test]

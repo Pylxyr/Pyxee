@@ -80,6 +80,8 @@ export function withoutJunk(shelves: ExploreShelfDto[]): ExploreShelfDto[] {
     } else if (shelf.kind === 'albums') {
       const albums = shelf.albums.filter((a) => !isJunk(a.title, a.artist));
       if (albums.length > 0) out.push({ ...shelf, albums });
+    } else if (shelf.kind === 'artists') {
+      if (shelf.artists.length > 0) out.push(shelf);
     } else {
       const playlists = shelf.playlists.filter((p) => !isJunk(p.title));
       if (playlists.length > 0) out.push({ ...shelf, playlists });

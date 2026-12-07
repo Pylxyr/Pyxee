@@ -8,6 +8,7 @@ pub mod jsruntime;
 pub mod key;
 pub mod local;
 mod net;
+pub mod pagecache;
 mod scrub;
 pub mod songlist;
 pub mod sponsorblock;
@@ -84,6 +85,27 @@ pub enum SearchItem {
         name: String,
         thumbnail: Option<String>,
     },
+    /// An album, single or EP. `key` is `yt-album:<the release's own playlist id>` (`OLAK5uy_...`), which is what plays
+    /// it.
+    Album {
+        key: String,
+        title: String,
+        artist: String,
+        /// What kind of release and when, as the website words it ("Album • 2003").
+        subtitle: String,
+        thumbnail: Option<String>,
+    },
+}
+
+impl SearchItem {
+    /// What tells two results apart.
+    #[must_use]
+    pub fn key(&self) -> &str {
+        match self {
+            Self::Track(t) => &t.key,
+            Self::Artist { key, .. } | Self::Playlist { key, .. } | Self::Album { key, .. } => key,
+        }
+    }
 }
 
 /// An album or single on an Explore shelf. There is no album page in Pyxee yet, so this is only what a cover tile needs.
@@ -133,6 +155,31 @@ pub enum ExploreShelf {
         title: String,
         albums: Vec<AlbumInfo>,
     },
+    /// Artists in the order the page ranks them (the charts' top artists).
+    Artists {
+        id: String,
+        title: String,
+        artists: Vec<ArtistRef>,
+    },
+}
+
+/// A country (or the whole world) `YouTube` Music keeps charts for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChartCountry {
+    /// ISO 3166-1 alpha-2 code, or `ZZ` for the whole world (the website's own code for it).
+    pub code: String,
+    pub name: String,
+}
+
+/// `YouTube` Music's charts page for one country: its playlists of the most played videos, its genre charts where the
+/// country has them, and its top artists.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Charts {
+    /// The country these are for (the one asked for, else the one the website picked for the network).
+    pub country: Option<ChartCountry>,
+    /// Every country the page offers, as it orders them.
+    pub countries: Vec<ChartCountry>,
+    pub shelves: Vec<ExploreShelf>,
 }
 
 /// Another artist as a tile (an artist page's "Fans might also like"): who it is, how the website describes its
@@ -145,6 +192,8 @@ pub struct ArtistRef {
     /// The audience as the website words it ("2.8M monthly audience"); empty when it says nothing.
     pub subtitle: String,
     pub thumbnail: Option<String>,
+    /// The artist's own station (`RDEM...`), when the tile offers one: songs by them and by artists like them.
+    pub station: Option<String>,
 }
 
 /// An artist's page on `YouTube` Music: who they are, their top songs, and the shelves under them (releases as
@@ -162,6 +211,8 @@ pub struct ArtistInfo {
     pub top: Vec<TrackInfo>,
     pub shelves: Vec<ExploreShelf>,
     pub similar: Vec<ArtistRef>,
+    /// The artist's own station (`RDEM...`, the page's Mix button): songs by them and by artists like them.
+    pub station: Option<String>,
 }
 
 /// What search shows when it does not know the artist (same text as `pyxee_core::UNKNOWN_ARTIST`).
@@ -229,6 +280,15 @@ pub trait MusicSource: Send + Sync {
     fn find_artist(&self, _name: &str) -> Result<Option<String>, SourceError> {
         Err(SourceError::Unsupported("Artists".into()))
     }
+    /// `YouTube` Music's charts for `country` (an ISO code, `ZZ` for the world; `None`: the one it picks for the network).
+    fn charts(&self, _country: Option<&str>) -> Result<Charts, SourceError> {
+        Err(SourceError::Unsupported("Charts".into()))
+    }
+    /// Up to `count` songs of a station: an artist's (`RDEM...` from their page or a chart) or the radio of a playlist or
+    /// release (its playlist id), in the order the station plays them.
+    fn station(&self, _id: &str, _count: usize) -> Result<Vec<TrackInfo>, SourceError> {
+        Err(SourceError::Unsupported("Stations".into()))
+    }
 }
 
 /// Routes by key prefix: `yt:` to yt-dlp, `file:` to local files. Search and suggestions go to yt-dlp.
@@ -278,6 +338,12 @@ impl MusicSource for CompositeSource {
     }
     fn find_artist(&self, name: &str) -> Result<Option<String>, SourceError> {
         self.remote.find_artist(name)
+    }
+    fn charts(&self, country: Option<&str>) -> Result<Charts, SourceError> {
+        self.remote.charts(country)
+    }
+    fn station(&self, id: &str, count: usize) -> Result<Vec<TrackInfo>, SourceError> {
+        self.remote.station(id, count)
     }
 }
 

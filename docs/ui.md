@@ -171,6 +171,20 @@ bulk-made releases pile up, while the genre pages are editorial picks. Rust: `ge
 `VL<playlist id>`, no yt-dlp run). Genres load once per session after the page, a genre is asked once per session (Refresh asks
 again), and a failure only hides the chips or shows a notice with *Try again*.
 
+**Charts.** The *Charts* chip (after *For you*) swaps the page for YouTube Music's charts (`charts_get`,
+`MusicSource::charts`; `browse` with `FEmusic_charts` and, for a country, `formData.selectedValues`). The country select
+lists the countries the page offers (`ZZ` is the world); with none chosen YouTube picks one for the connection. The country
+picked is kept (`pyxee.chartsCountry`), each country is asked once per session, an older answer is dropped. The page's
+playlist shelves (video charts, genre charts) are cover grids that play; *Top artists* is a ranked list (`ArtistRanks.svelte`):
+a row opens the artist, the radio button plays the artist's station. Podcast shelves are left out. The country of each
+option is read from its `formItemEntityKey` (base64 of a protobuf holding `explore_charts_country_menu_…<CC>`).
+
+**Stations.** `station_get` (`MusicSource::station`; the `next` endpoint with a `playlistId` and no video) plays a YouTube
+Music station: an artist's own (`RDEM…`, from the artist header's *Start radio* or a chart row's *Start mix*) or the radio of a
+playlist or release (`RDAMPL<id>`). `playStation` in `lib/radio.ts` plays its songs from the top (up to 50); when a station
+cannot be had it falls back to the song radio of a given song (the artist's first top song, the release's first song).
+The artist page's *Mix* and the release page's *Radio* use it.
+
 ## Artist page
 
 **Go to artist** (a song's menu, Now Playing's too) opens `Artist.svelte`. A song carries its artist only as text, so the page first asks
@@ -181,6 +195,29 @@ the Top songs rows, and each carousel by what its cards are (music video cards: 
 play through their own playlist id; playlist cards: playlists; artist cards: "Fans might also like"), then the About text. A shelf the page
 lacks is simply not drawn. Opening a similar artist uses its id and skips the lookup. The page shows what it could not open with Try again
 and "Search their songs instead". The parser is tested on trimmed real captures (`crates/sources/src/testdata`).
+An artist page is kept in memory (`PageCache` in `crates/sources/src/pagecache.rs`, 64 pages): for 30 minutes it is shown without
+asking again, and for 24 hours it is shown instead of an error when YouTube cannot be reached, is limiting requests or refuses.
+The charts are kept the same way (8 countries).
+
+## Search: albums and playlists
+The *Albums* filter asks YouTube Music's own albums tab (`params` `EgWKAQIYAWoMEA4QChADEAQQCRAF`, as ytmusicapi lists it; no
+yt-dlp fallback, which has no album search). An album row (`MUSIC_PAGE_TYPE_ALBUM`, its `OLAK5uy_…` playlist id from the
+cover's play button) and a playlist row open the release page (`Release.svelte`), which lists the songs through
+`playlist_tracks_get` and offers Play, Shuffle and Radio.
+
+## Spotify import
+Only the listener's own playlists, through Spotify's official Web API and the listener's own Spotify app; no Spotify audio
+and no cookie login. **Settings** -> **Connections** takes the app's client id (32 hex digits, saved in `shell.json`) and
+**Connect** runs the authorization code flow with PKCE (RFC 7636, S256) in the browser, coming back to a one-shot loopback
+server on `http://127.0.0.1:<free port>/callback` (Spotify allows a loopback address registered without a port; `localhost`
+is not allowed). The refresh token is kept in the Windows Credential Manager (`Pyxee Spotify sign-in`; elsewhere in memory
+only); the access token only in memory, renewed a minute before it ends. **Library** -> **Playlists** -> **From Spotify** lists
+Liked Songs and `/me/playlists`; picking one reads `/playlists/{id}/items` (or `/me/tracks`), at most 500 songs, and imports it
+like a song list: one YouTube Music songs search per song, matched by title, artist and length (`import_song_list` in
+`playlist_file.rs`, with the same progress). Since February 2026 an app in development mode reads the items only of playlists the
+user owns or collaborates on; the others come without a count and cannot be picked. Requests follow only `next` links under
+`api.spotify.com`, wait out a `Retry-After` of up to 30 s twice, renew once on a 401, and forget a sign-in Spotify refuses.
+Code: `crates/app/src/spotify.rs`, `lib/spotify.svelte.ts`, `SpotifySection.svelte`, `SpotifyImportSheet.svelte`.
 
 ## Now Playing > Related
 Songs similar to the one being shown, from the same `related_get` command as Explore (`MusicSource::related`, 20 songs).

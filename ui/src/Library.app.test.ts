@@ -282,6 +282,90 @@ describe('playlists', () => {
     );
   });
 
+  describe('Spotify import', () => {
+    const CLIENT = '0123456789abcdef0123456789ABCDEF';
+
+    async function connect() {
+      nav.openSettings('connections');
+      const box = (await screen.findByRole('textbox', { name: 'Spotify client id' })) as HTMLInputElement;
+      const button = () => screen.getByRole('button', { name: 'Connect' }) as HTMLButtonElement;
+      await fireEvent.input(box, { target: { value: 'not an id' } });
+      expect(button().disabled).toBe(true);
+      await fireEvent.input(box, { target: { value: ` ${CLIENT} ` } });
+      expect(button().disabled).toBe(false);
+      await fireEvent.click(button());
+    }
+
+    async function openSheet() {
+      await go(/Library/);
+      await fireEvent.click(await screen.findByRole('tab', { name: 'Playlists' }));
+      await fireEvent.click(await screen.findByRole('button', { name: 'From Spotify' }));
+      return screen.findByRole('dialog', { name: 'Import from Spotify' });
+    }
+
+    it("connects with the listener's own client id, then makes a playlist of a Spotify playlist and opens it", async () => {
+      await openApp();
+      await connect();
+      expect(await screen.findByText(/^Connected\./)).toBeTruthy();
+      expect(mock.spotify.clientId).toBe(CLIENT.toLowerCase());
+      expect(screen.getByRole('button', { name: 'Disconnect' })).toBeTruthy();
+      nav.themeSheetOpen = false;
+      const sheet = await openSheet();
+      const list = await within(sheet).findByRole('list', { name: 'Your Spotify playlists' });
+      expect(within(list).getAllByRole('button').map((b) => b.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
+        'Liked Songs 3 songs · You',
+        'Road trip 2 songs · You',
+        'Followed mix Someone else · songs not shared by Spotify',
+      ]);
+      // Spotify shares no songs of a playlist the listener only follows: it cannot be picked.
+      expect((within(list).getByRole('button', { name: /Followed mix/ }) as HTMLButtonElement).disabled).toBe(true);
+      await fireEvent.click(within(list).getByRole('button', { name: /Road trip/ }));
+      expect(await screen.findByRole('heading', { name: 'Road trip' })).toBeTruthy();
+      expect(mock.spotifyImports).toEqual([{ id: '37i9dQZF1DXcBWIGoYBM5M', name: 'Road trip' }]);
+      expect(snackbar.items.at(-1)?.message).toBe('Imported “Road trip” with 2 songs.');
+      // The import's progress ended with its last song: the file import is free again.
+      await go(/Library/);
+      await fireEvent.click(await screen.findByRole('tab', { name: 'Playlists' }));
+      expect((await screen.findByRole('button', { name: 'Import playlist' }) as HTMLButtonElement).disabled).toBe(false);
+    });
+
+    it('without a connection the sheet sends the listener to Settings > Connections', async () => {
+      await openApp();
+      const sheet = await openSheet();
+      await fireEvent.click(within(sheet).getByRole('button', { name: 'Open Settings' }));
+      await waitFor(() => expect(nav.themeSheetOpen).toBe(true));
+      expect(nav.settingsTab).toBe('connections');
+    });
+
+    it('a refused sign-in says why, and a failed import says why and leaves the sheet open', async () => {
+      await openApp();
+      mock.spotifyFailure = 'Spotify did not sign you in (access_denied).';
+      await connect();
+      expect((await screen.findByRole('alert')).textContent).toContain('access_denied');
+      expect(screen.getByText('Not connected.')).toBeTruthy();
+      mock.spotifyFailure = null;
+      await fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+      await screen.findByText(/^Connected\./);
+      nav.themeSheetOpen = false;
+      const sheet = await openSheet();
+      const list = await within(sheet).findByRole('list', { name: 'Your Spotify playlists' });
+      mock.spotifyFailure = 'Spotify is limiting requests right now.';
+      await fireEvent.click(within(list).getByRole('button', { name: /Liked Songs/ }));
+      await waitFor(() => expect(snackbar.items.at(-1)?.message).toBe('Spotify is limiting requests right now.'));
+      expect(screen.getByRole('dialog', { name: 'Import from Spotify' })).toBeTruthy();
+      expect(nav.route).toBe('library');
+    });
+
+    it('disconnecting forgets the sign-in and keeps the client id', async () => {
+      await openApp();
+      await connect();
+      await fireEvent.click(await screen.findByRole('button', { name: 'Disconnect' }));
+      expect(await screen.findByText('Not connected.')).toBeTruthy();
+      expect(mock.spotify).toMatchObject({ connected: false, clientId: CLIENT.toLowerCase() });
+      expect((screen.getByRole('textbox', { name: 'Spotify client id' }) as HTMLInputElement).value).toBe(CLIENT.toLowerCase());
+    });
+  });
+
   it('closing the Import dialog changes nothing', async () => {
     await openApp();
     await go(/Library/);

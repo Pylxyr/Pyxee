@@ -22,9 +22,10 @@ describe('rows and cover tiles reveal themselves as they scroll into view', () =
     },
   );
 
-  it('the playlist tiles of the library and the artist and playlist rows of a search have it too', () => {
+  it('the playlist tiles of the library and the artist, album and playlist rows of a search have it too', () => {
     expect(read('pages/Library.svelte')).toMatch(/<li use:reveal>\s*<button class="cover-tile"/);
-    expect(read('pages/Search.svelte').match(/<li class="trow" use:reveal>/g)).toHaveLength(2);
+    expect(read('pages/Search.svelte').match(/<li class="trow" use:reveal>/g)).toHaveLength(3);
+    expect(read('components/ArtistRanks.svelte')).toMatch(/<li class="trow" use:reveal>/);
   });
 
   it('every list item of those surfaces has it: there is no row that is already there while the others arrive', () => {

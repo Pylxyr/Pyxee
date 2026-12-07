@@ -302,6 +302,14 @@ pub enum SearchItemDto {
         name: String,
         thumbnail: Option<String>,
     },
+    /// An album, single or EP; `key` is `yt-album:<its playlist id>`.
+    Album {
+        key: String,
+        title: String,
+        artist: String,
+        subtitle: String,
+        thumbnail: Option<String>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -399,6 +407,19 @@ impl From<&SearchItem> for SearchItemDto {
                 name: name.clone(),
                 thumbnail: thumbnail.clone(),
             },
+            SearchItem::Album {
+                key,
+                title,
+                artist,
+                subtitle,
+                thumbnail,
+            } => SearchItemDto::Album {
+                key: key.clone(),
+                title: title.clone(),
+                artist: artist.clone(),
+                subtitle: subtitle.clone(),
+                thumbnail: thumbnail.clone(),
+            },
         }
     }
 }
@@ -474,6 +495,8 @@ pub struct ArtistRefDto {
     pub name: String,
     pub subtitle: String,
     pub thumbnail: Option<String>,
+    /// The artist's station (`station_get` plays it), when the tile offers one.
+    pub station: Option<String>,
 }
 
 impl From<&ArtistRef> for ArtistRefDto {
@@ -483,6 +506,7 @@ impl From<&ArtistRef> for ArtistRefDto {
             name: a.name.clone(),
             subtitle: a.subtitle.clone(),
             thumbnail: a.thumbnail.clone(),
+            station: a.station.clone(),
         }
     }
 }
@@ -500,6 +524,8 @@ pub struct ArtistDto {
     pub top: Vec<TrackDto>,
     pub shelves: Vec<ExploreShelfDto>,
     pub similar: Vec<ArtistRefDto>,
+    /// The artist's own station (the page's Mix), when it has one.
+    pub station: Option<String>,
 }
 
 impl From<&ArtistInfo> for ArtistDto {
@@ -513,6 +539,7 @@ impl From<&ArtistInfo> for ArtistDto {
             top: a.top.iter().map(TrackDto::from).collect(),
             shelves: a.shelves.iter().map(ExploreShelfDto::from).collect(),
             similar: a.similar.iter().map(ArtistRefDto::from).collect(),
+            station: a.station.clone(),
         }
     }
 }
@@ -537,6 +564,45 @@ pub enum ExploreShelfDto {
         title: String,
         albums: Vec<AlbumDto>,
     },
+    /// Artists in rank order (the charts' top artists).
+    Artists {
+        id: String,
+        title: String,
+        artists: Vec<ArtistRefDto>,
+    },
+}
+
+/// A country `YouTube` Music keeps charts for (`ZZ` is the world).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ChartCountryDto {
+    pub code: String,
+    pub name: String,
+}
+
+/// `YouTube` Music's charts for one country.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ChartsDto {
+    pub country: Option<ChartCountryDto>,
+    pub countries: Vec<ChartCountryDto>,
+    pub shelves: Vec<ExploreShelfDto>,
+}
+
+impl From<&pyxee_sources::Charts> for ChartsDto {
+    fn from(c: &pyxee_sources::Charts) -> Self {
+        let country = |c: &pyxee_sources::ChartCountry| ChartCountryDto {
+            code: c.code.clone(),
+            name: c.name.clone(),
+        };
+        Self {
+            country: c.country.as_ref().map(country),
+            countries: c.countries.iter().map(country).collect(),
+            shelves: c.shelves.iter().map(ExploreShelfDto::from).collect(),
+        }
+    }
 }
 
 impl From<&ExploreShelf> for ExploreShelfDto {
@@ -561,8 +627,39 @@ impl From<&ExploreShelf> for ExploreShelfDto {
                 title: title.clone(),
                 albums: albums.iter().map(AlbumDto::from).collect(),
             },
+            ExploreShelf::Artists { id, title, artists } => ExploreShelfDto::Artists {
+                id: id.clone(),
+                title: title.clone(),
+                artists: artists.iter().map(ArtistRefDto::from).collect(),
+            },
         }
     }
+}
+
+/// Whether the listener's own Spotify app is set and signed in (Settings > Connections).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SpotifyStatusDto {
+    pub client_id: Option<String>,
+    pub connected: bool,
+    /// The browser is open on Spotify's sign-in page.
+    pub signing_in: bool,
+    /// The sign-in is kept between runs (the Windows Credential Manager); elsewhere only until Pyxee quits.
+    pub kept: bool,
+}
+
+/// One of the listener's Spotify playlists (or their Liked Songs, id `liked`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SpotifyPlaylistDto {
+    pub id: String,
+    pub name: String,
+    pub owner: String,
+    /// How many songs; `null` when Spotify does not share them (a playlist the listener only follows).
+    pub total: Option<u32>,
+    pub image: Option<String>,
 }
 
 // ------------------------------------------------------------------ library
@@ -1064,6 +1161,35 @@ mod tests {
     }
 
     #[test]
+    fn an_album_result_and_the_charts_reach_the_ui_tagged() {
+        let album = SearchItemDto::from(&SearchItem::Album {
+            key: "yt-album:OLAK5uy_x".into(),
+            title: "Kid A".into(),
+            artist: "Radiohead".into(),
+            subtitle: "Album • 2000".into(),
+            thumbnail: None,
+        });
+        let v = serde_json::to_value(album).unwrap();
+        assert_eq!(v["type"], "album");
+        assert_eq!(v["key"], "yt-album:OLAK5uy_x");
+        let charts = pyxee_sources::Charts {
+            country: Some(pyxee_sources::ChartCountry {
+                code: "US".into(),
+                name: "United States".into(),
+            }),
+            countries: vec![],
+            shelves: vec![ExploreShelf::Artists {
+                id: "charts-2".into(),
+                title: "Top artists".into(),
+                artists: vec![],
+            }],
+        };
+        let v = serde_json::to_value(ChartsDto::from(&charts)).unwrap();
+        assert_eq!(v["country"]["code"], "US");
+        assert_eq!(v["shelves"][0]["kind"], "artists");
+    }
+
+    #[test]
     fn failure_shapes_are_tagged() {
         let v = serde_json::to_value(TransportDto::Failed {
             id: 3,
@@ -1098,9 +1224,13 @@ mod tests {
                 name: "Other".into(),
                 subtitle: String::new(),
                 thumbnail: None,
+                station: Some("RDEMx".into()),
             }],
+            station: Some("RDEMy".into()),
         };
         let v = serde_json::to_value(ArtistDto::from(&page)).unwrap();
+        assert_eq!(v["station"], "RDEMy");
+        assert_eq!(v["similar"][0]["station"], "RDEMx");
         assert_eq!(v["name"], "Lowtide");
         assert_eq!(v["audience"], "1M monthly audience");
         assert_eq!(v["top"][0]["key"], "yt:abc");

@@ -455,7 +455,7 @@ function Test-ExploreGenres {
   $explore = & $read 'ui\src\lib\explore.svelte.ts'
   & $expect 'explore-main-page-from-listening' (($explore -match 'seeds\.map') -and ($explore -notmatch 'albumsLast')) 'the main Explore page is built from shelves seeded by what you like and play'
   $live = & $read 'crates\spike\src\bin\livecheck.rs'
-  & $expect 'genres-live-phase' (($live -match '"genres" => genres\(&o\)') -and ((& $read 'scripts\check-windows.ps1') -match "@\('search', 'genres', 'stream'\)")) 'the live checks ask the real website for the genres, a genre page and a playlist'
+  & $expect 'genres-live-phase' (($live -match '"genres" => genres\(&o\)') -and ((& $read 'scripts\check-windows.ps1') -match "@\('search', 'genres', 'charts', 'stream'\)")) 'the live checks ask the real website for the genres, a genre page and a playlist'
 }
 
 # ---------------------------------------------------------------- UI rebuild: static facts, named tests, report
@@ -1072,7 +1072,7 @@ if (-not $SkipLive) {
       $env:PYXEE_COOKIES = $saveF; $env:PYXEE_COOKIES_FROM_BROWSER = $saveB
     }
 
-    foreach ($ph in @('search', 'genres', 'stream')) {
+    foreach ($ph in @('search', 'genres', 'charts', 'stream')) {
       if ($script:LiveBlocked) { Add-Result 'FAIL' "live-$ph" 'NOT RUN: YouTube is rate limiting this IP right now (try again in ~15 minutes, or use -CookieFile). A run that could not do its live checks is not a pass.'; continue }
       Invoke-Phase $ph
     }

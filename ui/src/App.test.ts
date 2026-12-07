@@ -181,7 +181,7 @@ describe('App shell', () => {
     await openApp();
     await fireEvent.click(screen.getByRole('button', { name: /Explore/ }));
     const group = await screen.findByRole('group', { name: 'Genres' });
-    expect(within(group).getAllByRole('button').map((b) => b.textContent)).toEqual(['For you', 'Anime', 'J-Pop', 'K-Pop', 'Chill', 'Rock']);
+    expect(within(group).getAllByRole('button').map((b) => b.textContent)).toEqual(['For you', 'Charts', 'Anime', 'J-Pop', 'K-Pop', 'Chill', 'Rock']);
     await fireEvent.click(within(group).getByRole('button', { name: 'K-Pop' }));
     expect(await screen.findByRole('list', { name: 'Featured playlists' })).toBeTruthy();
     expect(mock.genreCalls).toEqual(['p-kpop']);
@@ -190,6 +190,65 @@ describe('App shell', () => {
     await waitFor(() => expect(mock.playlistCalls).toEqual(['RDdemo1']));
     await fireEvent.click(within(group).getByRole('button', { name: 'For you' }));
     await waitFor(() => expect(screen.queryByRole('list', { name: 'Featured playlists' })).toBeNull());
+  });
+
+  it('Charts show the country\'s video charts and ranked artists; a country is remembered, a rank opens the artist and Mix plays their station', async () => {
+    explore.status = 'idle';
+    explore.genresStatus = 'idle';
+    explore.selectedGenre = null;
+    explore.chartsOpen = false;
+    explore.chartsCountry = null;
+    await openApp();
+    await fireEvent.click(screen.getByRole('button', { name: /Explore/ }));
+    const group = await screen.findByRole('group', { name: 'Genres' });
+    await fireEvent.click(within(group).getByRole('button', { name: 'Charts' }));
+    expect(within(group).getByRole('button', { name: 'Charts' }).getAttribute('aria-pressed')).toBe('true');
+    expect(within(group).getByRole('button', { name: 'For you' }).getAttribute('aria-pressed')).toBe('false');
+    const ranks = await screen.findByRole('list', { name: 'Top artists' });
+    expect(within(ranks).getAllByRole('listitem').map((li) => li.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
+      '1 Number 1: Demo Artist 12.4M views',
+      '2 Number 2: Other Artist 8.1M views',
+    ]);
+    // Only the artist the chart offers a station for has a Mix button.
+    expect(within(ranks).getAllByRole('button', { name: /mix$/ }).map((b) => b.getAttribute('aria-label'))).toEqual(['Play Demo Artist mix']);
+    expect(screen.getByRole('list', { name: 'Video charts' })).toBeTruthy();
+    expect(mock.chartsCalls).toEqual([null]);
+    const country = screen.getByRole('combobox', { name: 'Charts country' }) as HTMLSelectElement;
+    expect(country.value).toBe('US');
+    await fireEvent.change(country, { target: { value: 'JP' } });
+    await screen.findByRole('button', { name: 'Play Top 100 Music Videos Japan' });
+    expect(mock.chartsCalls).toEqual([null, 'JP']);
+    expect(localStorage.getItem('pyxee.chartsCountry')).toBe('JP');
+    await fireEvent.click(within(screen.getByRole('list', { name: 'Top artists' })).getByRole('button', { name: 'Play Demo Artist mix' }));
+    await waitFor(() => expect(mock.stationCalls).toEqual([{ id: 'RDEMdemo1', count: 50 }]));
+    await fireEvent.click(within(screen.getByRole('list', { name: 'Top artists' })).getByRole('button', { name: /Other Artist/ }));
+    await waitFor(() => expect(nav.route).toBe('artist'));
+    expect(mock.artistCalls).toEqual(['UC-other']);
+    localStorage.removeItem('pyxee.chartsCountry');
+  });
+
+  it('charts that fail to load say why and can be asked again; a genre closes them', async () => {
+    explore.status = 'idle';
+    explore.genresStatus = 'idle';
+    explore.selectedGenre = null;
+    explore.chartsOpen = false;
+    explore.chartsCountry = 'DE';
+    mock.chartsFailure = { kind: 'offline', message: "You're offline." };
+    await openApp();
+    await fireEvent.click(screen.getByRole('button', { name: /Explore/ }));
+    const group = await screen.findByRole('group', { name: 'Genres' });
+    await fireEvent.click(within(group).getByRole('button', { name: 'Charts' }));
+    expect((await screen.findByText(/Couldn't load the charts/)).textContent).toContain("You're offline.");
+    expect(mock.chartsCalls).toEqual(['DE']);
+    mock.chartsFailure = null;
+    await fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await screen.findByRole('list', { name: 'Top artists' });
+    expect(mock.chartsCalls).toEqual(['DE', 'DE']);
+    await fireEvent.click(within(group).getByRole('button', { name: 'Anime' }));
+    await screen.findByRole('list', { name: 'Featured playlists' });
+    expect(screen.queryByRole('list', { name: 'Top artists' })).toBeNull();
+    expect(within(group).getByRole('button', { name: 'Charts' }).getAttribute('aria-pressed')).toBe('false');
+    explore.chartsCountry = null;
   });
 
   it('a playlist that fails to open says why instead of doing nothing', async () => {
@@ -586,11 +645,36 @@ describe('search', () => {
     await waitFor(() => expect(player.state.queue.map((e) => e.track.key)).toEqual(DEMO_TRACKS.slice(0, 3).map((t) => t.key)));
   });
 
-  it('Mix starts a radio from the artist\'s first top song', async () => {
+  it('Mix plays the artist\'s own station', async () => {
     await goToLowtide();
     await screen.findByTestId('artist-page');
     await fireEvent.click(screen.getByRole('button', { name: 'Mix' }));
-    await waitFor(() => expect(player.shown?.track.key).toBe(DEMO_TRACKS[0]!.key));
+    await waitFor(() => expect(mock.stationCalls).toEqual([{ id: 'RDEMdemo1', count: 50 }]));
+    await waitFor(() => expect(player.state.queue.length).toBe(Math.min(50, DEMO_TRACKS.length)));
+    expect(mock.relatedCalls).toEqual([]);
+  });
+
+  it('Mix falls back to a radio from the first top song when the station cannot be had, or there is none', async () => {
+    mock.stationFailure = { kind: 'offline', message: "You're offline." };
+    await goToLowtide();
+    await screen.findByTestId('artist-page');
+    await fireEvent.click(screen.getByRole('button', { name: 'Mix' }));
+    await waitFor(() => expect(mock.relatedCalls).toEqual([DEMO_TRACKS[0]!.key]));
+    expect(player.shown?.track.key).toBe(DEMO_TRACKS[0]!.key);
+  });
+
+  it('a release\'s Radio plays YouTube Music\'s radio of it', async () => {
+    await goToLowtide();
+    await fireEvent.click(await screen.findByRole('button', { name: 'Open First Album' }));
+    await screen.findByTestId('release-page');
+    await fireEvent.click(screen.getByRole('button', { name: 'Radio' }));
+    await waitFor(() => expect(mock.stationCalls).toEqual([{ id: 'OLAK5uy_demo', count: 50 }]));
+    mock.stationFailure = { kind: 'rateLimited', message: 'Wait a little.' };
+    mock.relatedFailure = { kind: 'rateLimited', message: 'Wait a little.' };
+    await fireEvent.click(screen.getByRole('button', { name: 'Radio' }));
+    // No station: the release's first song plays with similar songs behind it, and the failed lookup says so.
+    await waitFor(() => expect(mock.relatedCalls).toHaveLength(1));
+    await waitFor(() => expect(snackbar.items.at(-1)?.message).toMatch(/Playing just this song/));
   });
 
   it('an album tile opens a page with its songs, which play from the one clicked', async () => {
@@ -638,13 +722,38 @@ describe('search', () => {
     await waitFor(() => expect(search.query).toBe('Lowtide'));
   });
 
-  it('filters switch the results, and an unsupported filter is disabled with an explanation', async () => {
+  it('an album result opens its page, with its songs, artist and year', async () => {
     await openApp();
     await typeAndSubmit('lowtide');
     await screen.findByRole('button', { name: /^Neon Harbor/ });
-    const albums = screen.getByRole('button', { name: 'Albums' }) as HTMLButtonElement;
-    expect(albums.disabled).toBe(true);
-    expect(albums.title).toMatch(/not available/i);
+    await fireEvent.click(screen.getByRole('button', { name: 'Albums' }));
+    const album = await screen.findByRole('button', { name: /Lowtide essentials/ });
+    expect(album.textContent).toContain('Album • 2024 · Lowtide');
+    await fireEvent.click(album);
+    await screen.findByTestId('release-page');
+    expect(mock.playlistCalls).toEqual(['OLAK5uy_demo0']);
+    expect(screen.getByRole('heading', { name: 'Lowtide essentials' })).toBeTruthy();
+  });
+
+  it('a playlist result opens its page instead of a "not available" note', async () => {
+    await openApp();
+    await typeAndSubmit('lowtide');
+    await screen.findByRole('button', { name: /^Neon Harbor/ });
+    await fireEvent.click(screen.getByRole('button', { name: 'Playlists' }));
+    await fireEvent.click(await screen.findByRole('button', { name: /lowtide mix/ }));
+    await screen.findByTestId('release-page');
+    expect(mock.playlistCalls).toEqual(['1']);
+  });
+
+  it('filters switch the results, and an unsupported filter is disabled with an explanation', async () => {
+    mock.unsupportedFilters = ['videos'];
+    await openApp();
+    await typeAndSubmit('lowtide');
+    await screen.findByRole('button', { name: /^Neon Harbor/ });
+    const videos = screen.getByRole('button', { name: 'Videos' }) as HTMLButtonElement;
+    expect(videos.disabled).toBe(true);
+    expect(videos.title).toMatch(/not available/i);
+    expect((screen.getByRole('button', { name: 'Albums' }) as HTMLButtonElement).disabled).toBe(false);
     await fireEvent.click(screen.getByRole('button', { name: 'Artists' }));
     await screen.findByText('Artist · show songs');
     expect(screen.getByRole('button', { name: 'Artists' }).getAttribute('aria-pressed')).toBe('true');

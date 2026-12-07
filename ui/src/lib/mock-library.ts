@@ -1,3 +1,4 @@
+import type { ChartsDto } from './bindings/ChartsDto';
 import type { ArtistDto } from './bindings/ArtistDto';
 import type { ExploreShelfDto } from './bindings/ExploreShelfDto';
 import type { GenreDto } from './bindings/GenreDto';
@@ -230,6 +231,8 @@ export class MockLibrary implements LibraryBackend {
   async genresGet(): Promise<GenreDto[]> { return []; }
   async genreGet(_params: string): Promise<ExploreShelfDto[]> { return []; }
   async playlistTracksGet(_id: string): Promise<TrackDto[]> { return []; }
+  async chartsGet(_country: string | null): Promise<ChartsDto> { return { country: null, countries: [], shelves: [] }; }
+  async stationGet(_id: string, _count: number): Promise<TrackDto[]> { return []; }
   async artistGet(_id: string): Promise<ArtistDto> { throw { kind: 'other', message: 'No artist pages here' }; }
   async artistFind(_name: string): Promise<string | null> { return null; }
   async homeGet(): Promise<HomeDto> {

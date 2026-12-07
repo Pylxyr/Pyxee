@@ -169,7 +169,10 @@ describe('mock backend search', () => {
     await expect(m.search('!offline', 'all')).rejects.toMatchObject({ kind: 'offline' });
     await expect(m.search('!ratelimit', 'all')).rejects.toMatchObject({ kind: 'rateLimited' });
     await expect(m.search('!missing', 'all')).rejects.toMatchObject({ kind: 'toolMissing' });
+    expect((await m.search('', 'albums')).items[0]).toMatchObject({ type: 'album', subtitle: 'Album • 2024' });
+    m.unsupportedFilters = ['albums'];
     await expect(m.search('x', 'albums')).rejects.toMatchObject({ kind: 'unsupported' });
+    expect((await m.searchFilters()).find((f) => f.filter === 'albums')?.supported).toBe(false);
     expect((await m.search('zzzz-no-match', 'all')).items).toEqual([]);
     expect((await m.search('', 'artists')).items.length).toBe(new Set(DEMO_TRACKS.map((t) => t.artist)).size);
   });

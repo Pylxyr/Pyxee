@@ -3,4 +3,8 @@
 /**
  * Another artist as a tile on an artist page.
  */
-export type ArtistRefDto = { id: string, name: string, subtitle: string, thumbnail: string | null, };
+export type ArtistRefDto = { id: string, name: string, subtitle: string, thumbnail: string | null, 
+/**
+ * The artist's station (`station_get` plays it), when the tile offers one.
+ */
+station: string | null, };

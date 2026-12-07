@@ -76,6 +76,12 @@
     };
   }
 
+  /** An album or playlist result opens a page of its songs (`key` is `yt-album:<id>` or `yt-playlist:<id>`). */
+  function openList(key: string, title: string, artist: string, subtitle: string, thumbnail: string | null) {
+    const id = key.slice(key.indexOf(':') + 1);
+    if (id) nav.openRelease({ id, title, artist, subtitle, thumbnail });
+  }
+
   const filters = $derived(
     search.filters.map((f) => ({
       id: f.filter,
@@ -96,7 +102,7 @@
   {/snippet}
 
   {#if !search.query && search.status === 'idle'}
-    <EmptyState icon="search" title="Search" text="Find songs, videos, artists and playlists. Type above and press Enter." />
+    <EmptyState icon="search" title="Search" text="Find songs, videos, albums, artists and playlists. Type above and press Enter." />
   {:else}
     <p class="sr-only" role="status">{status}</p>
     <div aria-busy={search.status === 'loading'}>
@@ -156,14 +162,26 @@
                   <span></span>
                 </button>
               </li>
-            {:else}
+            {:else if item.type === 'album'}
               <li class="trow" use:reveal>
-                <button class="trow-main" onclick={() => snackbar.push('Opening playlists from search is not available yet.')}>
+                <button class="trow-main" onclick={() => openList(item.key, item.title, item.artist, item.subtitle, item.thumbnail)}>
                   <span class="trow-idx" aria-hidden="true"></span>
                   <Thumb src={item.thumbnail} seed={item.key} size={40} rounded="r-sm" />
                   <span class="trow-text">
-                    <span class="trow-title">{item.title}</span>
-                    <span class="trow-artist">Playlist · {item.uploader}</span>
+                    <span class="trow-title" dir="auto">{item.title}</span>
+                    <span class="trow-artist" dir="auto">{[item.subtitle, item.artist].filter(Boolean).join(' · ')}</span>
+                  </span>
+                  <span></span>
+                </button>
+              </li>
+            {:else}
+              <li class="trow" use:reveal>
+                <button class="trow-main" onclick={() => openList(item.key, item.title, item.uploader, 'Playlist', item.thumbnail)}>
+                  <span class="trow-idx" aria-hidden="true"></span>
+                  <Thumb src={item.thumbnail} seed={item.key} size={40} rounded="r-sm" />
+                  <span class="trow-text">
+                    <span class="trow-title" dir="auto">{item.title}</span>
+                    <span class="trow-artist" dir="auto">Playlist · {item.uploader}</span>
                   </span>
                   <span></span>
                 </button>

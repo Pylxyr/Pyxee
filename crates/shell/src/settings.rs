@@ -151,6 +151,16 @@ pub struct ShellSettings {
     /// The output device the listener chose (the system's own id for it). `None` follows the system default. It stays
     /// on this computer and is only ever compared with the ids of the devices that are connected.
     pub output_device: Option<String>,
+    /// The client id of the listener's own Spotify app, for importing their playlists (Library > Import from Spotify).
+    /// Not a secret: the sign-in that uses it is kept in the Windows Credential Manager, never here.
+    pub spotify_client_id: Option<String>,
+}
+
+/// A Spotify client id: 32 hexadecimal characters, as Spotify's developer dashboard shows it. Anything else is not one.
+#[must_use]
+pub fn spotify_client_id(raw: &str) -> Option<String> {
+    let v = raw.trim();
+    (v.len() == 32 && v.bytes().all(|b| b.is_ascii_hexdigit())).then(|| v.to_ascii_lowercase())
 }
 
 /// The longest device id kept (the ids are short; a longer one in a damaged or edited file is not an id).
@@ -173,6 +183,7 @@ impl Default for ShellSettings {
             tune: TuneSettings::default(),
             sponsorblock: SponsorBlockSettings::default(),
             output_device: None,
+            spotify_client_id: None,
         }
     }
 }
@@ -186,6 +197,10 @@ impl ShellSettings {
         self.output_device = self
             .output_device
             .filter(|id| !id.is_empty() && id.len() <= OUTPUT_DEVICE_ID_MAX);
+        self.spotify_client_id = self
+            .spotify_client_id
+            .as_deref()
+            .and_then(spotify_client_id);
         self.mini_bounds = self.mini_bounds.map(|r| {
             Rect::new(
                 r.x.clamp(-32_000, 32_000),
@@ -275,6 +290,28 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn a_spotify_client_id_is_kept_only_in_its_own_shape() {
+        let id = "0123456789ABCDEF0123456789abcdef";
+        assert_eq!(
+            spotify_client_id(&format!(" {id} ")).as_deref(),
+            Some("0123456789abcdef0123456789abcdef")
+        );
+        for bad in [
+            "",
+            "abc",
+            "0123456789abcdef0123456789abcdeg",
+            &format!("{id}0"),
+        ] {
+            assert_eq!(spotify_client_id(bad), None, "{bad}");
+        }
+        let s = ShellSettings {
+            spotify_client_id: Some("not an id".into()),
+            ..ShellSettings::default()
+        };
+        assert_eq!(s.sanitized().spotify_client_id, None);
     }
 
     #[test]

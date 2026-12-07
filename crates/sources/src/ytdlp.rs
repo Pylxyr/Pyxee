@@ -4,11 +4,13 @@
 use crate::gate::{Gate, GateConfig};
 use crate::innertube;
 use crate::jsruntime::JsRuntime;
+use crate::pagecache::PageCache;
 use crate::suggest::{Suggester, encode};
 use crate::ytmusic;
 use crate::{
-    ArtistInfo, ExploreShelf, GenreInfo, MusicSource, SearchFilter, SearchItem, SourceError,
-    StreamInfo, StreamMeta, TrackInfo, UNKNOWN_ARTIST, classify_stderr, program_name, scrub,
+    ArtistInfo, Charts, ExploreShelf, GenreInfo, MusicSource, SearchFilter, SearchItem,
+    SourceError, StreamInfo, StreamMeta, TrackInfo, UNKNOWN_ARTIST, classify_stderr, program_name,
+    scrub,
 };
 use serde::Deserialize;
 use serde_json::Value;
@@ -46,6 +48,14 @@ const RESULTS: usize = 20;
 /// How long a search answer is reused for the same query and filter (no request at all in that time).
 const SEARCH_CACHE_TTL: Duration = Duration::from_mins(10);
 const SEARCH_CACHE_MAX: usize = 32;
+/// An artist's page or the charts are used as they are for this long after they were fetched...
+const PAGE_FRESH: Duration = Duration::from_mins(30);
+/// ...and shown from memory for this long when fetching them again finds `YouTube` unreachable or limiting requests.
+const PAGE_KEEP: Duration = Duration::from_hours(24);
+/// Artist pages kept in memory (a page is about 50 KB of text and a few KB once read).
+const ARTIST_PAGES_MAX: usize = 64;
+/// The charts of this many countries are kept.
+const CHART_PAGES_MAX: usize = 8;
 /// After the dedicated songs page answers with bare titles, songs searches skip it for this long.
 const SONGS_PAGE_SKIP: Duration = Duration::from_mins(30);
 
@@ -185,6 +195,29 @@ impl CacheDir {
     }
 }
 
+/// A page just fetched is kept; when fetching it failed because `YouTube` could not be reached or limited requests, the
+/// copy kept earlier (up to `PAGE_KEEP` old) is used instead, and the failure only logged.
+fn remembered<V: Clone>(
+    cache: &PageCache<V>,
+    key: &str,
+    what: &str,
+    fetched: Result<V, SourceError>,
+) -> Result<V, SourceError> {
+    match fetched {
+        Ok(page) => {
+            cache.store(key, page.clone());
+            Ok(page)
+        }
+        Err(e @ (SourceError::Offline | SourceError::RateLimited | SourceError::Forbidden)) => {
+            cache.stale(key).map_or(Err(e.clone()), |page| {
+                log::info!("{what}: {e}; showing the copy kept earlier");
+                Ok(page)
+            })
+        }
+        Err(e) => Err(e),
+    }
+}
+
 /// Search cache key: (lower-cased query, filter).
 type SearchCacheKey = (String, String);
 /// Search cache value: (time stored, results).
@@ -252,6 +285,10 @@ pub struct YtDlpSource {
     next_endpoint: Option<String>,
     /// Where stream addresses are asked for first, with no yt-dlp run (`None`: yt-dlp alone resolves every song).
     player_endpoint: Option<String>,
+    /// Artist pages, by channel id (see [`PageCache`]).
+    artists: PageCache<ArtistInfo>,
+    /// The charts, by country code (`""`: the website's pick).
+    charts: PageCache<Charts>,
 }
 
 impl YtDlpSource {
@@ -273,6 +310,8 @@ impl YtDlpSource {
             browse_endpoint: Some(ytmusic::BROWSE_ENDPOINT.to_string()),
             next_endpoint: Some(ytmusic::NEXT_ENDPOINT.to_string()),
             player_endpoint: Some(innertube::ENDPOINT.to_string()),
+            artists: PageCache::new(PAGE_FRESH, PAGE_KEEP, ARTIST_PAGES_MAX),
+            charts: PageCache::new(PAGE_FRESH, PAGE_KEEP, CHART_PAGES_MAX),
         }
     }
 
@@ -460,6 +499,7 @@ impl YtDlpSource {
                 SearchFilter::All
                     | SearchFilter::Songs
                     | SearchFilter::Videos
+                    | SearchFilter::Albums
                     | SearchFilter::Artists
                     | SearchFilter::Playlists
             ),
@@ -486,6 +526,14 @@ impl YtDlpSource {
                     direct_error = Some(e);
                 }
             }
+        }
+        if filter == SearchFilter::Albums {
+            // yt-dlp cannot search albums: what YouTube Music said is the answer.
+            return match (&self.music_endpoint, direct_error) {
+                (None, _) => Err(SourceError::Unsupported("Album search".into())),
+                (Some(_), Some(e)) => Err(e),
+                (Some(_), None) => Ok(Vec::new()),
+            };
         }
         if !self.tool_available() {
             // No yt-dlp to ask next: what YouTube Music said is the answer, and a search it cannot do is said so.
@@ -1135,11 +1183,12 @@ impl MusicSource for YtDlpSource {
     }
 
     fn supported_filters(&self) -> Vec<SearchFilter> {
-        use SearchFilter::{All, Artists, Playlists, Songs, Videos};
-        if self.tool_available() || self.music_endpoint.is_some() {
-            vec![All, Songs, Videos, Artists, Playlists]
-        } else {
-            Vec::new()
+        use SearchFilter::{Albums, All, Artists, Playlists, Songs, Videos};
+        // Albums are only searched on YouTube Music itself: yt-dlp has no search for them.
+        match (self.music_endpoint.is_some(), self.tool_available()) {
+            (true, _) => vec![All, Songs, Videos, Albums, Artists, Playlists],
+            (false, true) => vec![All, Songs, Videos, Artists, Playlists],
+            (false, false) => Vec::new(),
         }
     }
 
@@ -1198,15 +1247,63 @@ impl MusicSource for YtDlpSource {
             return Err(SourceError::Unsupported("Artists".into()));
         };
         ytmusic::check_artist_id(id)?;
-        let page = self
-            .gate
-            .direct("artist", || ytmusic::fetch_artist(endpoint, id))?;
+        if let Some(page) = self.artists.fresh(id) {
+            log::info!("artist: the page from memory, no request");
+            return Ok(page);
+        }
+        let page = remembered(
+            &self.artists,
+            id,
+            "artist",
+            self.gate
+                .direct("artist", || ytmusic::fetch_artist(endpoint, id)),
+        )?;
         log::info!(
-            "artist: {} top songs, {} shelves from YouTube Music",
+            "artist: {} top songs, {} shelves",
             page.top.len(),
             page.shelves.len()
         );
         Ok(page)
+    }
+
+    fn charts(&self, country: Option<&str>) -> Result<Charts, SourceError> {
+        let Some(endpoint) = &self.browse_endpoint else {
+            return Err(SourceError::Unsupported("Charts".into()));
+        };
+        if let Some(c) = country {
+            ytmusic::check_country(c)?;
+        }
+        let key = country.unwrap_or_default();
+        if let Some(page) = self.charts.fresh(key) {
+            log::info!("charts: the page from memory, no request");
+            return Ok(page);
+        }
+        let page = remembered(
+            &self.charts,
+            key,
+            "charts",
+            self.gate
+                .direct("charts", || ytmusic::fetch_charts(endpoint, country)),
+        )?;
+        // The page the website picked is also the page of the country it names.
+        if let (None, Some(c)) = (country, &page.country) {
+            self.charts.store(&c.code, page.clone());
+        }
+        log::info!("charts: {} shelves", page.shelves.len());
+        Ok(page)
+    }
+
+    fn station(&self, id: &str, count: usize) -> Result<Vec<TrackInfo>, SourceError> {
+        let Some(endpoint) = &self.next_endpoint else {
+            return Err(SourceError::Unsupported("Stations".into()));
+        };
+        // Refused before it takes a turn in the gate.
+        ytmusic::station_id(id)?;
+        let songs = self
+            .gate
+            .direct("station", || ytmusic::fetch_station(endpoint, id, count))?;
+        log::info!("station: {} songs from YouTube Music", songs.len());
+        Ok(songs)
     }
 
     fn find_artist(&self, name: &str) -> Result<Option<String>, SourceError> {
@@ -1769,11 +1866,11 @@ mod tests {
 
     #[test]
     fn every_search_is_offered_through_youtube_music_and_nothing_without_it_or_yt_dlp() {
-        use SearchFilter::{All, Artists, Playlists, Songs, Videos};
+        use SearchFilter::{Albums, All, Artists, Playlists, Songs, Videos};
         let none = YtDlpSource::new("a-yt-dlp-that-is-nowhere-on-path");
         assert_eq!(
             none.supported_filters(),
-            vec![All, Songs, Videos, Artists, Playlists]
+            vec![All, Songs, Videos, Albums, Artists, Playlists]
         );
         assert!(
             none.without_music_search().supported_filters().is_empty(),
@@ -1849,6 +1946,77 @@ mod tests {
         }
 
         #[test]
+        fn an_artist_page_opened_again_soon_is_shown_from_memory_without_a_request() {
+            let page = include_str!("testdata/artist-radiohead.json");
+            let (url, request) = testserver::many(&[(200, page), (200, page)]);
+            let s = source("http://127.0.0.1:9/unused").with_browse_endpoint(&url);
+            let id = "UCr_iyUANcn9OX_yy9piYoLw";
+            let first = s.artist(id).unwrap();
+            assert!(request.try_recv().is_ok());
+            assert_eq!(s.artist(id).unwrap(), first);
+            assert!(
+                request.recv_timeout(Duration::from_millis(200)).is_err(),
+                "asked again"
+            );
+            // A bad id is still refused, cache or not.
+            assert!(s.artist("nope").is_err());
+        }
+
+        #[test]
+        fn a_page_kept_earlier_is_shown_when_youtube_cannot_be_reached_but_not_for_other_failures()
+        {
+            let cache = PageCache::new(Duration::ZERO, Duration::from_hours(1), 4);
+            assert_eq!(
+                remembered(&cache, "a", "t", Err(SourceError::Offline)),
+                Err(SourceError::Offline),
+                "nothing kept: the failure stands"
+            );
+            assert_eq!(remembered(&cache, "a", "t", Ok(1)), Ok(1));
+            assert_eq!(cache.fresh("a"), None, "fresh for no time at all here");
+            for e in [
+                SourceError::Offline,
+                SourceError::RateLimited,
+                SourceError::Forbidden,
+            ] {
+                assert_eq!(remembered(&cache, "a", "t", Err(e)), Ok(1));
+            }
+            let parse = SourceError::Parse("x".into());
+            assert_eq!(remembered(&cache, "a", "t", Err(parse.clone())), Err(parse));
+        }
+
+        #[test]
+        fn charts_are_kept_for_the_country_asked_and_for_the_one_the_website_picked() {
+            let page = include_str!("testdata/charts-us.json");
+            let (url, request) = testserver::many(&[(200, page)]);
+            let s = source("http://127.0.0.1:9/unused").with_browse_endpoint(&url);
+            let picked = s.charts(None).unwrap();
+            assert!(request.try_recv().is_ok());
+            assert_eq!(
+                s.charts(Some("US")).unwrap(),
+                picked,
+                "the same page, from memory"
+            );
+            assert_eq!(s.charts(None).unwrap(), picked);
+            assert!(s.charts(Some("usa")).is_err());
+        }
+
+        #[test]
+        fn a_station_is_asked_of_youtube_music_and_a_bad_id_takes_no_request() {
+            let page = include_str!("testdata/station-radiohead.json");
+            let (url, request) = testserver::many(&[(200, page)]);
+            let s = source("http://127.0.0.1:9/unused").with_next_endpoint(&url);
+            assert!(s.station("x y", 5).is_err());
+            assert_eq!(s.station("RDEMk8jEIzOyB2trfXZrSEVz_Q", 3).unwrap().len(), 3);
+            assert!(request.try_recv().is_ok());
+            assert!(matches!(
+                source("http://127.0.0.1:9/x")
+                    .without_music_search()
+                    .station("RDEMx", 3),
+                Err(SourceError::Unsupported(_))
+            ));
+        }
+
+        #[test]
         fn videos_artists_playlists_and_everything_are_asked_of_youtube_music_too() {
             for filter in [
                 SearchFilter::All,
@@ -1870,13 +2038,15 @@ mod tests {
                     _ => assert_eq!(r, Ok(vec![]), "{filter:?}"),
                 }
             }
-            // Albums are not offered or searched here: nothing is asked.
-            let (url, request) = testserver::once(200, &one_song());
+            // Albums are asked of YouTube Music's albums tab (the song in the answer is not an album, and yt-dlp is
+            // never asked for albums).
+            let song = one_song();
+            let (url, request) = testserver::many(&[(200, &song), (200, &song)]);
             assert_eq!(
                 source(&url).search("neon", SearchFilter::Albums),
                 Ok(vec![])
             );
-            assert!(request.try_recv().is_err());
+            assert!(request.try_recv().is_ok());
         }
 
         #[test]

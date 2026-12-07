@@ -13,8 +13,8 @@
 //! rather than failing the page.
 
 use crate::{
-    AlbumInfo, ArtistInfo, ArtistRef, ExploreShelf, GenreInfo, PlaylistInfo, SearchFilter,
-    SearchItem, SourceError, TrackInfo, UNKNOWN_ARTIST,
+    AlbumInfo, ArtistInfo, ArtistRef, ChartCountry, Charts, ExploreShelf, GenreInfo, PlaylistInfo,
+    SearchFilter, SearchItem, SourceError, TrackInfo, UNKNOWN_ARTIST,
 };
 use serde_json::{Value, json};
 use std::collections::HashSet;
@@ -82,6 +82,10 @@ const EXPLORE_PAGE: &str = "FEmusic_explore";
 /// `params` token from the first).
 const GENRES_PAGE: &str = "FEmusic_moods_and_genres";
 const GENRE_PAGE: &str = "FEmusic_moods_and_genres_category";
+/// The page behind the website's Charts button; a country is picked with `formData.selectedValues`.
+const CHARTS_PAGE: &str = "FEmusic_charts";
+/// How the website names the whole world among the charts' countries.
+pub const WORLD: &str = "ZZ";
 /// The website's `next` endpoint, which answers with the songs that follow a song (its radio).
 pub const NEXT_ENDPOINT: &str = "https://music.youtube.com/youtubei/v1/next?prettyPrint=false";
 /// What the website asks for to get a radio rather than the plain queue of one song (what `ytmusicapi` calls radio).
@@ -105,6 +109,7 @@ const SONGS_PARAMS: &str = "EgWKAQIIAWoMEA4QChADEAQQCRAF";
 const VIDEOS_PARAMS: &str = "EgWKAQIQAWoMEA4QChADEAQQCRAF";
 const ARTISTS_PARAMS: &str = "EgWKAQIgAWoMEA4QChADEAQQCRAF";
 const PLAYLISTS_PARAMS: &str = "Eg-KAQwIABAAGAAgACgBMABqChAEEAMQCRAFEAo%3D";
+const ALBUMS_PARAMS: &str = "EgWKAQIYAWoMEA4QChADEAQQCRAF";
 const USER_AGENT: &str =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:128.0) Gecko/20100101 Firefox/128.0";
 const TIMEOUT: Duration = Duration::from_secs(10);
@@ -210,6 +215,33 @@ pub fn radio_body(id: &str, now: SystemTime) -> String {
     .to_string()
 }
 
+/// The songs of a station: an artist's (`RDEM...`) or a playlist's radio (`RDAMPL<playlist id>`), asked of `next` with
+/// no song to start from.
+#[must_use]
+pub fn station_body(id: &str, now: SystemTime) -> String {
+    json!({
+        "context": context(now),
+        "playlistId": id,
+        "params": RADIO_PARAMS,
+        "enablePersistentPlaylistPanel": true,
+        "isAudioOnly": true,
+    })
+    .to_string()
+}
+
+/// The charts page, for `country` when one is given (else the website picks one from the network).
+#[must_use]
+pub fn charts_body(country: Option<&str>, now: SystemTime) -> String {
+    let mut body = json!({
+        "context": context(now),
+        "browseId": CHARTS_PAGE,
+    });
+    if let (Some(country), Some(map)) = (country, body.as_object_mut()) {
+        map.insert("formData".into(), json!({ "selectedValues": [country] }));
+    }
+    body.to_string()
+}
+
 #[must_use]
 pub fn artist_body(id: &str, now: SystemTime) -> String {
     json!({
@@ -269,7 +301,7 @@ pub fn fetch_songs(
 /// Asks `YouTube` Music for the videos, artists or playlists matching `query` (or for everything, with `All`): at
 /// most `limit`, best match first. The tab's own answer is used; when it lists none of the wanted kind (the website
 /// changed the value of its tab) the same search is asked once more without a filter and the wanted rows are taken
-/// from that. `Songs` has `fetch_songs`, and albums are not searched.
+/// from that. `Songs` has `fetch_songs`.
 pub fn fetch_search(
     endpoint: &str,
     query: &str,
@@ -281,8 +313,9 @@ pub fn fetch_search(
         SearchFilter::Videos => Some(VIDEOS_PARAMS),
         SearchFilter::Artists => Some(ARTISTS_PARAMS),
         SearchFilter::Playlists => Some(PLAYLISTS_PARAMS),
+        SearchFilter::Albums => Some(ALBUMS_PARAMS),
         SearchFilter::All => None,
-        SearchFilter::Songs | SearchFilter::Albums => {
+        SearchFilter::Songs => {
             return Err(SourceError::Unsupported("that search".into()));
         }
     };
@@ -308,6 +341,7 @@ fn wanted(items: Vec<SearchItem>, filter: SearchFilter) -> Vec<SearchItem> {
                     | (SearchFilter::Videos, SearchItem::Track(_))
                     | (SearchFilter::Artists, SearchItem::Artist { .. })
                     | (SearchFilter::Playlists, SearchItem::Playlist { .. })
+                    | (SearchFilter::Albums, SearchItem::Album { .. })
             )
         })
         .collect()
@@ -489,9 +523,10 @@ pub fn parse_songs(body: &str) -> Result<Vec<SearchItem>, SourceError> {
 }
 
 const PLAYLIST_PAGE_TYPE: &str = "MUSIC_PAGE_TYPE_PLAYLIST";
+const ALBUM_PAGE_TYPE: &str = "MUSIC_PAGE_TYPE_ALBUM";
 
-/// Every kind of row a `YouTube` Music search answer lists (songs, videos, artists, playlists), in the order it lists
-/// them. Albums, podcasts and anything else the answer holds are left out: the app has no tile for them in search.
+/// Every kind of row a `YouTube` Music search answer lists (songs, videos, artists, playlists, albums), in the order it
+/// lists them. Podcasts and anything else the answer holds are left out: the app has no tile for them.
 pub fn parse_search(body: &str) -> Result<Vec<SearchItem>, SourceError> {
     let v: Value = serde_json::from_str(body).map_err(|e| SourceError::Parse(e.to_string()))?;
     let mut shelves = Vec::new();
@@ -507,11 +542,7 @@ pub fn parse_search(body: &str) -> Result<Vec<SearchItem>, SourceError> {
             .filter_map(|r| r.get("musicResponsiveListItemRenderer"))
             .filter_map(item_from_row)
         {
-            let key = match &item {
-                SearchItem::Track(t) => t.key.clone(),
-                SearchItem::Artist { key, .. } | SearchItem::Playlist { key, .. } => key.clone(),
-            };
-            if seen.insert(key) {
+            if seen.insert(item.key().to_string()) {
                 out.push(item);
             }
         }
@@ -519,7 +550,8 @@ pub fn parse_search(body: &str) -> Result<Vec<SearchItem>, SourceError> {
     Ok(out)
 }
 
-/// One search row as what it opens: a song or video plays, an artist row opens the artist, a playlist row a playlist.
+/// One search row as what it opens: a song or video plays, an artist row opens the artist, a playlist row a playlist,
+/// an album row the release (by the playlist its play button plays: a release without one is left out).
 fn item_from_row(row: &Value) -> Option<SearchItem> {
     if let Some(track) = song_from_row(row) {
         return Some(SearchItem::Track(track));
@@ -539,6 +571,29 @@ fn item_from_row(row: &Value) -> Option<SearchItem> {
             name: title,
             thumbnail: thumbnail_of(row),
         }),
+        ALBUM_PAGE_TYPE => {
+            let list = row
+                .pointer("/overlay/musicItemThumbnailOverlayRenderer/content/musicPlayButtonRenderer/playNavigationEndpoint/watchPlaylistEndpoint/playlistId")
+                .and_then(Value::as_str)?;
+            check_playlist_id(list).ok()?;
+            let mut details = segments(runs_of(columns, 1));
+            // `Album • Radiohead • 2003`: the linked part is the artist, the rest says what kind of release and when.
+            let artist = details
+                .iter()
+                .position(|(_, linked)| *linked)
+                .map_or_else(String::new, |i| details.remove(i).0.trim().to_string());
+            Some(SearchItem::Album {
+                key: format!("yt-album:{list}"),
+                title,
+                artist,
+                subtitle: details
+                    .iter()
+                    .map(|(t, _)| t.trim())
+                    .collect::<Vec<_>>()
+                    .join(" • "),
+                thumbnail: thumbnail_of(row),
+            })
+        }
         PLAYLIST_PAGE_TYPE => {
             let id = id.strip_prefix("VL").unwrap_or(id);
             check_playlist_id(id).ok()?;
@@ -1080,7 +1135,224 @@ fn artist_from_card(card: &Value) -> Option<ArtistRef> {
         thumbnail: best_cover(
             card.pointer("/thumbnailRenderer/musicThumbnailRenderer/thumbnail/thumbnails"),
         ),
+        station: station_in_menu(card),
     })
+}
+
+/// The station a row's or card's menu starts ("Start mix", marked with the mix icon), when it has one.
+fn station_in_menu(item: &Value) -> Option<String> {
+    item.pointer("/menu/menuRenderer/items")?
+        .as_array()?
+        .iter()
+        .filter_map(|i| i.get("menuNavigationItemRenderer"))
+        .filter(|i| i.pointer("/icon/iconType").and_then(Value::as_str) == Some("MIX"))
+        .find_map(|i| {
+            i.pointer("/navigationEndpoint/watchPlaylistEndpoint/playlistId")
+                .and_then(Value::as_str)
+        })
+        .filter(|id| check_station_id(id).is_ok())
+        .map(str::to_string)
+}
+
+/// A station id as the website hands them out (`RD` and then a playlist id): anything else is refused.
+pub fn check_station_id(id: &str) -> Result<(), SourceError> {
+    (id.len() > 2 && id.starts_with("RD") && plain_video_id(id).is_some())
+        .then_some(())
+        .ok_or_else(|| SourceError::Failed("that is not a station".into()))
+}
+
+/// The station that plays like `id`: a station id as it is, a playlist or a release (its playlist id) as the radio the
+/// website makes of it (`RDAMPL<id>`).
+pub fn station_id(id: &str) -> Result<String, SourceError> {
+    let id = id.strip_prefix("VL").unwrap_or(id);
+    if id.starts_with("RD") {
+        check_station_id(id)?;
+        return Ok(id.to_string());
+    }
+    check_playlist_id(id)?;
+    Ok(format!("RDAMPL{id}"))
+}
+
+/// Asks `YouTube` Music for up to `count` songs of the station that plays like `id` (see `station_id`). Songs only,
+/// unless the station has hardly any.
+pub fn fetch_station(
+    endpoint: &str,
+    id: &str,
+    count: usize,
+) -> Result<Vec<TrackInfo>, SourceError> {
+    let station = station_id(id)?;
+    let body = post(
+        endpoint,
+        &station_body(&station, SystemTime::now()),
+        "station",
+    )?;
+    Ok(pick_station(parse_radio(&body)?, count))
+}
+
+/// What a station gives the queue: each song once, songs only unless it has fewer than `RADIO_MIN_SONGS`, at most
+/// `count`.
+fn pick_station(rows: Vec<(TrackInfo, bool)>, count: usize) -> Vec<TrackInfo> {
+    let only_songs = rows.iter().filter(|(_, song)| *song).count() >= RADIO_MIN_SONGS.min(count);
+    let mut seen = HashSet::new();
+    rows.into_iter()
+        .filter(|(_, song)| !only_songs || *song)
+        .filter(|(t, _)| seen.insert(t.key.clone()))
+        .map(|(t, _)| t)
+        .take(count)
+        .collect()
+}
+
+// ------------------------------------------------------------------ charts
+
+/// Asks `YouTube` Music for its charts (`country` as `ChartCountry::code`; `None`: the website's pick).
+pub fn fetch_charts(endpoint: &str, country: Option<&str>) -> Result<Charts, SourceError> {
+    if let Some(c) = country {
+        check_country(c)?;
+    }
+    let body = post(endpoint, &charts_body(country, SystemTime::now()), "charts")?;
+    parse_charts(&body)
+}
+
+/// A country code as the charts take it: two capital letters (`ZZ` is the world).
+pub fn check_country(code: &str) -> Result<(), SourceError> {
+    (code.len() == 2 && code.bytes().all(|b| b.is_ascii_uppercase()))
+        .then_some(())
+        .ok_or_else(|| SourceError::Failed("that is not a country".into()))
+}
+
+/// The charts page: the countries of its picker (the one without a command to pick it is the one shown), then its
+/// shelves top to bottom. Cards that open a playlist make a shelf of playlists (the video charts, the genre charts);
+/// rows that open an artist make a ranked shelf of artists. Podcast shows and anything else are not shown.
+pub fn parse_charts(body: &str) -> Result<Charts, SourceError> {
+    let v: Value = serde_json::from_str(body).map_err(|e| SourceError::Parse(e.to_string()))?;
+    let sections = v
+        .pointer(EXPLORE_SECTIONS)
+        .and_then(Value::as_array)
+        .ok_or_else(|| SourceError::Parse("the charts page has an unexpected layout".into()))?;
+    let mut options = Vec::new();
+    collect_keys(&v, &["musicMultiSelectMenuItemRenderer"], &mut options);
+    let mut country = None;
+    let mut countries: Vec<ChartCountry> = Vec::new();
+    for option in options {
+        let (Some(name), Some(code)) = (
+            text_of(runs_in(option, "/title/runs")),
+            option
+                .get("formItemEntityKey")
+                .and_then(Value::as_str)
+                .and_then(country_of_key),
+        ) else {
+            continue;
+        };
+        if countries.iter().any(|c| c.code == code) {
+            continue;
+        }
+        let c = ChartCountry { code, name };
+        if option.get("selectedCommand").is_none() && country.is_none() {
+            country = Some(c.clone());
+        }
+        countries.push(c);
+    }
+    let mut shelves = Vec::new();
+    for (i, section) in sections.iter().enumerate() {
+        let Some(shelf) = section.get("musicCarouselShelfRenderer") else {
+            continue;
+        };
+        let Some(title) = text_of(runs_in(
+            shelf,
+            "/header/musicCarouselShelfBasicHeaderRenderer/title/runs",
+        )) else {
+            continue;
+        };
+        let items = shelf.get("contents").and_then(Value::as_array);
+        let mut playlists: Vec<PlaylistInfo> = Vec::new();
+        let mut artists: Vec<ArtistRef> = Vec::new();
+        for item in items.into_iter().flatten() {
+            if let Some(p) = item
+                .get("musicTwoRowItemRenderer")
+                .and_then(playlist_from_card)
+            {
+                if !playlists.iter().any(|x| x.id == p.id) {
+                    playlists.push(p);
+                }
+            } else if let Some(a) = item
+                .get("musicResponsiveListItemRenderer")
+                .and_then(artist_from_row)
+                && !artists.iter().any(|x| x.id == a.id)
+            {
+                artists.push(a);
+            }
+        }
+        let id = format!("charts-{i}");
+        if !playlists.is_empty() {
+            playlists.truncate(SHELF_MAX);
+            shelves.push(ExploreShelf::Playlists {
+                id,
+                title,
+                playlists,
+            });
+        } else if !artists.is_empty() {
+            artists.truncate(CHART_ARTISTS_MAX);
+            shelves.push(ExploreShelf::Artists { id, title, artists });
+        }
+    }
+    if shelves.is_empty() {
+        return Err(SourceError::Parse("the charts page lists nothing".into()));
+    }
+    Ok(Charts {
+        country,
+        countries,
+        shelves,
+    })
+}
+
+/// The charts rank this many artists; all are kept.
+const CHART_ARTISTS_MAX: usize = 50;
+
+/// A ranked artist row: it opens the artist's page; its second line is the audience ("254K subscribers").
+fn artist_from_row(row: &Value) -> Option<ArtistRef> {
+    let browse = row.pointer("/navigationEndpoint/browseEndpoint")?;
+    let id = browse.get("browseId")?.as_str()?;
+    let page = browse
+        .pointer(
+            "/browseEndpointContextSupportedConfigs/browseEndpointContextMusicConfig/pageType",
+        )?
+        .as_str()?;
+    if page != ARTIST_PAGE_TYPE || check_artist_id(id).is_err() {
+        return None;
+    }
+    let columns = row.get("flexColumns")?.as_array()?;
+    Some(ArtistRef {
+        id: id.to_string(),
+        name: text_of(runs_of(columns, 0))?,
+        subtitle: text_of(runs_of(columns, 1)).unwrap_or_default(),
+        thumbnail: thumbnail_of(row),
+        station: station_in_menu(row),
+    })
+}
+
+/// The country code inside a picker option's key. The key is base64 of a small protobuf message whose text reads
+/// `explore_charts_country_menu_<digits><code>`; the two capital letters after the digits are the code.
+fn country_of_key(key: &str) -> Option<String> {
+    const MARK: &[u8] = b"explore_charts_country_menu_";
+    let bytes = base64_decode(&key.replace("%3D", "="))?;
+    let at = bytes.windows(MARK.len()).position(|w| w == MARK)? + MARK.len();
+    let rest = &bytes[at..];
+    let digits = rest.iter().take_while(|b| b.is_ascii_digit()).count();
+    let code = rest.get(digits..digits + 2)?;
+    let code = std::str::from_utf8(code).ok()?;
+    check_country(code).ok()?;
+    Some(code.to_string())
+}
+
+/// Standard or URL-safe base64, padded or not; `None` for anything else.
+fn base64_decode(text: &str) -> Option<Vec<u8>> {
+    use base64::Engine as _;
+    use base64::engine::general_purpose::{STANDARD_NO_PAD, URL_SAFE_NO_PAD};
+    let text = text.trim_end_matches('=');
+    URL_SAFE_NO_PAD
+        .decode(text)
+        .or_else(|_| STANDARD_NO_PAD.decode(text))
+        .ok()
 }
 
 /// An artist's page, from the answer to asking for it (`id` is the page that was asked for).
@@ -1110,6 +1382,14 @@ pub fn parse_artist(body: &str, id: &str) -> Result<ArtistInfo, SourceError> {
         top: Vec::new(),
         shelves: Vec::new(),
         similar: Vec::new(),
+        station: [
+            "/startRadioButton/buttonRenderer/navigationEndpoint/watchEndpoint/playlistId",
+            "/startRadioButton/buttonRenderer/navigationEndpoint/watchPlaylistEndpoint/playlistId",
+        ]
+        .iter()
+        .find_map(|p| header.pointer(p).and_then(Value::as_str))
+        .filter(|id| check_station_id(id).is_ok())
+        .map(str::to_string),
     };
     for (i, section) in sections.iter().enumerate() {
         if let Some(shelf) = section.get("musicShelfRenderer") {
@@ -1791,6 +2071,7 @@ mod tests {
             .map(|s| match s {
                 ExploreShelf::Songs { id, .. }
                 | ExploreShelf::Albums { id, .. }
+                | ExploreShelf::Artists { id, .. }
                 | ExploreShelf::Playlists { id, .. } => id.clone(),
             })
             .collect();
@@ -2569,6 +2850,7 @@ mod tests {
             .map(|s| match s {
                 ExploreShelf::Songs { title, .. }
                 | ExploreShelf::Albums { title, .. }
+                | ExploreShelf::Artists { title, .. }
                 | ExploreShelf::Playlists { title, .. } => title.as_str(),
             })
             .collect();
@@ -2802,6 +3084,7 @@ mod tests {
                     SearchItem::Track(_) => "track",
                     SearchItem::Artist { .. } => "artist",
                     SearchItem::Playlist { .. } => "playlist",
+                    SearchItem::Album { .. } => "album",
                 })
                 .collect()
         };
@@ -2834,12 +3117,225 @@ mod tests {
     }
 
     #[test]
-    fn songs_and_albums_are_not_searched_here() {
-        for filter in [SearchFilter::Songs, SearchFilter::Albums] {
-            assert!(matches!(
-                fetch_search("http://127.0.0.1:9/x", "q", filter, 5),
-                Err(SourceError::Unsupported(_))
-            ));
+    fn songs_are_not_searched_here() {
+        assert!(matches!(
+            fetch_search("http://127.0.0.1:9/x", "q", SearchFilter::Songs, 5),
+            Err(SourceError::Unsupported(_))
+        ));
+    }
+
+    const ALBUMS: &str = include_str!("testdata/search-albums-radiohead.json");
+    const CHARTS: &str = include_str!("testdata/charts-us.json");
+    const STATION: &str = include_str!("testdata/station-radiohead.json");
+
+    #[test]
+    fn a_real_album_search_gives_releases_that_play_as_their_own_playlist() {
+        let items = parse_search(ALBUMS).unwrap();
+        assert_eq!(items.len(), 4);
+        let SearchItem::Album {
+            key,
+            title,
+            artist,
+            subtitle,
+            thumbnail,
+        } = &items[0]
+        else {
+            panic!("{:?}", items[0]);
+        };
+        assert_eq!(key, "yt-album:OLAK5uy_mRDhp5c2KZe2Penu4PLevXa7z5cBk4DXY");
+        assert_eq!(title, "Hail To the Thief");
+        assert_eq!(artist, "Radiohead");
+        assert_eq!(subtitle, "Album • 2003");
+        assert!(
+            thumbnail
+                .as_deref()
+                .is_some_and(|t| t.starts_with("https://"))
+        );
+        assert!(
+            matches!(&items[1], SearchItem::Album { subtitle, .. } if subtitle == "Single • 1996")
+        );
+        assert_eq!(wanted(items.clone(), SearchFilter::Albums), items);
+        assert_eq!(wanted(items, SearchFilter::Artists), [] as [SearchItem; 0]);
+    }
+
+    #[test]
+    fn an_album_search_asks_for_the_websites_albums_tab() {
+        let (url, request) = testserver::once(200, ALBUMS);
+        let items = fetch_search(&url, " radiohead ", SearchFilter::Albums, 2).unwrap();
+        assert_eq!(items.len(), 2);
+        let sent = request.recv().unwrap();
+        assert!(
+            sent.contains(ALBUMS_PARAMS) && sent.contains("\"query\":\"radiohead\""),
+            "{sent}"
+        );
+    }
+
+    #[test]
+    fn an_album_row_without_a_playlist_to_play_is_left_out() {
+        let mut v: Value = serde_json::from_str(ALBUMS).unwrap();
+        let mut shelves = Vec::new();
+        collect_keys(&v, &["musicShelfRenderer"], &mut shelves);
+        assert_ne!(shelves, [] as [&serde_json::Value; 0]);
+        let row = v
+            .pointer_mut("/contents/tabbedSearchResultsRenderer/tabs/0/tabRenderer/content/sectionListRenderer/contents/0/musicShelfRenderer/contents/0/musicResponsiveListItemRenderer")
+            .unwrap();
+        row.as_object_mut().unwrap().remove("overlay");
+        let items = parse_search(&v.to_string()).unwrap();
+        assert_eq!(items.len(), 3);
+        assert!(
+            items
+                .iter()
+                .all(|i| i.key() != "yt-album:OLAK5uy_mRDhp5c2KZe2Penu4PLevXa7z5cBk4DXY")
+        );
+    }
+
+    #[test]
+    fn real_charts_give_their_country_the_countries_playlists_and_ranked_artists() {
+        let charts = parse_charts(CHARTS).unwrap();
+        assert_eq!(
+            charts.country,
+            Some(ChartCountry {
+                code: "US".into(),
+                name: "United States".into()
+            })
+        );
+        let codes: Vec<_> = charts.countries.iter().map(|c| c.code.as_str()).collect();
+        assert_eq!(codes, ["ZZ", "AR", "AU", "AT", "US"]);
+        assert_eq!(charts.countries[0].name, "Global");
+        let titles: Vec<_> = charts
+            .shelves
+            .iter()
+            .map(|s| match s {
+                ExploreShelf::Playlists {
+                    title, playlists, ..
+                } => {
+                    assert_eq!(playlists.len(), 4);
+                    title.as_str()
+                }
+                ExploreShelf::Artists { title, artists, .. } => {
+                    assert_eq!(artists.len(), 4);
+                    title.as_str()
+                }
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        // The podcast shows are not shown.
+        assert_eq!(titles, ["Video charts", "Genres", "Top artists"]);
+        let ExploreShelf::Playlists { playlists, .. } = &charts.shelves[0] else {
+            unreachable!()
+        };
+        assert_eq!(playlists[0].id, "PL4fGSI1pDJn4yCNzulPkUbxgr4pl0gmI-");
+        assert_eq!(
+            playlists[0].title,
+            "Top 100 Live Performances - United States"
+        );
+        let ExploreShelf::Artists { artists, .. } = &charts.shelves[2] else {
+            unreachable!()
+        };
+        assert_eq!(artists[1].name, "Drake");
+        assert_eq!(artists[1].id, "UCU6cE7pdJPc6DU2jSrKEsdQ");
+        assert!(
+            artists[1].subtitle.ends_with("subscribers"),
+            "{}",
+            artists[1].subtitle
+        );
+        assert!(
+            artists
+                .iter()
+                .all(|a| a.station.as_deref().is_some_and(|s| s.starts_with("RDEM")))
+        );
+    }
+
+    #[test]
+    fn charts_are_asked_for_a_country_and_a_bad_code_is_refused_before_any_request() {
+        let (url, request) = testserver::once(200, CHARTS);
+        assert!(fetch_charts(&url, Some("US")).is_ok());
+        let sent = request.recv().unwrap();
+        assert!(
+            sent.contains("FEmusic_charts") && sent.contains("\"selectedValues\":[\"US\"]"),
+            "{sent}"
+        );
+        let (url, request) = testserver::once(200, CHARTS);
+        assert!(fetch_charts(&url, None).is_ok());
+        assert!(!request.recv().unwrap().contains("formData"));
+        for bad in ["us", "USA", "U", "\"}", ""] {
+            assert!(
+                fetch_charts("http://127.0.0.1:9/x", Some(bad)).is_err(),
+                "{bad}"
+            );
         }
+        assert!(matches!(parse_charts("{}"), Err(SourceError::Parse(_))));
+    }
+
+    #[test]
+    fn a_country_is_read_from_the_key_of_its_option() {
+        assert_eq!(
+            country_of_key("EidleHBsb3JlX2NoYXJ0c19jb3VudHJ5X21lbnVfMzE2NzY2NTY3WlogkQEoAQ%3D%3D")
+                .as_deref(),
+            Some("ZZ")
+        );
+        assert_eq!(country_of_key("bm90IGEgY291bnRyeQ=="), None);
+        assert_eq!(country_of_key("***"), None);
+        assert_eq!(base64_decode("aGk_-w").unwrap(), b"hi?\xfb");
+        assert_eq!(base64_decode("aGk/+w==").unwrap(), b"hi?\xfb");
+    }
+
+    #[test]
+    fn an_artist_page_names_the_artists_own_station() {
+        let page = parse_artist(RADIOHEAD, RADIOHEAD_ID).unwrap();
+        assert_eq!(page.station.as_deref(), Some("RDEMk8jEIzOyB2trfXZrSEVz_Q"));
+    }
+
+    #[test]
+    fn a_station_plays_its_songs_in_order_and_a_playlist_is_played_as_its_radio() {
+        let (url, request) = testserver::once(200, STATION);
+        let songs = fetch_station(&url, "RDEMk8jEIzOyB2trfXZrSEVz_Q", 4).unwrap();
+        let titles: Vec<_> = songs.iter().map(|t| t.title.as_str()).collect();
+        assert_eq!(titles, ["Creep", "One Last Breath", "Yellow", "Kiss Me"]);
+        assert_eq!(songs[0].key, "yt:zFYEYRcjK2g");
+        let sent = request.recv().unwrap();
+        assert!(
+            sent.contains("\"playlistId\":\"RDEMk8jEIzOyB2trfXZrSEVz_Q\"")
+                && !sent.contains("videoId"),
+            "{sent}"
+        );
+
+        assert_eq!(station_id("OLAK5uy_abc").unwrap(), "RDAMPLOLAK5uy_abc");
+        assert_eq!(
+            station_id("VLPL4fGSI1pDJn4").unwrap(),
+            "RDAMPLPL4fGSI1pDJn4"
+        );
+        assert_eq!(station_id("RDEMx").unwrap(), "RDEMx");
+        for bad in ["", "RD", "a b", "x\"y"] {
+            assert!(station_id(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_station_of_mostly_videos_is_kept_as_it_is() {
+        let t = |id: &str| TrackInfo {
+            key: format!("yt:{id}"),
+            title: id.into(),
+            artist: "a".into(),
+            duration_ms: None,
+            thumbnail: None,
+        };
+        let rows = vec![
+            (t("v1"), false),
+            (t("s1"), true),
+            (t("v2"), false),
+            (t("s1"), true),
+        ];
+        let all: Vec<_> = pick_station(rows.clone(), 10)
+            .into_iter()
+            .map(|t| t.title)
+            .collect();
+        assert_eq!(all, ["v1", "s1", "v2"]);
+        let rows = [rows, vec![(t("s2"), true), (t("s3"), true)]].concat();
+        let songs: Vec<_> = pick_station(rows, 10)
+            .into_iter()
+            .map(|t| t.title)
+            .collect();
+        assert_eq!(songs, ["s1", "s2", "s3"]);
     }
 }

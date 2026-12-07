@@ -321,6 +321,16 @@ async fn import_list(
     if list.songs.is_empty() {
         return Err("That file names no songs. A song list is a CSV with a title column (and an artist column), an M3U, or a text with one \"Artist - Title\" per line.".into());
     }
+    import_song_list(app, list, file_stem).await
+}
+
+/// Matches every song of `list` on `YouTube` Music (progress goes to the window as it goes) and makes a new playlist of
+/// the ones that are clearly found, named by the list, else `fallback_name`. Also what a Spotify import ends in.
+pub async fn import_song_list(
+    app: &AppHandle,
+    list: songlist::SongList,
+    fallback_name: &str,
+) -> Result<ImportedPlaylistDto, String> {
     let source = app.state::<AppState>().source.clone();
     let events = app.clone();
     let wanted = list.clone();
@@ -356,7 +366,10 @@ async fn import_list(
             None => "None of those songs could be found on YouTube Music.".into(),
         });
     }
-    let name = plain(list.name.as_deref().unwrap_or(file_stem), MAX_NAME_CHARS);
+    let name = plain(
+        list.name.as_deref().unwrap_or(fallback_name),
+        MAX_NAME_CHARS,
+    );
     let name = if name.is_empty() {
         "Imported playlist".to_string()
     } else {

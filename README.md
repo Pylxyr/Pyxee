@@ -120,6 +120,10 @@ What Pyxee builds on and learned from. The longer account is in [docs/credits.md
 | [yt-dlp](https://github.com/yt-dlp/yt-dlp) | Unlicense | Data: its player-client table. Optionally run as a separate program; not included. |
 | [SponsorBlock](https://sponsor.ajay.app) | data CC BY-NC-SA 4.0 | Data: the marked ranges, read only. |
 | [LRCLIB](https://lrclib.net) | MIT (server) | Data: lyrics. |
+| [ytmusicapi](https://github.com/sigma67/ytmusicapi) | MIT | Data: the search-tab parameters (albums) and the shape of the charts request, checked against live answers. No code. |
+| [Spotify Web API](https://developer.spotify.com/documentation/web-api) | Spotify Developer Terms | Data: the names and songs of your own playlists, read with your own Spotify app (opt-in). No Spotify audio. |
+| [RFC 7636 (PKCE)](https://www.rfc-editor.org/rfc/rfc7636) | specification | Method: the sign-in to Spotify without a secret. |
+| [base64](https://github.com/marshallpierce/rust-base64), [getrandom](https://github.com/rust-random/getrandom) | MIT / Apache-2.0 | Code: chart keys and the Spotify sign-in. |
 | [FFmpeg](https://ffmpeg.org) | LGPL-2.1+ | Code: decoding, linked into the app. |
 | [ebur128](https://github.com/sdroege/ebur128), a port of [libebur128](https://github.com/jiixyj/libebur128) | MIT | Code: loudness and true-peak measurement. |
 | [Signalsmith Stretch](https://github.com/Signalsmith-Audio/signalsmith-stretch), through the [ssstretch](https://github.com/bmisiak/ssstretch) crate and [cxx](https://github.com/dtolnay/cxx) | MIT | Code: changing tempo and pitch independently, linked into the app. |

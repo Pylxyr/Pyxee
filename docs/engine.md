@@ -132,7 +132,8 @@ Off by default (**Settings -> Playback**; `ShellSettings::sponsorblock` in `shel
 digits of the video id's SHA-256, the chosen categories, the `skip` action only; the answer is filtered to the exact video, to
 the categories asked for, and to ranges timed on a video as long as the song, then sorted and merged). The lookup runs on its own
 thread when the song is started or prefetched (`SponsorBlock::want`, in `crates/app/src/sponsor.rs`), is kept for the last 96
-songs, and is not repeated for a minute after a failure; a change of settings drops what was found. The engine checks the heard
+songs; a failed lookup is tried again after a minute (the engine asks on every poll, so the playing song is looked up again
+by itself), and a rate-limit answer holds back the lookups of every song for a minute; a change of settings drops what was found. The engine checks the heard
 position on every poll (100 ms mid-song) and steps over a range with an in-place seek (`Skipper`): once per range, 120 ms before
 it would be heard, not again after a seek by the listener (a seek into a range plays it through; nothing is stepped over for
 1.5 s after any seek), and to the next song when the range runs to within 0.5 s of the end. Songs from the PC are never looked up.

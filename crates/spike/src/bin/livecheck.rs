@@ -2,7 +2,7 @@
 //! -> `HttpRangeSource` -> `LibavSource` -> `GaplessSource`. No audio device is needed.
 //! Driven by `scripts/check-windows.ps1`; usable by hand:
 //!
-//!   livecheck <formats|search|genres|stream|stress|fake429> [--ytdlp PATH] [--q1 QUERY] [--q2 QUERY]
+//!   livecheck <formats|search|genres|charts|stream|stress|fake429> [--ytdlp PATH] [--q1 QUERY] [--q2 QUERY]
 //!
 //! Output is one line per result, `CHECK <PASS|FAIL|WARN|INFO> <name> :: <detail>`, plus `LOG ...`
 //! lines from the app's own logging (yt-dlp gate waits, cookie use). Stream URLs are never printed:
@@ -265,11 +265,15 @@ fn genres(o: &Opts) -> Result<()> {
                 format!("{title} ({} songs)", tracks.len())
             }
             ExploreShelf::Albums { title, .. } => format!("{title} (albums: should not be here)"),
+            ExploreShelf::Artists { title, .. } => format!("{title} (artists: should not be here)"),
         })
         .collect();
-    let albums = shelves
-        .iter()
-        .any(|s| matches!(s, ExploreShelf::Albums { .. }));
+    let albums = shelves.iter().any(|s| {
+        matches!(
+            s,
+            ExploreShelf::Albums { .. } | ExploreShelf::Artists { .. }
+        )
+    });
     emit(
         if albums { "FAIL" } else { "PASS" },
         "genre-page",
@@ -325,6 +329,7 @@ fn search(o: &Opts) -> Result<()> {
         ("all", SearchFilter::All),
         ("songs", SearchFilter::Songs),
         ("videos", SearchFilter::Videos),
+        ("albums", SearchFilter::Albums),
         ("artists", SearchFilter::Artists),
         ("playlists", SearchFilter::Playlists),
     ] {
@@ -360,6 +365,7 @@ fn search(o: &Opts) -> Result<()> {
                 let first = match &items[0] {
                     SearchItem::Track(t) => format!("track {:?}", t.title),
                     SearchItem::Playlist { title, .. } => format!("playlist {title:?}"),
+                    SearchItem::Album { title, .. } => format!("album {title:?}"),
                     SearchItem::Artist { .. } => "other".to_string(),
                 };
                 emit(
@@ -913,6 +919,73 @@ fn fake429(_o: &Opts) -> Result<()> {
     Ok(())
 }
 
+/// The charts for the world and one country, then a station for the top artist and one for a chart
+/// playlist: the parts of `YouTube` Music most likely to change shape.
+#[allow(clippy::unnecessary_wraps)] // every phase has the same shape for `main`
+fn charts(o: &Opts) -> Result<()> {
+    let src = source(o);
+    let mut station = None;
+    for country in [None, Some("US")] {
+        let name = format!("charts-{}", country.unwrap_or("default"));
+        let t = Instant::now();
+        match src.charts(country) {
+            Ok(c) => {
+                let mut kinds = Vec::new();
+                for shelf in &c.shelves {
+                    match shelf {
+                        ExploreShelf::Playlists {
+                            title, playlists, ..
+                        } => {
+                            kinds.push(format!("{title} ({} playlists)", playlists.len()));
+                            if station.is_none() {
+                                station = playlists.first().map(|p| p.id.clone());
+                            }
+                        }
+                        ExploreShelf::Artists { title, artists, .. } => {
+                            kinds.push(format!("{title} ({} artists)", artists.len()));
+                            if let Some(s) = artists.iter().find_map(|a| a.station.clone()) {
+                                station.get_or_insert(s);
+                            }
+                        }
+                        ExploreShelf::Songs { title, tracks, .. } => {
+                            kinds.push(format!("{title} ({} songs)", tracks.len()));
+                        }
+                        ExploreShelf::Albums { title, .. } => {
+                            kinds.push(format!("{title} (albums)"));
+                        }
+                    }
+                }
+                verdict(
+                    !c.shelves.is_empty() && c.countries.len() > 1,
+                    &name,
+                    format!(
+                        "{} countries, picked {:?}, in {}: {}",
+                        c.countries.len(),
+                        c.country.as_ref().map(|c| &c.code),
+                        secs(t.elapsed()),
+                        kinds.join("; ")
+                    ),
+                );
+            }
+            Err(e) => emit("FAIL", &name, e.to_string()),
+        }
+    }
+    let Some(id) = station else {
+        emit("WARN", "station", "no chart gave a station to try");
+        return Ok(());
+    };
+    let t = Instant::now();
+    match src.station(&id, 25) {
+        Ok(tracks) => verdict(
+            !tracks.is_empty(),
+            "station",
+            format!("{} songs in {}", tracks.len(), secs(t.elapsed())),
+        ),
+        Err(e) => emit("FAIL", "station", e.to_string()),
+    }
+    Ok(())
+}
+
 fn main() {
     let mut args = std::env::args().skip(1);
     let cmd = args.next().unwrap_or_default();
@@ -935,11 +1008,12 @@ fn main() {
         "formats" => formats(&o),
         "search" => search(&o),
         "genres" => genres(&o),
+        "charts" => charts(&o),
         "stream" => stream(&o),
         "stress" => stress(&o),
         "fake429" => fake429(&o),
         _ => Err(anyhow!(
-            "usage: livecheck <formats|search|genres|stream|stress|fake429> [--ytdlp PATH] [--q1 Q] [--q2 Q]"
+            "usage: livecheck <formats|search|genres|charts|stream|stress|fake429> [--ytdlp PATH] [--q1 Q] [--q2 Q]"
         )),
     };
     if let Err(e) = r {

@@ -268,8 +268,6 @@ pub struct Engine {
     /// The parts of a song that are stepped over (`None`: there is no such thing, as in most tests).
     sponsor: Option<SponsorBlock>,
     skipper: Skipper,
-    /// The settings of `sponsor` as last looked at: a change sends the lookup for the song that plays again.
-    sponsor_seen: u64,
     /// The song `skipper` is following.
     skip_id: Option<EntryId>,
     /// Where `skipper`'s clock starts.
@@ -342,7 +340,6 @@ impl Engine {
             busy_until: Instant::now(),
             sponsor: None,
             skipper: Skipper::default(),
-            sponsor_seen: 0,
             skip_id: None,
             started: Instant::now(),
         }
@@ -1215,11 +1212,9 @@ impl Engine {
             return;
         };
         let (key, length) = (track.key.clone(), track.duration_ms);
-        let version = sb.version();
-        if version != self.sponsor_seen {
-            self.sponsor_seen = version;
-            sb.want(&key, length);
-        }
+        // Asked on every poll: a lookup started under older settings, or one that failed (offline for a moment, a
+        // rate limit), is made again by itself. `want` does nothing while one is known, running or recently failed.
+        sb.want(&key, length);
         if self.skip_id != Some(id) {
             self.skip_id = Some(id);
             self.skipper.reset();

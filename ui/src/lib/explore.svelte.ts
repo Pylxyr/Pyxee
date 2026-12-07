@@ -1,5 +1,7 @@
 import type { Backend } from './backend';
 import { toSearchError } from './backend';
+import type { ChartsDto } from './bindings/ChartsDto';
+import { persist } from './persist';
 import type { ExploreShelfDto } from './bindings/ExploreShelfDto';
 import type { GenreDto } from './bindings/GenreDto';
 import type { HistoryItemDto } from './bindings/HistoryItemDto';
@@ -18,6 +20,20 @@ export interface Shelf {
 
 /** How many related songs one shelf asks for. */
 export const SHELF_SIZE = 12;
+/** The country of the charts the listener picked last (two capital letters; `ZZ` is the world). */
+export const CHARTS_COUNTRY_KEY = 'pyxee.chartsCountry';
+
+type Store = Pick<Storage, 'getItem' | 'setItem'>;
+
+function loadCountry(storage: Store | null): string | null {
+  try {
+    const v = storage?.getItem(CHARTS_COUNTRY_KEY);
+    return v && /^[A-Z]{2}$/.test(v) ? v : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Failures that will not get better by asking again right away; the remaining shelves are not attempted. */
 const STOP_ON = new Set(['offline', 'rateLimited', 'toolMissing']);
 
@@ -39,10 +55,25 @@ export class ExploreStore {
   genreError = $state<string | null>(null);
   #genreCache = new Map<string, ExploreShelfDto[]>();
   #genreSeq = 0;
+  /** The charts are shown instead of the usual page (a genre and the charts are never shown together). */
+  chartsOpen = $state(false);
+  charts = $state.raw<ChartsDto | null>(null);
+  chartsStatus = $state<'idle' | 'loading' | 'ready' | 'error'>('idle');
+  chartsError = $state<string | null>(null);
+  /** The country asked for; `null` lets YouTube Music pick one for this connection. */
+  chartsCountry = $state<string | null>(null);
+  #chartsCache = new Map<string, ChartsDto>();
+  #chartsSeq = 0;
+  #storage: Store | null;
   /** True once there was nothing to build shelves from. */
   noSeeds = $state(false);
   #seq = 0;
   #backend: Backend | null = null;
+
+  constructor(storage: Store | null = null) {
+    this.#storage = storage;
+    this.chartsCountry = loadCountry(storage);
+  }
 
   /** Loads once per session; `refresh` loads again. */
   async ensure(backend: Backend) {
@@ -56,7 +87,10 @@ export class ExploreStore {
   async load(backend: Backend) {
     this.#backend = backend;
     const seq = ++this.#seq;
-    this.#genreCache.clear(); // Refresh asks YouTube again, genres included
+    this.#genreCache.clear(); // Refresh asks YouTube again, genres and charts included
+    this.#chartsCache.clear();
+    // Charts that were open when this load began are asked again (a chip picked during the load asks for itself).
+    const charts = this.chartsOpen;
     this.status = 'loading';
     const [liked, history] = await Promise.all([
       backend.likedGet().catch((): TrackDto[] => []),
@@ -80,6 +114,7 @@ export class ExploreStore {
     if (this.genresStatus !== 'ready') await this.loadGenres(backend);
     if (seq !== this.#seq) return;
     if (this.selectedGenre) void this.selectGenre(backend, this.selectedGenre);
+    else if (charts && this.chartsOpen) void this.openCharts(backend);
 
     const seen = new Set<string>(seeds.map((s) => s.track.key));
     for (const shelf of this.shelves) {
@@ -120,6 +155,8 @@ export class ExploreStore {
   /** Shows a genre's own shelves (asked once per session, then remembered); `null` goes back to the usual page. */
   async selectGenre(backend: Backend, genre: GenreDto | null) {
     const seq = ++this.#genreSeq;
+    this.#chartsSeq++;
+    this.chartsOpen = false;
     this.selectedGenre = genre;
     this.genreError = null;
     if (!genre) {
@@ -157,6 +194,57 @@ export class ExploreStore {
       await this.selectGenre(backend, genre);
     }
   }
+
+  /**
+   * Shows the charts of `country` (asked once per session per country, then remembered); without one, the country
+   * picked last, else the one YouTube Music picks. Picking a country here remembers it for the next time.
+   */
+  async openCharts(backend: Backend, country?: string) {
+    this.#backend = backend;
+    this.#genreSeq++;
+    this.selectedGenre = null;
+    this.genreShelves = [];
+    this.genreStatus = 'idle';
+    this.chartsOpen = true;
+    this.chartsError = null;
+    if (country !== undefined && country !== this.chartsCountry) {
+      this.chartsCountry = country;
+      try {
+        this.#storage?.setItem(CHARTS_COUNTRY_KEY, country);
+        persist.touch();
+      } catch {
+        /* not remembered, still shown */
+      }
+    }
+    const wanted = this.chartsCountry;
+    const seq = ++this.#chartsSeq;
+    const known = this.#chartsCache.get(wanted ?? '');
+    if (known) {
+      this.charts = known;
+      this.chartsStatus = 'ready';
+      return;
+    }
+    this.chartsStatus = 'loading';
+    try {
+      const charts = await backend.chartsGet(wanted);
+      if (seq !== this.#chartsSeq) return;
+      const clean = { ...charts, shelves: withoutJunk(charts.shelves) };
+      this.#chartsCache.set(wanted ?? '', clean);
+      if (clean.country) this.#chartsCache.set(clean.country.code, clean);
+      this.charts = clean;
+      this.chartsStatus = 'ready';
+    } catch (e) {
+      if (seq !== this.#chartsSeq) return;
+      this.chartsStatus = 'error';
+      this.chartsError = toSearchError(e).message;
+    }
+  }
+
+  /** Asks the charts again, after a failure. */
+  async retryCharts(backend: Backend) {
+    this.#chartsCache.delete(this.chartsCountry ?? '');
+    await this.openCharts(backend);
+  }
 }
 
-export const explore = new ExploreStore();
+export const explore = new ExploreStore(typeof localStorage !== 'undefined' ? localStorage : null);

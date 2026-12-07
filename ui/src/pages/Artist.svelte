@@ -4,12 +4,13 @@
   import { player } from '$lib/player.svelte';
   import { snackbar } from '$lib/snackbar.svelte';
   import { searchArtist } from '$lib/actions';
-  import { playWithRelated } from '$lib/radio';
+  import { playStation, playWithRelated } from '$lib/radio';
   import { messageOf, toSearchError } from '$lib/backend';
   import { Loaded } from '$lib/loaded.svelte';
   import type { ArtistDto } from '$lib/bindings/ArtistDto';
   import type { PlaylistCoverDto } from '$lib/bindings/PlaylistCoverDto';
   import Button from '../components/Button.svelte';
+  import Icon from '../components/Icon.svelte';
   import CoverGrid from '../components/CoverGrid.svelte';
   import PageHeader from '../components/PageHeader.svelte';
   import PlaylistGrid from '../components/PlaylistGrid.svelte';
@@ -65,11 +66,16 @@
     player.playTracks(top);
   }
 
-  /** Mix: a radio from their first top song (the same radio "Start radio" makes). */
+  /**
+   * Mix: the artist's own station when YouTube Music offers one; else (or when it cannot be had) a radio from their
+   * first top song, the same radio "Start radio" makes.
+   */
   function mix() {
     const first = top[0];
-    if (first) void playWithRelated(first);
+    if (page?.station) void playStation(page.station, `${page.name} mix`, first);
+    else if (first) void playWithRelated(first);
   }
+  const canMix = $derived(!!page?.station || top.length > 0);
 
   /** An album, single or EP (its id is the release's own playlist) opens a page of its songs; other playlists play. */
   const isRelease = (p: PlaylistCoverDto) => p.id.startsWith('OLAK');
@@ -101,7 +107,7 @@
         {#if page}
           <Button variant="primary" disabled={top.length === 0} onclick={() => play(false)}>Play</Button>
           <Button disabled={top.length === 0} onclick={() => play(true)}>Shuffle</Button>
-          <Button disabled={top.length === 0} onclick={mix}>Mix</Button>
+          <Button disabled={!canMix} onclick={mix}><Icon name="radio" size={16} />Mix</Button>
         {/if}
       {/snippet}
     </PageHeader>

@@ -4,10 +4,17 @@
   import { hscroll, keepInRow } from '$lib/scrollrow';
 
   /**
-   * YouTube Music's genres as a row of chips, with "For you" (the usual page) first. Only the first few show; the rest
-   * are behind "More genres", unless the one picked is among them.
+   * YouTube Music's genres as a row of chips, with "For you" (the usual page) first and "Charts" next when `oncharts` is
+   * given. Only the first few genres show; the rest are behind "More genres", unless the one picked is among them.
    */
-  let { genres, selected, onselect }: { genres: GenreDto[]; selected: GenreDto | null; onselect: (genre: GenreDto | null) => void } = $props();
+  let { genres, selected, charts = false, onselect, oncharts }: {
+    genres: GenreDto[];
+    selected: GenreDto | null;
+    /** The charts are shown (then neither "For you" nor a genre is). */
+    charts?: boolean;
+    onselect: (genre: GenreDto | null) => void;
+    oncharts?: () => void;
+  } = $props();
 
   let expanded = $state(false);
   const hiddenPicked = $derived(selected !== null && genres.findIndex((g) => g.params === selected.params) >= GENRES_SHOWN);
@@ -17,12 +24,16 @@
   let row = $state<HTMLElement>();
   $effect(() => {
     void selected;
+    void charts;
     if (row) keepInRow(row, row.querySelector<HTMLElement>('[aria-pressed="true"]'), 56);
   });
 </script>
 
 <div class="chips" role="group" aria-label="Genres" bind:this={row} use:hscroll>
-  <button class="chip" aria-pressed={selected === null} onclick={() => onselect(null)}>For you</button>
+  <button class="chip" aria-pressed={selected === null && !charts} onclick={() => onselect(null)}>For you</button>
+  {#if oncharts}
+    <button class="chip" aria-pressed={charts} onclick={() => oncharts()}>Charts</button>
+  {/if}
   {#each shown as g (g.params)}
     <button class="chip" aria-pressed={selected?.params === g.params} onclick={() => onselect(g)}>{g.title}</button>
   {/each}

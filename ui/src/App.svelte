@@ -18,6 +18,7 @@
   import { eq } from '$lib/eq.svelte';
   import { tune } from '$lib/tune.svelte';
   import { sponsorBlock } from '$lib/sponsorblock.svelte';
+  import { spotify } from '$lib/spotify.svelte';
   import { shellSettings } from '$lib/shell.svelte';
   import { updates } from '$lib/updates.svelte';
   import { hasOwnWindow, tauriWindowControls, type WindowControls } from '$lib/windowControls';
@@ -88,6 +89,7 @@
       void eq.init(backend);
       void tune.init(backend);
       void sponsorBlock.init(backend);
+      void spotify.init(backend);
       // With "Check for updates on startup" on (Settings -> Updates; off by default), look for a newer Pyxee once, now;
       // the changelog opens by itself if there is one. Nothing is sent to GitHub otherwise.
       void updates.init(backend).catch(() => {}).then(() => {

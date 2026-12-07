@@ -6,4 +6,8 @@ import type { TrackDto } from "./TrackDto";
 /**
  * An artist's page: the header, the top songs, the shelves under them and the artists like this one.
  */
-export type ArtistDto = { id: string, name: string, banner: string | null, audience: string | null, about: string | null, top: Array<TrackDto>, shelves: Array<ExploreShelfDto>, similar: Array<ArtistRefDto>, };
+export type ArtistDto = { id: string, name: string, banner: string | null, audience: string | null, about: string | null, top: Array<TrackDto>, shelves: Array<ExploreShelfDto>, similar: Array<ArtistRefDto>, 
+/**
+ * The artist's own station (the page's Mix), when it has one.
+ */
+station: string | null, };

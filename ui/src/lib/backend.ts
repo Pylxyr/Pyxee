@@ -7,6 +7,9 @@ import type { ImportProgressDto } from './bindings/ImportProgressDto';
 import type { ArtistDto } from './bindings/ArtistDto';
 import type { ExploreShelfDto } from './bindings/ExploreShelfDto';
 import type { GenreDto } from './bindings/GenreDto';
+import type { ChartsDto } from './bindings/ChartsDto';
+import type { SpotifyPlaylistDto } from './bindings/SpotifyPlaylistDto';
+import type { SpotifyStatusDto } from './bindings/SpotifyStatusDto';
 import type { FilterInfoDto } from './bindings/FilterInfoDto';
 import type { HistoryItemDto } from './bindings/HistoryItemDto';
 import type { AudioCacheDto } from './bindings/AudioCacheDto';
@@ -68,6 +71,16 @@ export interface LibraryBackend {
   genreGet(params: string): Promise<ExploreShelfDto[]>;
   /** The songs of a YouTube Music playlist (its first page), to play. Rejects with a `SearchErrorDto`. */
   playlistTracksGet(id: string): Promise<TrackDto[]>;
+  /**
+   * YouTube Music's charts for a country (two capital letters, `ZZ` for the world); `null` takes the one YouTube picks
+   * for this connection. Rejects with a `SearchErrorDto`.
+   */
+  chartsGet(country: string | null): Promise<ChartsDto>;
+  /**
+   * The songs of a YouTube Music station: an artist's station (`ArtistDto.station`), or the radio of a playlist or
+   * release (its id). At most `count`. Rejects with a `SearchErrorDto`.
+   */
+  stationGet(id: string, count: number): Promise<TrackDto[]>;
   /** The page of a YouTube Music artist (`id` from `artistFind` or another artist's tile). Rejects with a `SearchErrorDto`. */
   artistGet(id: string): Promise<ArtistDto>;
   /** The id of the artist called `name` among YouTube Music's song results, or null when none is by that name. */
@@ -179,6 +192,23 @@ export interface Backend extends LibraryBackend {
   audioDeviceSet(id: string | null): Promise<AudioDevicesDto>;
   /** Signs out of Last.fm: forgets the saved sign-in, deletes the scrobbles still waiting and turns scrobbling off. Resolves to what is now in effect. */
   lastfmClear(): Promise<ShellSettingsDto>;
+  /** Whether the listener's own Spotify app (client id) is set and signed in. */
+  spotifyStatus(): Promise<SpotifyStatusDto>;
+  /**
+   * Saves the client id and opens Spotify's sign-in page in the browser; resolves once the browser came back (or
+   * after five minutes). Rejects with a plain sentence (a client id of the wrong shape, the sign-in refused or not
+   * finished in time).
+   */
+  spotifyConnect(clientId: string): Promise<SpotifyStatusDto>;
+  /** Forgets the sign-in; the client id stays. */
+  spotifyDisconnect(): Promise<SpotifyStatusDto>;
+  /** The listener's Liked Songs (id `liked`) and playlists. Rejects with a plain sentence. */
+  spotifyPlaylists(): Promise<SpotifyPlaylistDto[]>;
+  /**
+   * Makes a Pyxee playlist of a Spotify playlist: each song is looked up on YouTube Music (progress as
+   * `onImportProgress`). Rejects with a plain sentence.
+   */
+  spotifyImport(id: string, name: string): Promise<ImportedPlaylistDto>;
   sponsorBlockGet(): Promise<SponsorBlockDto>;
   /** Sets SponsorBlock. Rejects a server address that is not plain https. Resolves to what was saved (categories cleaned up). */
   sponsorBlockSet(settings: SponsorBlockDto): Promise<SponsorBlockDto>;
@@ -292,6 +322,8 @@ export async function tauriBackend(): Promise<Backend> {
     genresGet: () => invoke<GenreDto[]>('genres_get'),
     genreGet: (params) => invoke<ExploreShelfDto[]>('genre_get', { params }),
     playlistTracksGet: (id) => invoke<TrackDto[]>('playlist_tracks_get', { id }),
+    chartsGet: (country) => invoke<ChartsDto>('charts_get', { country }),
+    stationGet: (id, count) => invoke<TrackDto[]>('station_get', { id, count }),
     artistGet: (id) => invoke<ArtistDto>('artist_get', { id }),
     artistFind: (name) => invoke<string | null>('artist_find', { name }),
     localGet: () => invoke<LocalLibraryDto>('local_get'),
@@ -315,6 +347,11 @@ export async function tauriBackend(): Promise<Backend> {
     sleepExtend: (minutes) => invoke<void>('sleep_extend', { minutes }),
     sleepGet: () => invoke<SleepStateDto>('sleep_get'),
     onSleep: async (cb) => listen<SleepStateDto>(SLEEP_EVENT, (e) => cb(e.payload)),
+    spotifyStatus: () => invoke<SpotifyStatusDto>('spotify_status'),
+    spotifyConnect: (clientId) => invoke<SpotifyStatusDto>('spotify_connect', { clientId }),
+    spotifyDisconnect: () => invoke<SpotifyStatusDto>('spotify_disconnect'),
+    spotifyPlaylists: () => invoke<SpotifyPlaylistDto[]>('spotify_playlists'),
+    spotifyImport: (id, name) => invoke<ImportedPlaylistDto>('spotify_import', { id, name }),
     sponsorBlockGet: () => invoke<SponsorBlockDto>('sponsorblock_get'),
     sponsorBlockSet: (settings) => invoke<SponsorBlockDto>('sponsorblock_set', { settings }),
     eqGet: () => invoke<EqDto>('eq_get'),

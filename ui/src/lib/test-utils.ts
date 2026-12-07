@@ -24,7 +24,9 @@ export const noLibrary: LibraryBackend = {
   genresGet: async () => [],
   genreGet: async () => [],
   playlistTracksGet: async () => [],
-  artistGet: async (id) => ({ id, name: 'Artist', banner: null, audience: null, about: null, top: [], shelves: [], similar: [] }),
+  chartsGet: async () => ({ country: null, countries: [], shelves: [] }),
+  stationGet: async () => [],
+  artistGet: async (id) => ({ id, name: 'Artist', banner: null, audience: null, about: null, top: [], shelves: [], similar: [], station: null }),
   artistFind: async () => null,
   localGet: async () => ({ revision: 1, folders: [], trackCount: 0, scanning: false, unreachable: [] }),
   onLocal: async () => () => {},
@@ -80,6 +82,15 @@ export const noShell = {
   shellGet: async () => ({ closeToTray: false, startWithWindows: false, toastOnChange: false, trayControls: false, flyoutOnClick: true, discordPresence: false, lastfmScrobbling: false, checkPrereleases: false }),
   shellSet: async (s: { closeToTray: boolean; startWithWindows: boolean; toastOnChange: boolean; trayControls: boolean; flyoutOnClick: boolean; discordPresence: boolean; lastfmScrobbling: boolean; checkPrereleases: boolean }) => s,
   lastfmClear: async () => ({ closeToTray: false, startWithWindows: false, toastOnChange: false, trayControls: false, flyoutOnClick: true, discordPresence: false, lastfmScrobbling: false, checkPrereleases: false }),
+  spotifyStatus: async () => ({ clientId: null, connected: false, signingIn: false, kept: false }),
+  spotifyConnect: async (): Promise<never> => {
+    throw 'Spotify is not available here.';
+  },
+  spotifyDisconnect: async () => ({ clientId: null, connected: false, signingIn: false, kept: false }),
+  spotifyPlaylists: async () => [],
+  spotifyImport: async (): Promise<never> => {
+    throw 'Spotify is not available here.';
+  },
   linkTrack: async (key: string) => ({ key, title: 'Song from a link', artist: 'Someone', durationMs: 1000, thumbnail: null }),
   playlistExport: async () => null,
   playlistImport: async () => null,

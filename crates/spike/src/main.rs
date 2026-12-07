@@ -190,6 +190,9 @@ fn search_report(query: &str, o: &Opts) -> Result<()> {
                 ..
             } => println!("{i:>2}. playlist {title} | {uploader} | {key}"),
             SearchItem::Artist { name, key, .. } => println!("{i:>2}. artist   {name} | {key}"),
+            SearchItem::Album {
+                title, artist, key, ..
+            } => println!("{i:>2}. album    {title} | {artist} | {key}"),
         }
     }
     let t = Instant::now();
