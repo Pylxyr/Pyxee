@@ -17,6 +17,8 @@
   let { tracks, onplay }: { tracks: TrackDto[]; onplay: (index: number) => void } = $props();
 
   const READ_MAX = 60;
+  /** From this many songs the segments touch and may be 1 px wide, so a long list still fits on one line. */
+  const DENSE_FROM = 120;
   let colors = $state.raw<Record<string, string>>({});
   $effect(() => {
     const urls = [...new Set(tracks.slice(0, READ_MAX).flatMap((t) => (t.thumbnail ? [t.thumbnail] : [])))];
@@ -38,7 +40,7 @@
   const playing = $derived(player.shown?.track.key ?? null);
 </script>
 
-<div class="spine" aria-hidden="true" data-testid="spine">
+<div class="spine" aria-hidden="true" data-testid="spine" data-dense={tracks.length > DENSE_FROM ? '' : undefined}>
   {#each tracks as t, i (`${i}:${t.key}`)}
     <button
       class="spine-seg"
@@ -60,6 +62,16 @@
     gap: 2px;
     height: 22px;
     margin: 4px 0 16px;
+  }
+  .spine {
+    overflow: hidden;
+  }
+  .spine[data-dense] {
+    gap: 0;
+  }
+  .spine[data-dense] .spine-seg {
+    min-width: 1px;
+    border-radius: 0;
   }
   .spine-seg {
     flex-basis: 0;
