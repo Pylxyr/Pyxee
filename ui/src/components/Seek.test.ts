@@ -104,7 +104,7 @@ describe('seek bar, glide and steps modes', () => {
     flushSync();
     expect(calls).toHaveLength(1);
     expect(calls[0]!.opts.duration).toBe(DUR - 10_000);
-    expect(calls[0]!.opts.easing).toBe('linear');
+    expect(calls[0]!.opts.easing).toBe('steps(399, jump-end)'); // one step per device pixel still to fill (95% of 420)
     expect(calls[0]!.frames).toEqual([{ transform: 'scaleX(0.05)' }, { transform: 'scaleX(1)' }]);
     for (let s = 1; s <= 5; s++) {
       await vi.advanceTimersByTimeAsync(1_000);

@@ -68,20 +68,30 @@ Run on 2026-12-07 (Windows 11, Edge, 1280 x 800, dark), commit after `eb4a137`:
 | Library | 1 (0) | 1.0 | 1.0 | 0 | 2.0 |
 | Queue | 1 (0) | 1.0 | 1.0 | 0 | 5.0 |
 | Now Playing | 2 (0) | 1.0 | 1.0 | 0 | 9.0 |
-| Lyrics | 2 (0) | 5.3 | 1.0 | 0 | 11.4 |
+| Lyrics | 2 (0) | 4.6 | 1.0 | 0 | 11.4 |
 | Home, after Next | 1 (0) | 1.0 | 1.0 | 0 | 2.0 |
-| Now Playing, after Next | 2 (0) | **60.3** | 1.0 | 0 | 11.1 |
+| Now Playing, after Next | 2 (0) | 7.8 (60.3 before the fix below) | 1.0 | 0 | 11.1 |
 
 The one animation on each page is the seek bar's fill (two with Now Playing open: the deck's and its own). Every view
 does about one style pass a second while a song plays, the position report; Lyrics a few more, as words and lines change.
 
-**Open: Now Playing after a song change.** When the song changes while Now Playing is open, its seek fill's animation
-runs on the main thread instead of the compositor (Chrome's trace: `compositeFailed` 32, *target has invalid compositing
-state*), one style pass a frame for the rest of the song. Pausing that one animation, or hiding its `.seek-clip`, brings it
-back to about one a second; removing the waveform mask, `will-change`, `contain: paint`, `isolation`, other start values
-and restarting the animation did not. The same numbers come from `4e8a095`, before the 2026-12 UI work, so it is older
-than that. It is measured in software rendering only: check it in WebView2 (DevTools *Performance*, as above) before
-changing anything.
+**Fixed: Now Playing after a song change.** When the song changed while Now Playing was open, its seek fill's animation
+ran on the main thread instead of the compositor, one style pass a frame (60 a second) for the rest of the song. Measured
+in the installed app (WebView2, Edge 158, through `--remote-debugging-port` and `Performance.getMetrics`): Now Playing
+open, 1 style pass a second; after Next, 60. The cause is in Chromium, not in the bar: once any view transition has
+finished (`document.startViewTransition(() => {})` is enough, and opening Now Playing or changing the song starts one),
+every Web Animation started afterwards stays on the main thread, a transform or an opacity, a test `div` appended to
+`body` included, until the page is reloaded. Animations started before the transition keep running on the compositor,
+which is why the deck often looked fine. `will-change`, `translateZ(0)`, `contain`, `isolation`, a `view-transition-name`
+on a wrapper, a resize and hiding and showing the frame did not bring it back.
+
+A main-thread animation with `steps()` easing only wakes when its step changes (measured: `steps(200)` over 200 s, 1
+style pass a second). So `glide` now steps once per device pixel still to fill instead of `linear`: the same picture,
+since the screen cannot show less than a pixel, and at most one style pass per pixel when Chromium keeps it on the main
+thread (a 420 px bar and a 4 minute song: under 2 a second). `--frames` above: 60.3 to 7.8 after Next with Now Playing
+open (both bars stepping on the main thread there, a pixel at a time, plus the position report). Not measured: the build
+with this change inside WebView2; the WebView2 numbers are from the installed 0.9.0 with a test animation of the same
+shape.
 
 ## Seek bar movement (`PYXEE_SEEK_MODE`)
 
@@ -94,7 +104,7 @@ slider's value always change once a second.
 |---|---|
 | `step` | The fill moves with the once-a-second position report. |
 | `pixel` | One timer is set for the moment the fill has gone one more device pixel (from the last report plus the time since, like the lyric lines' timer). Nothing is armed while paused, hidden, or when reports have stopped. |
-| `glide` (default) | One Web Animations `scaleX` animation for the rest of the song; restarted on a seek, a new song, a drift over 300 ms or after a pause. |
+| `glide` (default) | One Web Animations `scaleX` animation for the rest of the song, one `steps()` step per device pixel (linear while the width is unknown); restarted on a seek, a new song, a drift over 300 ms or after a pause. |
 | `steps` | The same animation with `steps()`: 4 a second, never more than the pixels left to fill. |
 
 In the standalone demo use `?seek=pixel` (and `?len=210` for a 3.5 minute song; the built-in ones are 27-40 s, so their

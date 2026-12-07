@@ -112,7 +112,7 @@
     return () => clearTimeout(timer);
   });
 
-  // `glide` / `steps`: the fill is a rectangle scaled from the left by one WAAPI animation (compositor thread), started
+  // `glide` / `steps`: the fill is a rectangle scaled from the left by one WAAPI animation (compositor thread when it can), started
   // from the last report and ending with the song. It is only restarted on a seek, a new song, a drift over 300 ms, or
   // after a pause; one timer stops it when reports stop arriving.
   let fill = $state<HTMLElement>();
@@ -144,7 +144,12 @@
       stopAnim();
       const remaining = max - now;
       if (remaining > 0) {
-        const easing = mode === 'steps' ? `steps(${stepsFor(remaining, Math.ceil(px * (1 - at(now))))}, jump-end)` : 'linear';
+        // `glide` steps once per device pixel: it looks the same as a linear glide (the screen cannot show less than a
+        // pixel), and when Chromium will not hand the animation to the compositor (WebView2 after any view transition,
+        // see docs/performance.md) the main thread is woken once a pixel instead of every frame.
+        const leftPx = Math.ceil(px * (1 - at(now)));
+        const easing =
+          mode === 'steps' ? `steps(${stepsFor(remaining, leftPx)}, jump-end)` : leftPx > 0 ? `steps(${leftPx}, jump-end)` : 'linear';
         anim = fill.animate([{ transform: `scaleX(${at(now)})` }, { transform: 'scaleX(1)' }], { duration: remaining, easing, fill: 'forwards' });
         animStart = now;
         animFor = key;
