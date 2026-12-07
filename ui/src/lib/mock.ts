@@ -9,6 +9,7 @@ import type { ShapeDto } from './bindings/ShapeDto';
 import type { PerfReportDto } from './bindings/PerfReportDto';
 import type { PositionDto } from './bindings/PositionDto';
 import type { ImportedPlaylistDto } from './bindings/ImportedPlaylistDto';
+import type { BackdropVideoDto } from './bindings/BackdropVideoDto';
 import type { ImportProgressDto } from './bindings/ImportProgressDto';
 import type { TrackDto } from './bindings/TrackDto';
 import type { WindowInfoDto } from './bindings/WindowInfoDto';
@@ -319,6 +320,19 @@ export class MockBackend extends MockLibrary implements Backend {
   }
   async playlistImport() {
     return this.importResult;
+  }
+  /** The video behind Now Playing; `pickVideo` is what the demo's "dialog" answers. */
+  backdropVideo: BackdropVideoDto | null = null;
+  pickVideo: BackdropVideoDto | null = { name: 'loop.mp4', url: 'data:video/mp4;base64,' };
+  async backdropVideoGet() {
+    return this.backdropVideo;
+  }
+  async backdropVideoPick() {
+    if (this.pickVideo) this.backdropVideo = this.pickVideo;
+    return this.pickVideo;
+  }
+  async backdropVideoClear() {
+    this.backdropVideo = null;
   }
   /** The output devices the demo offers, and the one chosen (`null`: the system's default). */
   audioDevices = [

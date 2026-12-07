@@ -309,6 +309,11 @@ The new motions share one idea: the queue is something with weight, and the acce
 ends by itself, moves only `transform` or `opacity`, does nothing while a song plays, and stands down under
 `prefers-reduced-motion`. Each has its own commit, so it can be reverted alone.
 
+- **Video behind Now Playing** (`VideoBackdrop.svelte`, Settings > Layout, off by default). A video file of yours (MP4 or
+  WebM), muted and looping under a veil of the page colour so the text keeps its contrast. It runs only while Now Playing is
+  open, the window is visible and a song plays; otherwise it holds its frame (a paused video decodes nothing). The window
+  plays it from a `pyxeevideo` address answered by `crates/app/src/backdrop_video.rs` in byte ranges; the address carries no
+  path and only the one chosen file is ever opened (the choice is kept in `backdrop-video.txt` in the data folder).
 - **Spoiler veil** (`Veil.svelte`, `lib/veil.ts`, `lib/revealed.svelte.ts`). The Queue's *Hide what's next* (off by default,
   remembered) covers every song still to come, in the Queue, the Up next lane and Now Playing's Up next, with a field of fine
   dots on a canvas: drawn once, redrawn only on a pointer move (the dots part around the pointer), and pressed away with one

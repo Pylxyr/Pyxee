@@ -23,6 +23,7 @@
   import IconButton from './IconButton.svelte';
   import LikeButton from './LikeButton.svelte';
   import Backdrop from './Backdrop.svelte';
+  import VideoBackdrop from './VideoBackdrop.svelte';
   import LyricsPanel from './LyricsPanel.svelte';
   import PlayButton from './PlayButton.svelte';
   import RelatedPanel from './RelatedPanel.svelte';
@@ -72,6 +73,8 @@
   >
     {#if wash === 'blur'}<Backdrop class="np-bg" src={entry.track.thumbnail} seed={entry.track.key} />{/if}
     {#if painted}<Wash id="{wash}|{washStyle ?? ''}" look={wash} class="np-wash" style={washStyle} />{/if}
+    <!-- After the wash: a video of yours, when chosen, lies over it (under its own veil). -->
+    <VideoBackdrop />
     <div class="page-pad flex shrink-0 items-center gap-2 py-3" data-testid="np-header" data-sheet-grab>
       <IconButton icon="down" label="Close Now Playing" size="lg" strong onclick={() => nav.closeNowPlaying()} />
       <span class="t-strong muted">Now playing</span>

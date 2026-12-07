@@ -7,6 +7,7 @@
 
 mod analyzer;
 mod audio_cache;
+mod backdrop_video;
 mod commands;
 mod dto;
 mod engine;
@@ -149,7 +150,7 @@ fn main() {
         // environment.
         unsafe { std::env::remove_var(name) };
     }
-    local_cover::register(tauri::Builder::default())
+    backdrop_video::register(local_cover::register(tauri::Builder::default()))
         // First, so a second launch is caught before anything else starts: it hands its arguments to the
         // running player (jump-list tasks, `--next`) and brings it to the front.
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
@@ -200,6 +201,8 @@ fn main() {
                     log::info!("removed {swept} leftover temporary file(s) from the data folder");
                 }
             }
+            // The video chosen for behind Now Playing, if one was.
+            backdrop_video::load(data_dir.as_deref());
             let session_path = data_dir.as_ref().map(|d| d.join("session.json"));
             let player = session_path
                 .as_deref()
@@ -349,6 +352,9 @@ fn main() {
             commands::link_track,
             playlist_file::playlist_export,
             playlist_file::playlist_import,
+            backdrop_video::backdrop_video_get,
+            backdrop_video::backdrop_video_pick,
+            backdrop_video::backdrop_video_clear,
             spotify::spotify_status,
             spotify::spotify_connect,
             spotify::spotify_disconnect,

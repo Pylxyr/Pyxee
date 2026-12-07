@@ -25,6 +25,7 @@
   import SpotifySection from './SpotifySection.svelte';
   import OutputDevice from './OutputDevice.svelte';
   import LookSection from './LookSection.svelte';
+  import VideoBackdropSection from './VideoBackdropSection.svelte';
   import Segmented from './Segmented.svelte';
   import Sheet from './Sheet.svelte';
   import ThemePicker from './ThemePicker.svelte';
@@ -172,6 +173,7 @@
           </section>
         {:else if tab.id === 'layout'}
           <LookSection />
+          <VideoBackdropSection {backend} />
         {:else if tab.id === 'playback'}
           <section class="settings-section" aria-label="Playback">
             <label class="setting-hint block px-3">

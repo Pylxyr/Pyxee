@@ -3,6 +3,7 @@ import type { WindowTint } from './color';
 import type { AddResultDto } from './bindings/AddResultDto';
 import type { AudioDevicesDto } from './bindings/AudioDevicesDto';
 import type { ImportedPlaylistDto } from './bindings/ImportedPlaylistDto';
+import type { BackdropVideoDto } from './bindings/BackdropVideoDto';
 import type { ImportProgressDto } from './bindings/ImportProgressDto';
 import type { ArtistDto } from './bindings/ArtistDto';
 import type { ExploreShelfDto } from './bindings/ExploreShelfDto';
@@ -186,6 +187,11 @@ export interface Backend extends LibraryBackend {
   playlistExport(id: number): Promise<string | null>;
   /** Asks for a playlist file in the system's dialog and makes a new playlist of it. `null` when the dialog was closed. */
   playlistImport(): Promise<ImportedPlaylistDto | null>;
+  /** The video file chosen for behind Now Playing, if any (Settings > Layout). */
+  backdropVideoGet(): Promise<BackdropVideoDto | null>;
+  /** Asks for a video file in the system's dialog; `null` when it was closed without a choice. */
+  backdropVideoPick(): Promise<BackdropVideoDto | null>;
+  backdropVideoClear(): Promise<void>;
   /** The output devices that are connected and the one chosen (`selected`; `null` follows the system default). */
   audioDevicesGet(): Promise<AudioDevicesDto>;
   /** Chooses the output device by the id `audioDevicesGet` gave; `null` follows the system default again. Rejects an id that is not connected. */
@@ -364,6 +370,9 @@ export async function tauriBackend(): Promise<Backend> {
     linkTrack: (key) => invoke<TrackDto>('link_track', { key }),
     playlistExport: (id) => invoke<string | null>('playlist_export', { id }),
     playlistImport: () => invoke<ImportedPlaylistDto | null>('playlist_import'),
+    backdropVideoGet: () => invoke<BackdropVideoDto | null>('backdrop_video_get'),
+    backdropVideoPick: () => invoke<BackdropVideoDto | null>('backdrop_video_pick'),
+    backdropVideoClear: () => invoke<void>('backdrop_video_clear'),
     audioDevicesGet: () => invoke<AudioDevicesDto>('audio_devices_get'),
     audioDeviceSet: (id) => invoke<AudioDevicesDto>('audio_device_set', { id }),
     flyoutHide: () => invoke<void>('flyout_hide'),

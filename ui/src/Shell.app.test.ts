@@ -12,6 +12,7 @@ import { sleep } from '$lib/sleep.svelte';
 import { shellSettings } from '$lib/shell.svelte';
 import { updates } from '$lib/updates.svelte';
 import { prefs } from '$lib/prefs.svelte';
+import { backdropVideo } from '$lib/backdropvideo.svelte';
 
 let mock: MockBackend;
 vi.mock('$lib/backend', async (orig) => ({
@@ -336,6 +337,25 @@ describe('Windows settings', () => {
     await waitFor(() => expect(mock.shell.discordPresence).toBe(true));
     await fireEvent.click(discord);
     await waitFor(() => expect(mock.shell.discordPresence).toBe(false));
+  });
+
+  it('Layout offers a video of yours behind Now Playing: choosing one turns it on, forgetting it turns it off', async () => {
+    backdropVideo.reset();
+    render(App);
+    await waitFor(() => expect(player.ready && library.ready).toBe(true));
+    nav.settingsTab = 'layout';
+    await fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    const section = await screen.findByRole('region', { name: 'Video behind Now Playing' });
+    const group = within(section).getByRole('group', { name: 'Video behind Now Playing' });
+    expect((within(group).getByRole('button', { name: 'My video file' }) as HTMLButtonElement).disabled).toBe(true);
+    await fireEvent.click(within(section).getByRole('button', { name: 'Choose a video' }));
+    expect((await within(section).findByTestId('backdrop-video-name')).textContent).toBe('loop.mp4');
+    expect(within(group).getByRole('button', { name: 'My video file' }).getAttribute('aria-pressed')).toBe('true');
+    expect(localStorage.getItem('pyxee.videoBackdrop')).toBe('file');
+    await fireEvent.click(within(section).getByRole('button', { name: 'Forget it' }));
+    await waitFor(() => expect(within(group).getByRole('button', { name: 'Off' }).getAttribute('aria-pressed')).toBe('true'));
+    expect(mock.backdropVideo).toBeNull();
+    backdropVideo.reset();
   });
 
   it('Find a setting narrows the categories to those holding it, Enter opens the first, and Escape clears it first', async () => {

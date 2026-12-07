@@ -7,6 +7,7 @@ const SCALE_KEY = 'pyxee.uiScale';
 const FADE_KEY = 'pyxee.crossfade';
 const AUTOMIX_KEY = 'pyxee.automix';
 const HIDE_UPCOMING_KEY = 'pyxee.hideUpcoming';
+const VIDEO_BACKDROP_KEY = 'pyxee.videoBackdrop';
 const LEVELING_KEY = 'pyxee.leveling';
 const LEVEL_TARGET_KEY = 'pyxee.levelTarget';
 const YTDLP_KEY = 'pyxee.useYtdlp';
@@ -59,6 +60,16 @@ function loadAutomix(): boolean {
     return localStorage.getItem(AUTOMIX_KEY) === 'true';
   } catch {
     return false;
+  }
+}
+
+/** What plays behind Now Playing: nothing, or a video file of yours. Off unless the person chose one. */
+export type VideoBackdropMode = 'off' | 'file';
+function loadVideoBackdrop(): VideoBackdropMode {
+  try {
+    return localStorage.getItem(VIDEO_BACKDROP_KEY) === 'file' ? 'file' : 'off';
+  } catch {
+    return 'off';
   }
 }
 
@@ -146,6 +157,17 @@ class Prefs {
     this.automix = on;
     try {
       localStorage.setItem(AUTOMIX_KEY, String(on));
+      persist.touch();
+    } catch {
+      /* ignore */
+    }
+  }
+  /** The video behind Now Playing (Settings > Layout). */
+  videoBackdrop = $state<VideoBackdropMode>(loadVideoBackdrop());
+  setVideoBackdrop(mode: VideoBackdropMode) {
+    this.videoBackdrop = mode;
+    try {
+      localStorage.setItem(VIDEO_BACKDROP_KEY, mode);
       persist.touch();
     } catch {
       /* ignore */

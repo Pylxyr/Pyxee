@@ -64,6 +64,9 @@ export const noDiagnostics = {
 
 /** Lyrics, sleep timer, tray and shell-settings methods for test backends that do not care about them. */
 export const noShell = {
+  backdropVideoGet: async () => null,
+  backdropVideoPick: async () => null,
+  backdropVideoClear: async () => {},
   coverBytes: async (): Promise<ArrayBuffer> => {
     throw new Error('no cover');
   },
