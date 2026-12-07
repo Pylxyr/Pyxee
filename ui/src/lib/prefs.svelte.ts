@@ -1,4 +1,5 @@
 import { persist } from './persist';
+import { DEFAULT_ANCHOR, isAnchor, type Anchor } from './island';
 import { isUiScale, type UiScale } from './uiscale';
 
 const KEY = 'pyxee.volume';
@@ -10,6 +11,16 @@ const LEVEL_TARGET_KEY = 'pyxee.levelTarget';
 const YTDLP_KEY = 'pyxee.useYtdlp';
 const UPDATE_START_KEY = 'pyxee.checkUpdatesAtStart';
 const SIDE_KEY = 'pyxee.sideCollapsed';
+const ISLAND_KEY = 'pyxee.islandAnchor';
+
+function loadIsland(): Anchor {
+  try {
+    const v = localStorage.getItem(ISLAND_KEY);
+    return isAnchor(v) ? v : DEFAULT_ANCHOR;
+  } catch {
+    return DEFAULT_ANCHOR;
+  }
+}
 
 /** The crossfade lengths offered (seconds), 0 being off. The audio engine accepts 0 to 12. */
 export const CROSSFADE_SECONDS = [0, 2, 3, 4, 5, 6, 8, 10, 12] as const;
@@ -180,6 +191,17 @@ class Prefs {
     this.sideCollapsed = on;
     try {
       localStorage.setItem(SIDE_KEY, String(on));
+      persist.touch();
+    } catch {
+      /* ignore */
+    }
+  }
+  /** Where the navigation island of a narrow window was left (dragged, or moved with its arrow keys). */
+  islandAnchor = $state<Anchor>(loadIsland());
+  setIslandAnchor(a: Anchor) {
+    this.islandAnchor = a;
+    try {
+      localStorage.setItem(ISLAND_KEY, a);
       persist.touch();
     } catch {
       /* ignore */

@@ -7,8 +7,8 @@
   import Icon from './Icon.svelte';
 </script>
 
-<!-- Above the dock and the bottom bar in a narrow window; at the foot of the page in a wide one. -->
-<div class="pointer-events-none fixed inset-x-0 bottom-36 z-[1000] flex flex-col items-center gap-2 px-4 min-[900px]:bottom-6" aria-live="polite">
+<!-- Above the dock and the navigation island in a narrow window; at the foot of the page in a wide one. -->
+<div class="pointer-events-none fixed inset-x-0 bottom-44 z-[1000] flex flex-col items-center gap-2 px-4 min-[900px]:bottom-6" aria-live="polite">
   {#each snackbar.items as s (s.id)}
     <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
     <div

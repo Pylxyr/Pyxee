@@ -11,8 +11,9 @@
   import Thumb from './Thumb.svelte';
   import TopBar from './TopBar.svelte';
 
-  // One list of places, two shapes. `rail`: the dock beside the page of a wide window, the logo, the four places and Settings. `bar`: the bottom bar of a narrow window.
-  let { layout }: { layout: 'rail' | 'bar' } = $props();
+  // The sidebar of a wide window: the logo, the search, the four places, your playlists and Settings. A narrow window
+  // has the navigation island instead (`Island.svelte`).
+  let { layout }: { layout: 'rail' } = $props();
   const folded = $derived(prefs.sideCollapsed);
 
   // A folded sidebar has no search box: its search icon unfolds the sidebar and puts the cursor in the box.
@@ -92,13 +93,5 @@
     <button class="rail-item rail-settings" title="Settings" onclick={() => (nav.themeSheetOpen = true)}>
       <span class="rail-icon"><Icon name="settings" size={20} /></span><span class="rail-label">Settings</span>
     </button>
-  </nav>
-{:else}
-  <nav class="bar-nav" aria-label="Main" data-layout="bar">
-    {#each DESTINATIONS as it (it.route)}
-      <button class="bar-item" data-toss-dest={it.route === 'queue' ? '' : undefined} aria-current={nav.route === it.route ? 'page' : undefined} onclick={() => nav.go(it.route)}>
-        <span class="bar-pill"><Icon name={it.icon} size={22} /></span>{it.label}
-      </button>
-    {/each}
   </nav>
 {/if}

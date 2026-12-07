@@ -59,7 +59,7 @@ describe('sheets are above everything, and stack in the order they were opened',
     await fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
     await screen.findByRole('dialog', { name: 'Settings' });
     expect(zOf(sheetOf('Settings'))).toBeGreaterThan(40);
-    const snackbarLayer = document.querySelector('[aria-live="polite"]') as HTMLElement;
+    const snackbarLayer = document.querySelector('.fixed[aria-live="polite"]') as HTMLElement;
     expect(snackbarLayer.className).toContain('z-[1000]');
   });
 });

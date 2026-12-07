@@ -1256,30 +1256,79 @@ input[type='range'].slider:disabled {
     padding-left: 0;
     padding-right: 0;
   }
-  .bar-nav {
+  /* The navigation island of a narrow window (Island.svelte): it floats over the page and is placed by a transform. */
+  .island {
+    position: absolute;
+    left: 0;
+    top: 0;
+    z-index: 30;
+    display: flex;
+    align-items: center;
+    padding: 6px;
+    overflow: hidden;
+    touch-action: none;
+    user-select: none;
+    background: var(--float-solid);
+    box-shadow: var(--float-shadow);
+    transition:
+      width var(--dur-base) var(--ease),
+      height var(--dur-base) var(--ease),
+      border-radius var(--dur-base) var(--ease),
+      translate 260ms var(--ease);
+  }
+  .island[data-orientation='column'] {
+    flex-direction: column;
+  }
+  /* Held: it follows the hand at once, and lifts. */
+  .island[data-dragging] {
+    transition: none;
+    cursor: grabbing;
+    box-shadow: var(--float-shadow), 0 12px 32px rgb(0 0 0 / 0.22);
+  }
+  /* Out of the way while a page is scrolled down, but never while the keyboard is in it. */
+  .island[data-hidden]:not(:focus-within) {
+    pointer-events: none;
+  }
+  .island:focus-within {
+    translate: 0 0 !important;
+  }
+  .island-grip {
     display: flex;
     flex: none;
-    border-top: 1px solid var(--line);
-    background: var(--surface);
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 52px;
+    color: var(--muted);
+    cursor: grab;
+    border-radius: 9999px;
   }
-  .bar-item {
+  .island[data-orientation='column'] .island-grip {
+    width: 60px;
+    height: 24px;
+  }
+  .island-item {
     display: flex;
-    flex: 1;
+    flex: none;
     flex-direction: column;
     align-items: center;
     justify-content: center;
     gap: 2px;
-    height: 56px;
+    width: 60px;
+    height: 52px;
     color: var(--muted);
-    font-size: 12px;
-    line-height: 16px;
+    font-size: 11px;
+    line-height: 14px;
     transition: color var(--dur-fast) var(--ease);
   }
-  .bar-item[aria-current='page'] {
+  .island-item .bar-pill {
+    width: 48px;
+  }
+  .island-item[aria-current='page'] {
     color: var(--fg);
     font-weight: 600;
   }
-  .bar-item[aria-current='page'] .bar-pill {
+  .island-item[aria-current='page'] .bar-pill {
     background: var(--selected);
   }
   .bar-pill {
@@ -4237,9 +4286,16 @@ input[type='range'].eq-band:focus-visible::-webkit-slider-thumb {
   background: var(--float-solid);
   box-shadow: var(--float-shadow);
 }
-.shell[data-layout='narrow'] .bar-nav {
-  border-top: 0;
-  background: color-mix(in srgb, var(--bg) 92%, transparent);
+/* The page keeps room for the navigation island along the edge it lies on (set by Island.svelte). */
+.shell[data-layout='narrow'] [data-testid='page-scroll'] {
+  padding-bottom: calc(2rem + var(--island-room-bottom, 0px));
+  padding-left: calc(var(--page-pad) + var(--island-room-left, 0px));
+  padding-right: calc(var(--page-pad) + var(--island-room-right, 0px));
+}
+@media (prefers-reduced-motion: reduce) {
+  .island {
+    transition: none;
+  }
 }
 /* On a phone Recently played is a short list of rows (six), not fourteen. */
 .shell[data-layout='narrow'] .shelves .cover-grid > li:nth-child(n + 7) {

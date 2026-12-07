@@ -10,7 +10,7 @@
   import SeekWake from './SeekWake.svelte';
   import Thumb from './Thumb.svelte';
 
-  // The player of a narrow window: one strip above the bottom bar, with the seek line along its top edge.
+  // The player of a narrow window: one strip at the foot of the window, with the seek line along its top edge.
   const entry = $derived(player.shown);
 
   // The bar's empty space opens the queue; the buttons and sliders in it keep their own jobs.

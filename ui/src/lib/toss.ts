@@ -38,7 +38,7 @@ const centre = (r: DOMRect): Pt => ({ x: r.left + r.width / 2, y: r.top + r.heig
 
 /**
  * "Play next" and "Add to queue" throw the song at the queue: a small dot of the accent colour leaves the row, arcs to the
- * Queue tab (or its place in the bottom bar) and the tab gives a small bump when it lands. The dot is one fixed 10 px
+ * Queue tab (or its place in the navigation island) and the tab gives a small bump when it lands. The dot is one fixed 10 px
  * element, moved by one Web Animations `transform`/`opacity` animation of 460 ms, and removed when it ends; the tab's bump is
  * one `transform` animation of 300 ms. Nothing is left running or promoted. The notice that follows still says what
  * happened, so nothing is lost without it: under reduced motion, in a hidden window, without `animate`, or when the queue's

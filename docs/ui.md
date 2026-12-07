@@ -25,12 +25,24 @@ The **sidebar** on the left, the **page** in the middle, the **panel** on the ri
   transport on the left (shuffle, previous, play, next, repeat); the display in the middle (the cover, the song and its artist with the
   like button, and the seek line between its two times under them); lyrics, queue, volume and Expand on the right (volume goes under 1100 px,
   the whole right group under 980 px). Before anything plays the bar says so and keeps its height.
-- **Narrow**: page, then the dock (a one-line player with the seek line along its top edge), then the bottom bar. The search
-  box and Settings are at the top of the page.
+- **Narrow**: page, with the navigation island floating over it, then the dock (a one-line player with the seek line along
+  its top edge). The search box and Settings are at the top of the page.
 - **Home**: the top card (what plays, or the last song), **Recently played** and **On repeat** (see *Identity* below).
 Page margins grow at 1600 and 1920 px, and Now Playing has no width cap (a bigger cover and a wider queue column at 1280 and 1536 px).
 Click the cover (deck or dock) to open Now Playing (Up next / Lyrics / Related). The Lyrics tab follows the song line by line; a line whose lyrics carry word timing (enhanced LRC, `<mm:ss.xx>` before each word) lights up word by word (`lyrics.words`, one timer for the next word or line, whichever is first). LRCLIB only gives line timing, so word timing comes from a lyrics file beside a song on this PC (`Song.lrc` next to `Song.flac`, UTF-8, at most 512 KiB, read before the network is asked). Under its seek bar a small chip names the codec and bitrate of the stream that is playing (`Opus · 139 kbps`); the app reports it once the stream has opened (`stream-quality`, from what the source resolved), and no chip is shown until then. The same four destinations (`lib/destinations.ts`)
-feed the dock and the bottom bar (`Navigation.svelte`, `layout="rail" | "bar"`).
+feed the sidebar (`Navigation.svelte`) and the navigation island (`Island.svelte`).
+
+**Navigation island** (narrow windows; `Island.svelte`, geometry in `lib/island.ts`). A floating pill with the four places
+and a grip. It can be dragged from anywhere on it (a press that moves under 6 px stays a click) to one of five spots: bottom
+left, middle or right as a row, or the left or right side as a column. On release the speed of the hand is carried 160 ms
+forward and the nearest spot wins, so a throw goes where it points; it gets there by a damped spring (stiffness 420,
+damping 30) that starts with that speed, played as one Web Animations transform with a `linear()` easing (no per-frame
+script). Its corners follow the page: a pill away from the corners, and each corner tightens smoothly, within 96 px of a
+page corner, towards the radius concentric with it (`cornerRadii`). Size and corner changes are one-shot CSS transitions.
+The grip's arrow keys move it between spots and a live region says where it went; the spot is kept (`pyxee.islandAnchor`).
+Scrolling a page down 48 px hides it off the edge it lies along, scrolling up 24 px (or reaching the top or the end, a new
+page, or focusing it) brings it back. The page keeps room for it along that edge so the last rows scroll clear. Reduced
+motion: no spring and no transitions, it moves at once.
 
 **The window frame is the system's.** The main window has the normal title bar and borders of the desktop (and a shadow); the page draws
 nothing above its shell. Mica still shows through, because the window is created transparent. The mini player and the flyout are
@@ -98,7 +110,7 @@ is swallowed, so the row is not pressed again). On the seek bar the arrows move 
 it was put until the player's position reaches it, and the time labels show where it is held. Global media keys come with SMTC in milestone 6.
 
 ## Identity: Sidebar, Page, Player bar
-- **Navigation** is the sidebar in wide windows and a bottom bar in narrow ones (see Layout); a pill behind the chosen place slides from one to the next (`.rail-indicator`: a transform only; every place is the same height). Search is in the sidebar in wide windows and at the top of the
+- **Navigation** is the sidebar in wide windows and the navigation island in narrow ones (see Layout); a pill behind the chosen place slides from one to the next (`.rail-indicator`: a transform only; every place is the same height). Search is in the sidebar in wide windows and at the top of the
   page in narrow ones. Library sections and search filters are `Segmented` controls (plain tabs on a hairline, accent underline).
 - **Lists are tables.** `TrackList` draws the column names (#, Title, Artist, Time) and `TrackRow` the rows: place number (a play mark
   on hover, moving bars on the song that is playing), small cover, title, artist, length. The artist gets its own column when the
@@ -115,7 +127,7 @@ it was put until the player's position reaches it, and the time labels show wher
   three raised pieces with big corners and no page box between them: the **sidebar** on the left (`Navigation layout="rail"`: the name, the
   search box (`/` focuses it), Home, Explore, Library and Queue as rows, your playlists and Settings; a pill behind the chosen row slides with one
   transform), the **player bar** along the bottom (see below) and, from 1440 px, the **Now playing panel** on the right. The page's content is one centred column (max 1220 px; 1560 px from a 2200 px window) straight on the canvas. In a
-  narrow window the bottom bar holds the four places, Settings sits beside Search and the mini player is a floating strip above the bar.
+  narrow window the navigation island holds the four places, Settings sits beside Search and the mini player is a floating strip at the foot.
 - **Home** leads with the song as a poster (`.hero`): a large cover and, beside its foot, the title set large (up to 116 px, two
   lines, scaled by the width and height of the window), the artist, whether it plays, and the ways in: Resume/Pause, Liked songs (with
   the count), Surprise me (a radio from one of your songs at random) and More. Then **Recently played** (one shelf of covers: the

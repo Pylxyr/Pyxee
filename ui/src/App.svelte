@@ -26,6 +26,7 @@
   import { heroTones } from '$lib/color';
   import { coverColorsOf } from '$lib/covercolors.svelte';
   import Navigation from './components/Navigation.svelte';
+  import Island from './components/Island.svelte';
   import TopBar from './components/TopBar.svelte';
   import Dock from './components/Dock.svelte';
   import Stage from './components/Stage.svelte';
@@ -51,7 +52,8 @@
   import Artist from './pages/Artist.svelte';
   import Release from './pages/Release.svelte';
 
-  // Wide windows get the dock on the left, the search on top and the player along the bottom; narrow ones the bottom bar and the mini player.
+  // Wide windows get the dock on the left, the search on top and the player along the bottom; narrow ones the navigation island over the page and the mini player.
+  let pageEl = $state<HTMLElement>();
   const wide = new MediaQuery('min-width: 900px');
   // From 1440 px there is room for the queue lane beside the page.
   const lane = new MediaQuery('min-width: 1440px');
@@ -241,7 +243,7 @@
     <Navigation layout="rail" />
   {/if}
   <div class="workspace">
-    <main class="page overflow-hidden">
+    <main class="page overflow-hidden" bind:this={pageEl}>
       {#if !wide.current}<TopBar showSettings />{/if}
       {#if library.snapshot.error}
         <p class="notice mb-2 shrink-0" style="margin-inline:var(--page-pad)" role="status">Your library couldn't be opened ({library.snapshot.error}). Likes, playlists and history won't be saved this session.</p>
@@ -260,10 +262,10 @@
           </div>
         {/key}
       </div>
+      {#if !wide.current}<Island host={pageEl} />{/if}
     </main>
     {#if !wide.current}
       <Dock />
-      <Navigation layout="bar" />
     {/if}
   </div>
   {#if wide.current}<Stage lane={showLane} room={lane.current} />{/if}

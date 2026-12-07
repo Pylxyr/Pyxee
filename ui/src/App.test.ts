@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { DEMO_TRACKS, MockBackend } from '$lib/mock';
 import { nav } from '$lib/nav.svelte';
+import { prefs } from '$lib/prefs.svelte';
 import { player, EMPTY_STATE } from '$lib/player.svelte';
 import { snackbar } from '$lib/snackbar.svelte';
 import { search } from '$lib/search.svelte';
@@ -68,11 +69,40 @@ describe('App shell', () => {
     expect(screen.queryByTestId('player-bar')).toBeNull();
   });
 
-  it('uses the bottom bar when narrow, with the four destinations', async () => {
+  it('the island moves with its arrow keys, says where it went and remembers it; scrolling down hides it until scrolling up', async () => {
+    prefs.setIslandAnchor('bottom');
+    await openApp();
+    const island = screen.getByRole('navigation', { name: 'Main' });
+    const grip = within(island).getByRole('button', { name: /Move navigation, now at the bottom\./ });
+    await fireEvent.keyDown(grip, { key: 'ArrowLeft' });
+    expect(island.getAttribute('data-anchor')).toBe('bottom-start');
+    expect(localStorage.getItem('pyxee.islandAnchor')).toBe('bottom-start');
+    expect(island.textContent).toContain('Navigation moved to the bottom left');
+    await fireEvent.keyDown(grip, { key: 'ArrowUp' });
+    expect(island.getAttribute('data-anchor')).toBe('start');
+    expect(island.getAttribute('data-orientation')).toBe('column');
+    await fireEvent.keyDown(grip, { key: 'ArrowUp' }); // nowhere further up
+    expect(island.getAttribute('data-anchor')).toBe('start');
+    // The page's list scrolls down: the island goes; back up a little: it returns.
+    const list = screen.getByTestId('page-scroll');
+    Object.defineProperty(list, 'scrollHeight', { configurable: true, value: 3000 });
+    Object.defineProperty(list, 'clientHeight', { configurable: true, value: 600 });
+    for (const top of [40, 120, 200]) {
+      list.scrollTop = top;
+      await fireEvent.scroll(list);
+    }
+    expect(island.hasAttribute('data-hidden')).toBe(true);
+    list.scrollTop = 150;
+    await fireEvent.scroll(list);
+    expect(island.hasAttribute('data-hidden')).toBe(false);
+    prefs.setIslandAnchor('bottom');
+  });
+
+  it('uses the navigation island when narrow, with the four destinations', async () => {
     await openApp();
     const narrow = screen.getAllByRole('navigation', { name: 'Main' });
     expect(narrow).toHaveLength(1);
-    expect(narrow[0]!.getAttribute('data-layout')).toBe('bar');
+    expect(narrow[0]!.getAttribute('data-layout')).toBe('island');
     expect(narrow[0]!.textContent).toMatch(/Home.*Explore.*Library.*Queue/);
     // Settings lives in the top bar.
     expect(screen.getByRole('button', { name: 'Settings' })).toBeTruthy();
