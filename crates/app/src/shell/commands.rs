@@ -5,14 +5,14 @@
 
 use super::dto::{
     AudioDeviceDto, AudioDevicesDto, EqDto, LyricsDto, ShellSettingsDto, SleepSettingDto,
-    SleepStateDto, SleepStatusDto, SponsorBlockDto,
+    SleepStateDto, SleepStatusDto, SponsorBlockDto, TuneDto,
 };
 use super::{ShellState, UiPrefsState, flyout, mini, sleep};
 use crate::audio_cache::AudioCache;
 use crate::state::{AppState, now_ms};
 use pyxee_audio::output::{DeviceIdent, list_outputs};
 use pyxee_lyrics::{LRCLIB, Lyrics, Query, fetch};
-use pyxee_shell::settings::{EqSettings, OUTPUT_DEVICE_ID_MAX, SponsorBlockSettings};
+use pyxee_shell::settings::{EqSettings, OUTPUT_DEVICE_ID_MAX, SponsorBlockSettings, TuneSettings};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -320,6 +320,31 @@ pub fn ui_prefs_set(app: AppHandle, items: BTreeMap<String, String>) -> Result<(
     app.state::<UiPrefsState>()
         .replace(items)
         .map_err(|e| format!("Could not save the settings: {e}"))
+}
+
+#[tauri::command]
+pub fn tune_get(app: AppHandle) -> TuneDto {
+    let shell = app.state::<ShellState>();
+    let tune = shell.settings.lock().map(|s| s.tune);
+    TuneDto::from(tune.unwrap_or_default())
+}
+
+/// Sets tempo and pitch: heard from the next audio buffer on. `save` is false while a slider is being dragged and true
+/// when it is let go or reset, like `eq_set`.
+#[tauri::command]
+pub fn tune_set(app: AppHandle, tune: TuneDto, save: bool) -> Result<TuneDto, String> {
+    let tune = TuneSettings::from(tune);
+    app.state::<AppState>().tune.set(tune.tempo, tune.pitch);
+    let shell = app.state::<ShellState>();
+    shell
+        .settings
+        .lock()
+        .map_err(|_| "Settings are unavailable.".to_string())?
+        .tune = tune;
+    if save {
+        shell.save_settings();
+    }
+    Ok(TuneDto::from(tune))
 }
 
 #[tauri::command]

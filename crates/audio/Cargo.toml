@@ -15,6 +15,8 @@ categories.workspace = true
 ebur128 = "0.1.11"
 log.workspace = true
 rubato = "5.1.0"
+# Time stretching and pitch shifting: Signalsmith Stretch (MIT), bundled with the crate.
+ssstretch = "0.1.0"
 serde.workspace = true
 thiserror.workspace = true
 # native-certs: trust the OS certificate store (antivirus HTTPS scanning, corporate proxies)

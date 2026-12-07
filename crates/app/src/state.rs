@@ -34,6 +34,8 @@ pub struct AppState {
     pub ytdlp: pyxee_sources::ytdlp::ToolSwitch,
     /// The equalizer settings, shared with the audio callback (see `pyxee_audio::eq`).
     pub eq: pyxee_audio::eq::EqControl,
+    /// Tempo and pitch, shared with the audio callback (see `pyxee_audio::tune`).
+    pub tune: pyxee_audio::tune::TuneControl,
     /// Which parts of a song are stepped over, and the ranges found (see `sponsor`), read by the audio engine.
     pub sponsorblock: crate::sponsor::SponsorBlock,
     pub library: Mutex<LibraryService>,

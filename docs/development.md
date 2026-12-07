@@ -10,7 +10,7 @@ PC can show (YouTube itself, a real sound card, a real Windows profile) is check
 `library.md`. Set `PYXEE_SIM=1` to run the UI against the built-in simulator instead (developer builds only: a release build, and its UI bundle, have no simulator, mock backend, performance log or seek-fill modes; to build with them, use `cargo build --features dev-tools` and `VITE_PYXEE_DEV_TOOLS=1 npm run build --prefix ui`).
 
 ## Prerequisites (Windows)
-Rust 1.100.1 (MSVC; `rust-toolchain.toml` selects it and rustup installs it on first use), Visual Studio Build Tools (C++ workload), Node 22+ and the WebView2 runtime (preinstalled on Windows 11).
+Rust 1.100.1 (MSVC; `rust-toolchain.toml` selects it and rustup installs it on first use), Visual Studio Build Tools (C++ workload; it also compiles Signalsmith Stretch, which is C++), Node 22+ and the WebView2 runtime (preinstalled on Windows 11).
 The Tauri CLI comes with the UI's npm packages, so there is nothing else to install (no `cargo install`, no long compile).
 
 ## Get yt-dlp (optional)

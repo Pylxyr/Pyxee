@@ -15,6 +15,7 @@
   import Icon from './Icon.svelte';
   import IconButton from './IconButton.svelte';
   import EqSection from './EqSection.svelte';
+  import TuneSection from './TuneSection.svelte';
   import SponsorBlockSection from './SponsorBlockSection.svelte';
   import OutputDevice from './OutputDevice.svelte';
   import LookSection from './LookSection.svelte';
@@ -166,6 +167,7 @@
             <OutputDevice />
           </section>
           <EqSection />
+          <TuneSection />
           <SponsorBlockSection />
         {:else if tab.id === 'system'}
           <section class="settings-section" aria-label={tab.label}>

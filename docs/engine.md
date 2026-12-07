@@ -153,6 +153,48 @@ engine with `save: false` and the file is written once, when it is let go.
   bands above 45% of the sample rate are skipped. Switching on or off, or going flat, fades over one buffer, like the preamp.
 - A NaN or infinity in the stream is replaced by silence before it can reach a filter's state.
 
+## Tempo and pitch
+Faster or slower without changing the pitch, and higher or lower without changing the speed: `crates/audio/src/tune.rs`, which
+wraps Signalsmith Stretch (MIT, a phase vocoder; the `ssstretch` crate compiles its C++ header into the app). **Settings ->
+Playback**: speed from 0.5x to 2x on a logarithmic slider (one-tap 0.75x, 0.9x, 1x, 1.1x, 1.25x, 1.5x) and pitch up to 12
+semitones either way in steps of 0.1. The settings (`ShellSettings::tune`, tempo in thousandths of normal speed and pitch in
+cents) are kept in `shell.json` and reach the callback through `TuneControl`, atomics with a version number (`tune_set`), like
+the equalizer's.
+
+- **Where it runs:** the last stage of the device callback before the equalizer (`Consumer::pull` -> `Tuner::fill`), so a
+  change is heard from the next buffer, not after the 2 s that are decoded. At speed `r` a callback of `n` frames uses `n*r`
+  frames of the buffer; a fractional carry keeps the average exact.
+- **Song time stays song time:** `Filled::taken` is how much of the buffer went by, and that is what `consumed` and the heard
+  tracker count. So the position, the lyrics, the heard events and the scrobbles never see the speed. What the stretcher still
+  holds (its window, `lag_frames`: the input latency plus the output latency times the speed, 6480 frames at 1.25x and 48 kHz)
+  and the device latency, converted to song time, are subtracted as "not heard yet".
+- **Normal is not in the way:** with tempo 1x and pitch 0 the samples are copied as they are (a test compares the bits). A stage
+  that is running stays in until the song changes or is sought (`reset`), because a vocoder set to "no change" still holds
+  audio and dropping it would cut a bit of the song.
+- **Starting without a gap:** the stretcher answers with a delay, so a start feeds it the first `lag_frames` of the audio that
+  is about to play and throws its output away; from then on what it says is the audio that follows. That works at the start of
+  a song, in the middle of one and after a stall, and uses the buffer's look-ahead, so nothing is repeated or missing. The
+  first 5 ms fade from the untouched audio, because the first output is not at full level yet. (Signalsmith's own `seek`
+  pre-roll was tried first and left a one-sample spike at the first output.)
+- **The end is played:** when the buffer runs dry with audio still inside, the stretcher is given one input latency of silence,
+  then flushed, and that tail (about 0.1 s) is played and faded over 8 ms. Without it the last words of a song, or the moment
+  before a stalled stream, were cut off. After the tail the stage restarts as above when audio comes back.
+- **No allocation in the callback:** the stretcher's buffers and the scratch buffers are made when the pipeline is. (Signalsmith's
+  `process` only resizes in `configure`, which is read in its header; it was not checked with an allocator.) Changing the pitch
+  calls `setTransposeSemitones` in the callback, which assigns a `std::function` and may allocate once per change.
+- **Overshoot:** a vocoder can go past full scale a little; the output passes the equalizer's soft limiter (unchanged below 0.95).
+
+Measured (`crates/audio/examples/tune_render.rs`, a 440 Hz tone with a click every half second, 48 kHz; it writes WAV files to
+listen to): the song goes by at 1.0000x of the wanted speed from 0.5x to 2x (to four places), the tone is where it should be
+(440.00 Hz at every tempo; +3 semitones 524.5 Hz against 523.25, -7 semitones 293.5 against 293.66, +2 semitones at 1.25x 494.5
+against 493.88), the level moves by under 0.3 dB, no stretch of near silence longer than 0.2 ms inside the sound (the harness first found 21 ms
+at the start at 0.5x: the warm-up was fed at the wrong speed; fixed, with a test), and the sound lags the song by what `lag_frames` says to within 5 frames (clicks
+measured; `the_song_runs_ahead_of_the_sound_by_the_reported_lag`). The tests also cover: switching on mid-song without a gap or a
+repeat, a click in the first 5 ms of a song, the last 20 ms of a song, a stream that runs dry and comes back, callbacks of 1 frame
+to 100000 frames and of odd lengths, extreme settings, and, through the whole pipeline, that the position and `Ended` events follow
+song time at 1.25x. **Not checked:** how it sounds on music (a phase vocoder smears drums a little at the extremes; Signalsmith
+recommends staying within about 0.75x to 1.5x for the cleanest result) and on a real device.
+
 ## Seeking
 A seek normally jumps inside the open source (see the engine steps above), so none of this applies. When it cannot, the
 track is re-opened at the offset. Over a network that is slow, while the already-known next track is prepared

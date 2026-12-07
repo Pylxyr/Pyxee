@@ -209,6 +209,7 @@ fn run_real(app: AppHandle, host: Arc<AppHost>, rx: Receiver<Effect>) {
             app.state::<AppState>().volume.clone(),
             app.state::<AppState>().crossfade.clone(),
             app.state::<AppState>().eq.clone(),
+            app.state::<AppState>().tune.clone(),
         );
         engine.set_sponsorblock(app.state::<AppState>().sponsorblock.clone());
         engine.set_leveling(app.state::<AppState>().leveling.clone());

@@ -2689,16 +2689,19 @@ input[type='range'].eq-band::-webkit-slider-thumb {
 input[type='range'].eq-band:focus-visible::-webkit-slider-thumb {
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent), 0 1px 4px rgb(0 0 0 / 0.35);
 }
-.eq-preamp {
+.eq-preamp,
+.tune-row {
   display: grid;
   grid-template-columns: auto 1fr 56px;
   align-items: center;
   gap: 12px;
 }
-.eq-preamp .look-label {
+.eq-preamp .look-label,
+.tune-row .look-label {
   margin-bottom: 0;
 }
-.eq-preamp .eq-db {
+.eq-preamp .eq-db,
+.tune-row .eq-db {
   text-align: right;
 }
 .eq-off {

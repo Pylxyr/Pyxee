@@ -64,6 +64,11 @@ cast_precision_loss = "allow"
 #   a little smaller and would turn every one of those into a crash.
 # - No `target-cpu` here: the installer runs on any x86-64 PC. The Arch package, built on the machine that runs it, adds
 #   `-C target-cpu=native` itself (packaging/arch/PKGBUILD).
+# Signalsmith Stretch (tempo and pitch) is C++ that the build script compiles with the profile's own optimisation level:
+# at the debug level the tests of the stretch stage run several times slower than they need to.
+[profile.dev.package.ssstretch]
+opt-level = 3
+
 [profile.release]
 opt-level = 3
 lto = "fat"

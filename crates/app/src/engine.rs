@@ -15,6 +15,7 @@ use pyxee_audio::eq::EqControl;
 use pyxee_audio::gapless::{FailKind, PreparedTrack};
 use pyxee_audio::http::{CompletionHook, HttpRangeSource};
 use pyxee_audio::pipeline::{Consumer, Crossfade, PipeEvent, Pipeline, Volume};
+use pyxee_audio::tune::TuneControl;
 use pyxee_core::{Command, Effect, EngineEvent, EntryId, Failure, Heard, Track, TrackDetails};
 use pyxee_sources::sponsorblock::Skipper;
 use pyxee_sources::{MusicSource, SourceError, StreamInfo, StreamMeta, TrackInfo};
@@ -203,6 +204,8 @@ pub struct Engine {
     crossfade: Crossfade,
     /// The equalizer's settings; the pipeline follows them, also after it is rebuilt.
     eq: EqControl,
+    /// Tempo and pitch; the pipeline follows them, also after it is rebuilt.
+    tune: TuneControl,
     pipeline: Pipeline,
     pipe_rx: Receiver<PipeEvent>,
     work_tx: Sender<Work>,
@@ -276,6 +279,7 @@ impl Engine {
         volume: Volume,
         crossfade: Crossfade,
         eq: EqControl,
+        tune: TuneControl,
     ) -> Self {
         let (pipe_tx, pipe_rx) = channel();
         let (work_tx, work_rx) = channel();
@@ -286,7 +290,8 @@ impl Engine {
             volume: volume.clone(),
             crossfade: crossfade.clone(),
             eq: eq.clone(),
-            pipeline: Pipeline::with_controls(rate, pipe_tx, volume, crossfade, eq),
+            tune: tune.clone(),
+            pipeline: Pipeline::with_tuning(rate, pipe_tx, volume, crossfade, eq, tune),
             pipe_rx,
             work_tx,
             work_rx,
@@ -483,12 +488,13 @@ impl Engine {
         let (pipe_tx, pipe_rx) = channel();
         self.bump_generation();
         self.rate = rate;
-        self.pipeline = Pipeline::with_controls(
+        self.pipeline = Pipeline::with_tuning(
             rate,
             pipe_tx,
             self.volume.clone(),
             self.crossfade.clone(),
             self.eq.clone(),
+            self.tune.clone(),
         );
         self.pipe_rx = pipe_rx;
         self.held_prefetch = None;

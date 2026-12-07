@@ -9,6 +9,7 @@ use crate::leveling::Leveling;
 use pyxee_audio::eq::EqControl;
 use pyxee_audio::gap::find_gaps;
 use pyxee_audio::pipeline::{Consumer, Crossfade, Volume};
+use pyxee_audio::tune::TuneControl;
 use pyxee_core::{Command, Effect, EngineEvent, Origin, Player, Repeat, Track, Transport};
 use pyxee_sources::local::LocalSource;
 use pyxee_sources::{MusicSource, SearchFilter, SearchItem, SourceError, StreamInfo, TrackInfo};
@@ -160,6 +161,7 @@ impl Rig {
             volume.clone(),
             Crossfade::default(),
             EqControl::default(),
+            TuneControl::default(),
         );
         let consumer = engine.consumer();
         Self {

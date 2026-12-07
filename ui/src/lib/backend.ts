@@ -18,6 +18,7 @@ import type { YtdlpUpdateDto } from './bindings/YtdlpUpdateDto';
 import type { UpdateProgressDto } from './bindings/UpdateProgressDto';
 import type { LyricsDto } from './bindings/LyricsDto';
 import type { EqDto } from './bindings/EqDto';
+import type { TuneDto } from './bindings/TuneDto';
 import type { SponsorBlockDto } from './bindings/SponsorBlockDto';
 import type { ShellSettingsDto } from './bindings/ShellSettingsDto';
 import type { SleepSettingDto } from './bindings/SleepSettingDto';
@@ -182,6 +183,9 @@ export interface Backend extends LibraryBackend {
   eqGet(): Promise<EqDto>;
   /** Sets the equalizer. `save` is false while a slider is being dragged: the engine follows, the file is not written. */
   eqSet(eq: EqDto, save: boolean): Promise<EqDto>;
+  tuneGet(): Promise<TuneDto>;
+  /** Sets tempo (thousandths of normal speed) and pitch (cents). `save` is false while a slider is being dragged: the engine follows, the file is not written. */
+  tuneSet(tune: TuneDto, save: boolean): Promise<TuneDto>;
   /** Tray flyout and mini player. */
   flyoutHide(): Promise<void>;
   flyoutOpenMain(): Promise<void>;
@@ -312,6 +316,8 @@ export async function tauriBackend(): Promise<Backend> {
     sponsorBlockSet: (settings) => invoke<SponsorBlockDto>('sponsorblock_set', { settings }),
     eqGet: () => invoke<EqDto>('eq_get'),
     eqSet: (eq, save) => invoke<EqDto>('eq_set', { eq, save }),
+    tuneGet: () => invoke<TuneDto>('tune_get'),
+    tuneSet: (tune, save) => invoke<TuneDto>('tune_set', { tune, save }),
     shellGet: () => invoke<ShellSettingsDto>('shell_get'),
     shellSet: (settings) => invoke<ShellSettingsDto>('shell_set', { settings }),
     lastfmClear: () => invoke<ShellSettingsDto>('lastfm_clear'),

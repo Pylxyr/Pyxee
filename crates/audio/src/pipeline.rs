@@ -9,6 +9,7 @@
 use crate::CHANNELS;
 use crate::eq::{EqControl, Equalizer};
 use crate::gapless::{Event, FailKind, GaplessSource, PreparedTrack};
+use crate::tune::{TuneControl, Tuner};
 use pyxee_core::{EntryId, Heard, HeardTracker};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
@@ -160,6 +161,9 @@ struct Inner {
     /// The equalizer, between the buffer and the volume. It runs here, in the device callback, so that moving a band is
     /// heard at once instead of after the 2 s of audio that are already decoded.
     eq: Equalizer,
+    /// Tempo and pitch, between the buffer and the equalizer (see `crate::tune`). With both at normal it copies the
+    /// samples as they are.
+    tuner: Tuner,
 }
 
 /// Something the engine thread wants done to the source, which only the producer thread may touch while it reads.
@@ -316,6 +320,19 @@ impl Pipeline {
         crossfade: Crossfade,
         eq: EqControl,
     ) -> Self {
+        Self::with_tuning(rate, tx, volume, crossfade, eq, TuneControl::default())
+    }
+
+    /// Like `with_controls`, with the tempo and pitch the listener changes through `tune` (see `crate::tune`).
+    #[must_use]
+    pub fn with_tuning(
+        rate: u32,
+        tx: Sender<PipeEvent>,
+        volume: Volume,
+        crossfade: Crossfade,
+        eq: EqControl,
+        tune: TuneControl,
+    ) -> Self {
         let shared = Arc::new(Shared {
             wake: Wake::new(),
             source: Mutex::new(GaplessSource::new()),
@@ -330,6 +347,7 @@ impl Pipeline {
                 tx,
                 gain: volume.gain(),
                 eq: Equalizer::new(rate, eq),
+                tuner: Tuner::new(rate, tune),
             }),
             paused: AtomicBool::new(false),
             stop: AtomicBool::new(false),
@@ -418,6 +436,7 @@ impl Pipeline {
         inner.consumed = 0;
         inner.tracker.reset(0);
         inner.eq.reset();
+        inner.tuner.reset();
         self.shared.queued_tracks.store(0, Ordering::Relaxed);
         drop(inner);
         drop(src);
@@ -453,6 +472,7 @@ impl Pipeline {
         inner.consumed = 0;
         inner.tracker.reset(0);
         inner.eq.reset();
+        inner.tuner.reset();
         true
     }
 
@@ -477,6 +497,7 @@ impl Pipeline {
         inner.consumed = 0;
         inner.tracker.reset(0);
         inner.eq.reset();
+        inner.tuner.reset();
         drop(inner);
         self.shared
             .queued_tracks
@@ -621,10 +642,10 @@ impl Consumer {
             return 0;
         }
         let mut inner = lock(&s.inner);
-        let n = out.len().min(inner.buf.len());
-        for (o, v) in out.iter_mut().zip(inner.buf.drain(..n)) {
-            *o = v;
-        }
+        // Tempo and pitch: `taken` is how much of the buffer went by (song time), `n` how much sound came out of it.
+        let inner = &mut *inner;
+        let filled = inner.tuner.fill(&mut inner.buf, out);
+        let n = filled.written;
         let cap = s.rate as usize * CHANNELS * BUFFER_SECS;
         s.wake
             .space_freed(cap.saturating_sub(inner.buf.len()), cap / REFILL_DIVISOR);
@@ -662,9 +683,13 @@ impl Consumer {
         } else {
             padded
         };
-        inner.consumed += (n / CHANNELS) as u64;
-        // What is still on its way to the speakers is the latency, less the silence queued behind the last sample.
-        let unheard = latency_frames.saturating_sub(inner.silence);
+        inner.consumed += (filled.taken / CHANNELS) as u64;
+        // What is still on its way to the speakers is the latency, less the silence queued behind the last sample; in
+        // song time, which with tempo is not the same, plus what the stretcher still holds.
+        let unheard = inner
+            .tuner
+            .song_frames(latency_frames.saturating_sub(inner.silence))
+            + inner.tuner.lag_frames();
         inner.tracker.set_latency(unheard);
         let consumed = inner.consumed;
         let heard = inner.tracker.advance(consumed);

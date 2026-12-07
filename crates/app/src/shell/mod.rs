@@ -175,6 +175,17 @@ fn apply_saved_equalizer(app: &AppHandle) {
     }
 }
 
+/// Tempo and pitch as they were saved, handed to the audio side before the first song plays.
+fn apply_saved_tune(app: &AppHandle) {
+    let shell = app.state::<ShellState>();
+    let saved = shell.settings.lock().ok().map(|s| s.tune);
+    if let Some(tune) = saved {
+        app.state::<crate::state::AppState>()
+            .tune
+            .set(tune.tempo, tune.pitch);
+    }
+}
+
 /// `SponsorBlock` as it was saved, handed to the audio side before the first song plays.
 fn apply_saved_sponsorblock(app: &AppHandle) {
     let shell = app.state::<ShellState>();
@@ -189,6 +200,7 @@ fn apply_saved_sponsorblock(app: &AppHandle) {
 /// Called once from `setup`, after `AppState` is managed.
 pub fn init(app: &AppHandle, args: &[String]) {
     apply_saved_equalizer(app);
+    apply_saved_tune(app);
     apply_saved_sponsorblock(app);
     let cli = parse_args(args);
     let hide_to_tray = cli.autostart

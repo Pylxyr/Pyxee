@@ -14,6 +14,7 @@ import type { TrackDto } from './bindings/TrackDto';
 import type { WindowInfoDto } from './bindings/WindowInfoDto';
 import type { LyricsDto } from './bindings/LyricsDto';
 import type { EqDto } from './bindings/EqDto';
+import type { TuneDto } from './bindings/TuneDto';
 import type { SponsorBlockDto } from './bindings/SponsorBlockDto';
 import type { ShellSettingsDto } from './bindings/ShellSettingsDto';
 import type { SleepSettingDto } from './bindings/SleepSettingDto';
@@ -334,6 +335,15 @@ export class MockBackend extends MockLibrary implements Backend {
     this.eqCalls.push({ eq: { ...eq, gains: [...eq.gains] }, save });
     this.eq = { ...eq, gains: [...eq.gains] };
     return { ...this.eq, gains: [...this.eq.gains] };
+  }
+  tune: TuneDto = { tempo: 1000, pitch: 0 };
+  /** Every `tuneSet` call, with whether it asked for the settings to be saved. */
+  tuneCalls: { tune: TuneDto; save: boolean }[] = [];
+  async tuneGet() { return { ...this.tune }; }
+  async tuneSet(tune: TuneDto, save: boolean) {
+    this.tuneCalls.push({ tune: { ...tune }, save });
+    this.tune = { ...tune };
+    return { ...this.tune };
   }
   sponsorBlock: SponsorBlockDto = { enabled: false, categories: ['music_offtopic', 'sponsor', 'selfpromo', 'interaction'], apiUrl: '' };
   /** Every `sponsorBlockSet` call. */

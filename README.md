@@ -31,6 +31,7 @@ A gapless music player for Windows and Linux that plays music found online and t
 | **Crossfade** | Optional: one song fades out as the next fades in (**Settings** -> **Playback**, 2 to 12 seconds). Off by default. |
 | **Even out the volume** | Brings songs to a common loudness (**Settings** -> **Playback**, four targets). Pyxee measures each song (EBU R128) and until then uses the loudness YouTube states or the file's ReplayGain tag. A quiet song is turned up only as far as its peaks allow. On by default. |
 | **Equalizer** | Ten bands from 31 Hz to 16 kHz, a preamp and a few presets (**Settings** -> **Playback**). Off by default. |
+| **Tempo and pitch** | Play a song from half to double speed without changing its pitch, and shift its pitch by up to an octave either way without changing its speed (**Settings** -> **Playback**). The time shown, the lyrics and the scrobbles stay with the song. Normal speed and pitch by default. |
 | **SponsorBlock** | Steps over the parts of a YouTube video that are not the song (talking, sponsor reads, subscribe reminders), as marked by the [SponsorBlock](https://sponsor.ajay.app) community. Pick the categories in **Settings** -> **Playback**. Off by default. |
 | **Your own music** | Play the music on your PC: **Library** -> **On this device**, add your music folders. Pyxee reads the tags of MP3, FLAC, Ogg, Opus, M4A, AAC and WAV files. |
 | **Home** | Brings back what you were just playing and what you play most. |
@@ -121,6 +122,7 @@ What Pyxee builds on and learned from. The longer account is in [docs/credits.md
 | [LRCLIB](https://lrclib.net) | MIT (server) | Data: lyrics. |
 | [FFmpeg](https://ffmpeg.org) | LGPL-2.1+ | Code: decoding, linked into the app. |
 | [ebur128](https://github.com/sdroege/ebur128), a port of [libebur128](https://github.com/jiixyj/libebur128) | MIT | Code: loudness and true-peak measurement. |
+| [Signalsmith Stretch](https://github.com/Signalsmith-Audio/signalsmith-stretch), through the [ssstretch](https://github.com/bmisiak/ssstretch) crate and [cxx](https://github.com/dtolnay/cxx) | MIT | Code: changing tempo and pitch independently, linked into the app. |
 | [EBU R 128](https://tech.ebu.ch/publications/r128) and [ITU-R BS.1770](https://www.itu.int/rec/R-REC-BS.1770) | specifications | Method: how loudness is measured, the -23 LUFS and -1 dBTP levels. |
 | [Lipshitz, Wannamaker and Vanderkooy, 1992](https://www.aes.org/e-lib/browse.cfm?elib=7047) | paper | Method: dither for integer output. |
 | [Oklab](https://bottosson.github.io/posts/oklab/), Björn Ottosson | public domain / MIT | Code: the colour space the cover colours are worked out in (its conversion matrices). |

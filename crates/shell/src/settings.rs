@@ -14,6 +14,45 @@ pub const EQ_BANDS: usize = 10;
 /// Gains and the preamp stay within this many tenths of a dB either way (the audio crate's `eq::LIMIT_TENTHS`).
 pub const EQ_LIMIT: i32 = 120;
 
+/// Tempo is set in thousandths of normal speed, within these limits (the audio crate's `tune::TEMPO_MIN` and
+/// `TEMPO_MAX`; a test in the app crate keeps them equal).
+pub const TEMPO_MIN: u32 = 500;
+pub const TEMPO_MAX: u32 = 2000;
+pub const TEMPO_NORMAL: u32 = 1000;
+/// Pitch is set in cents, this many either way (the audio crate's `tune::PITCH_LIMIT`).
+pub const PITCH_LIMIT: i32 = 1200;
+
+/// Tempo and pitch (Settings, Sound): the song faster or slower without changing its pitch, and higher or lower
+/// without changing its speed. The listener's last setting stays.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct TuneSettings {
+    /// Thousandths of normal speed: 1000 is as recorded.
+    pub tempo: u32,
+    /// Cents (hundredths of a semitone).
+    pub pitch: i32,
+}
+
+impl Default for TuneSettings {
+    fn default() -> Self {
+        Self {
+            tempo: TEMPO_NORMAL,
+            pitch: 0,
+        }
+    }
+}
+
+impl TuneSettings {
+    /// Both inside their limits.
+    #[must_use]
+    pub fn sanitized(self) -> Self {
+        Self {
+            tempo: self.tempo.clamp(TEMPO_MIN, TEMPO_MAX),
+            pitch: self.pitch.clamp(-PITCH_LIMIT, PITCH_LIMIT),
+        }
+    }
+}
+
 /// The equalizer as the listener left it. Whole numbers in tenths of a dB, so the settings stay comparable and the
 /// file stays tidy.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -105,6 +144,8 @@ pub struct ShellSettings {
     pub check_prereleases: bool,
     /// The equalizer (Settings, Sound).
     pub eq: EqSettings,
+    /// Tempo and pitch (Settings, Sound).
+    pub tune: TuneSettings,
     /// `SponsorBlock` (Settings, Playback).
     pub sponsorblock: SponsorBlockSettings,
     /// The output device the listener chose (the system's own id for it). `None` follows the system default. It stays
@@ -129,6 +170,7 @@ impl Default for ShellSettings {
             mini_bounds: None,
             check_prereleases: false,
             eq: EqSettings::default(),
+            tune: TuneSettings::default(),
             sponsorblock: SponsorBlockSettings::default(),
             output_device: None,
         }
@@ -140,6 +182,7 @@ impl ShellSettings {
     #[must_use]
     pub fn sanitized(mut self) -> Self {
         self.eq = self.eq.sanitized();
+        self.tune = self.tune.sanitized();
         self.output_device = self
             .output_device
             .filter(|id| !id.is_empty() && id.len() <= OUTPUT_DEVICE_ID_MAX);
@@ -459,5 +502,40 @@ mod tests {
         }
         .sanitized();
         assert_eq!(long.gains, vec![7; EQ_BANDS]);
+    }
+
+    #[test]
+    fn tempo_and_pitch_are_normal_by_default_also_for_a_file_from_before_they_existed() {
+        assert_eq!(TuneSettings::default().tempo, TEMPO_NORMAL);
+        let p = dir("tune-old").join("shell.json");
+        std::fs::write(&p, r#"{"closeToTray": true}"#).unwrap();
+        assert_eq!(load(&p).settings.tune, TuneSettings::default());
+    }
+
+    #[test]
+    fn tempo_and_pitch_survive_a_save_and_load_and_silly_values_are_mended() {
+        let p = dir("tune-roundtrip").join("shell.json");
+        let tune = TuneSettings {
+            tempo: 1250,
+            pitch: -300,
+        };
+        let s = ShellSettings {
+            tune,
+            ..Default::default()
+        };
+        save(&p, &s).unwrap();
+        assert_eq!(load(&p).settings.tune, tune);
+        std::fs::write(&p, r#"{"tune":{"tempo":99999,"pitch":-99999}}"#).unwrap();
+        let l = load(&p);
+        assert!(l.warning.is_none());
+        assert_eq!(
+            l.settings.tune,
+            TuneSettings {
+                tempo: TEMPO_MAX,
+                pitch: -PITCH_LIMIT
+            }
+        );
+        std::fs::write(&p, r#"{"tune":{"tempo":0}}"#).unwrap();
+        assert_eq!(load(&p).settings.tune.tempo, TEMPO_MIN);
     }
 }

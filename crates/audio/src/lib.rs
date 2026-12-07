@@ -10,6 +10,7 @@ pub mod http;
 pub mod output;
 pub mod pipeline;
 pub mod resample;
+pub mod tune;
 
 use thiserror::Error;
 

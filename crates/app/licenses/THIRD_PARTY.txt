@@ -39,6 +39,23 @@ ebur128 (loudness measurement, compiled into Pyxee)
   ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 
+Signalsmith Stretch (tempo and pitch, compiled into Pyxee)
+  https://github.com/Signalsmith-Audio/signalsmith-stretch, used through the ssstretch crate
+  (https://github.com/bmisiak/ssstretch, MIT, by Brian Misiak) and the cxx crate (https://github.com/dtolnay/cxx,
+  MIT or Apache-2.0, used under MIT, by David Tolnay).
+  License of Signalsmith Stretch: MIT. Copyright (c) 2022 Geraint Luff / Signalsmith Audio Ltd.
+  Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+  documentation files (the "Software"), to deal in the Software without restriction, including without limitation the
+  rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit
+  persons to whom the Software is furnished to do so, subject to the following conditions: The above copyright notice
+  and this permission notice shall be included in all copies or substantial portions of the Software. THE SOFTWARE IS
+  PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+  MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT
+  HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
+  ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+  The ssstretch crate ships no licence file of its own; its manifest and README declare the MIT licence.
+
+
 Google Sans Flex (heading typeface, bundled with Pyxee)
   https://github.com/google/fonts (the Google Fonts catalogue), packaged by https://fontsource.org
 

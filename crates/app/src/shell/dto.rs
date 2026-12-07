@@ -1,7 +1,7 @@
 //! UI-facing types for the shell features (generated TypeScript lives in `ui/src/lib/bindings`).
 
 use pyxee_lyrics::Lyrics;
-use pyxee_shell::settings::{EqSettings, ShellSettings, SponsorBlockSettings};
+use pyxee_shell::settings::{EqSettings, ShellSettings, SponsorBlockSettings, TuneSettings};
 use pyxee_shell::sleep::{SleepSetting, SleepStatus};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -210,6 +210,35 @@ impl From<EqDto> for EqSettings {
     }
 }
 
+/// Tempo (thousandths of normal speed) and pitch (cents).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct TuneDto {
+    pub tempo: u32,
+    pub pitch: i32,
+}
+
+impl From<TuneSettings> for TuneDto {
+    fn from(s: TuneSettings) -> Self {
+        Self {
+            tempo: s.tempo,
+            pitch: s.pitch,
+        }
+    }
+}
+
+impl From<TuneDto> for TuneSettings {
+    /// What the window sends is not trusted: the result is always inside what the stretcher can take.
+    fn from(d: TuneDto) -> Self {
+        Self {
+            tempo: d.tempo,
+            pitch: d.pitch,
+        }
+        .sanitized()
+    }
+}
+
 /// `SponsorBlock`: on or off, the categories stepped over and the server (empty: the public one).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -240,6 +269,32 @@ mod tests {
         assert_eq!(
             pyxee_shell::settings::EQ_LIMIT,
             pyxee_audio::eq::LIMIT_TENTHS
+        );
+    }
+
+    #[test]
+    fn the_tempo_and_pitch_limits_agree_between_the_settings_and_the_audio_crate() {
+        use pyxee_audio::tune;
+        use pyxee_shell::settings as s;
+        assert_eq!(s::TEMPO_MIN, tune::TEMPO_MIN);
+        assert_eq!(s::TEMPO_MAX, tune::TEMPO_MAX);
+        assert_eq!(s::TEMPO_NORMAL, tune::TEMPO_NORMAL);
+        assert_eq!(s::PITCH_LIMIT, tune::PITCH_LIMIT);
+    }
+
+    #[test]
+    fn what_the_window_sends_for_tempo_and_pitch_is_made_safe() {
+        let s: TuneSettings = TuneDto {
+            tempo: u32::MAX,
+            pitch: i32::MIN,
+        }
+        .into();
+        assert_eq!(s.tempo, pyxee_shell::settings::TEMPO_MAX);
+        assert_eq!(s.pitch, -pyxee_shell::settings::PITCH_LIMIT);
+        let low: TuneSettings = TuneDto { tempo: 0, pitch: 7 }.into();
+        assert_eq!(
+            (low.tempo, low.pitch),
+            (pyxee_shell::settings::TEMPO_MIN, 7)
         );
     }
 
