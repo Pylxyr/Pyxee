@@ -20,6 +20,9 @@
   let index = $state(-1);
   // The word being sung in that line when the lyrics carry word timing (-1: none yet, or no word timing).
   let wordIndex = $state(-1);
+  // How far into the current word, or the current gap, the song already was when it became current (a seek or a
+  // late report lands mid-word): its sweep starts that far along instead of from the beginning.
+  let into = $state(0);
   let due = $state(0);
   $effect(() => {
     due;
@@ -31,9 +34,12 @@
     void player.positionMs; // a new report re-aligns the clock
     const now = player.estimatedPositionMs();
     const lines = lyrics.lines;
-    index = currentLine(lines, now);
-    const words = lines[index]?.words;
-    wordIndex = words?.length ? currentWord(words, now) : -1;
+    const line = currentLine(lines, now);
+    const words = lines[line]?.words;
+    const word = words?.length ? currentWord(words, now) : -1;
+    if (line !== index || word !== wordIndex) into = Math.max(0, now - (words?.[word]?.timeMs ?? lines[line]?.timeMs ?? now));
+    index = line;
+    wordIndex = word;
     // The next change is the next line or, inside a line with word timing, the next word: whichever comes first.
     const nextWord = words?.[wordIndex + 1];
     const next = lines[index + 1];
@@ -43,6 +49,22 @@
     const timer = setTimeout(() => due++, Math.max(0, at - now));
     return () => clearTimeout(timer);
   });
+
+  /** How long a word is sung: until the next word, else the next line, else a short beat. */
+  function wordMs(i: number): number {
+    if (lyrics?.kind !== 'synced') return 0;
+    const line = lyrics.lines[index];
+    const start = line?.words?.[i]?.timeMs ?? 0;
+    const end = line?.words?.[i + 1]?.timeMs ?? lyrics.lines[index + 1]?.timeMs ?? start + 600;
+    return Math.max(80, end - start);
+  }
+  /** How long an instrumental gap lasts: until the next line, else to the end of the song. */
+  function gapMs(i: number): number {
+    if (lyrics?.kind !== 'synced') return 0;
+    const start = lyrics.lines[i]?.timeMs ?? 0;
+    const end = lyrics.lines[i + 1]?.timeMs ?? player.durationMs ?? start;
+    return Math.max(0, end - start);
+  }
 
   // Follow the song, unless the user has just scrolled by hand.
   let box = $state<HTMLElement>();
@@ -68,6 +90,7 @@
   onpointerdown={byHand}
   role="region"
   aria-label="Lyrics"
+  data-paused={player.isPlaying ? undefined : ''}
 >
   {#if !track}
     <p class="muted py-6">Play a song to see its lyrics.</p>
@@ -82,7 +105,7 @@
             style="--d:{index < 0 ? 0 : Math.min(Math.abs(i - index), 4)}"
             data-current={i === index}
             onclick={() => player.seek(line.timeMs)}
-          >{#if i === index && line.words?.length}{#each line.words as w, wi (wi)}<span class="lyric-word {wi <= wordIndex ? 'text-fg' : 'text-muted'}" data-sung={wi <= wordIndex}>{w.text}</span>{/each}{:else}{line.text || '♪'}{/if}</button>
+          >{#if i === index && line.words?.length}{#each line.words as w, wi (wi)}{#if wi === wordIndex}<span class="lyric-word text-fg" data-sung="true" data-sweeping style="--wd:{wordMs(wi)}ms; --into:-{into}ms">{w.text}</span>{:else}<span class="lyric-word {wi < wordIndex ? 'text-fg' : 'text-muted'}" data-sung={wi < wordIndex}>{w.text}</span>{/if}{/each}{:else if i === index && !line.text.trim() && gapMs(i) >= 2000}<span class="breath" data-testid="breath" style="--gap:{gapMs(i)}ms; --into:-{into}ms" aria-hidden="true"><i style="--k:0"></i><i style="--k:1"></i><i style="--k:2"></i></span><span class="sr-only">Instrumental</span>{:else}{line.text || '♪'}{/if}</button>
         </li>
       {/each}
     </ol>

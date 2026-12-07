@@ -3675,6 +3675,62 @@ input[type='range'].eq-band:focus-visible::-webkit-slider-thumb {
   }
 }
 
+/* The word being sung fills from left to right over exactly its own length (one-shot; it starts part-way when the song was
+   already into the word), and stops with the song. */
+.lyric-word[data-sweeping] {
+  background: linear-gradient(90deg, var(--fg) 0 50%, var(--muted) 50% 100%);
+  background-size: 200% 100%;
+  background-position: 100% 0;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: word-sweep var(--wd) linear var(--into) forwards;
+}
+@keyframes word-sweep {
+  to {
+    background-position: 0 0;
+  }
+}
+/* An instrumental gap: three dots that light one after another across the length of the gap, so you see when the
+   singing comes back. One-shot, and held while paused. */
+.breath {
+  display: inline-flex;
+  gap: 0.3em;
+  align-items: center;
+  height: 1.22em;
+}
+.breath i {
+  width: 0.32em;
+  height: 0.32em;
+  border-radius: 50%;
+  background: var(--fg);
+  opacity: 0.22;
+  transform: scale(0.7);
+  animation: breath-dot calc(var(--gap) / 3) var(--ease-out) calc(var(--into) + var(--gap) * var(--k) / 3) forwards;
+}
+@keyframes breath-dot {
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+[data-paused] .lyric-word[data-sweeping],
+[data-paused] .breath i {
+  animation-play-state: paused;
+}
+@media (prefers-reduced-motion: reduce) {
+  .lyric-word[data-sweeping] {
+    animation: none;
+    background: none;
+    color: var(--fg);
+  }
+  .breath i {
+    animation: none;
+    opacity: 0.6;
+    transform: none;
+  }
+}
+
 /* Lyrics fill the panel instead of sitting small in the corner of it. */
 .lyric {
   font-size: clamp(22px, min(2.3vw, 4.4vh), 46px);
