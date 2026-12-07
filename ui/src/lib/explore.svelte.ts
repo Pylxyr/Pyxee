@@ -13,6 +13,8 @@ export interface Shelf {
   id: string;
   title: string;
   seed: TrackDto;
+  /** Why the seed was picked: a like or a recent play. */
+  reason: 'liked' | 'played';
   status: 'loading' | 'ready' | 'error';
   tracks: TrackDto[];
   error: string | null;
@@ -91,6 +93,8 @@ export class ExploreStore {
     this.#chartsCache.clear();
     // Charts that were open when this load began are asked again (a chip picked during the load asks for itself).
     const charts = this.chartsOpen;
+    // So is the genre that was open; one picked during the load has already asked for itself, so it is not asked twice.
+    const genre = this.selectedGenre;
     this.status = 'loading';
     const [liked, history] = await Promise.all([
       backend.likedGet().catch((): TrackDto[] => []),
@@ -103,6 +107,7 @@ export class ExploreStore {
       id: s.track.key,
       title: shelfTitle(s),
       seed: s.track,
+      reason: s.reason,
       status: 'loading',
       tracks: [],
       error: null,
@@ -113,7 +118,9 @@ export class ExploreStore {
     let blocked: string | null = null;
     if (this.genresStatus !== 'ready') await this.loadGenres(backend);
     if (seq !== this.#seq) return;
-    if (this.selectedGenre) void this.selectGenre(backend, this.selectedGenre);
+    if (this.selectedGenre) {
+      if (genre && this.selectedGenre.params === genre.params) void this.selectGenre(backend, this.selectedGenre);
+    }
     else if (charts && this.chartsOpen) void this.openCharts(backend);
 
     const seen = new Set<string>(seeds.map((s) => s.track.key));

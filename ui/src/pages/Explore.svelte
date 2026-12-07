@@ -20,7 +20,7 @@
   import ScrollPage from '../components/ScrollPage.svelte';
   import SectionHead from '../components/SectionHead.svelte';
   import Skeleton from '../components/Skeleton.svelte';
-  import TrackList from '../components/TrackList.svelte';
+  import SeedShelf from '../components/SeedShelf.svelte';
 
   // Loaded once per session (every shelf is a request to YouTube); Refresh asks again.
   $effect(() => {
@@ -142,26 +142,7 @@
   {:else}
     <TuneIn />
     {#each explore.shelves as shelf (shelf.id)}
-      <SectionHead count={shelf.status === 'ready' ? shelf.tracks.length : null}>
-        {shelf.title}
-        {#snippet actions()}
-          {#if shelf.status === 'ready' && shelf.tracks.length > 0}
-            <Button variant="primary" size="sm" aria-label="Play {shelf.title}" onclick={() => player.playTracks(shelf.tracks, 0)}>Play all</Button>
-          {/if}
-        {/snippet}
-      </SectionHead>
-      {#if shelf.status === 'loading'}
-        <Skeleton rows={3} />
-      {:else if shelf.status === 'error'}
-        <p class="notice" role="status">
-          Couldn't load this shelf. {shelf.error}
-          <button class="btn-link ml-2" onclick={() => explore.refresh()}>Try again</button>
-        </p>
-      {:else if shelf.tracks.length === 0}
-        <p class="muted">Nothing new to suggest here yet.</p>
-      {:else}
-        <TrackList label={shelf.title} tracks={shelf.tracks} onplay={(i) => void playPick(shelf.tracks, i)} />
-      {/if}
+      <SeedShelf {shelf} onretry={() => explore.refresh()} />
     {/each}
 
     {#if explore.status === 'ready' && explore.noSeeds}

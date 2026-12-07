@@ -202,6 +202,13 @@ describe('App shell', () => {
     expect(await screen.findByRole('list', { name: `Because you liked ${DEMO_TRACKS[0]!.title}` })).toBeTruthy();
     expect(screen.queryByRole('list', { name: 'Moods' })).toBeNull();
     expect(screen.queryByText(/Start from a mood/)).toBeNull();
+    // The shelf is drawn around its seed: the seed's cover starts a radio from it.
+    const related = vi.spyOn(mock, 'relatedGet');
+    await fireEvent.click(screen.getByRole('button', { name: `Start a radio from ${DEMO_TRACKS[0]!.title}` }));
+    await waitFor(() => expect(related).toHaveBeenCalledWith(DEMO_TRACKS[0]!.key, expect.any(Number)));
+    await waitFor(() => expect(player.shown?.track.key).toBe(DEMO_TRACKS[0]!.key));
+    // Let the page finish its shelves, so nothing of this test's load is still running in the next one.
+    await waitFor(() => expect(explore.shelves.every((x) => x.status !== 'loading')).toBe(true));
   });
 
   it('Explore lists genres with anime, J-Pop and K-Pop first; a genre swaps the page for its playlists and a playlist plays', async () => {
@@ -212,7 +219,11 @@ describe('App shell', () => {
     await fireEvent.click(screen.getByRole('button', { name: /Explore/ }));
     const group = await screen.findByRole('group', { name: 'Genres' });
     expect(within(group).getAllByRole('button').map((b) => b.textContent)).toEqual(['For you', 'Charts', 'Anime', 'J-Pop', 'K-Pop', 'Chill', 'Rock']);
+    // One needle paints the pressed chip and moves with the choice; the chips themselves stay plain toggle buttons.
+    await waitFor(() => expect(group.hasAttribute('data-needle')).toBe(true));
     await fireEvent.click(within(group).getByRole('button', { name: 'K-Pop' }));
+    expect(within(group).getByRole('button', { name: 'K-Pop' }).getAttribute('aria-pressed')).toBe('true');
+    expect(group.hasAttribute('data-needle')).toBe(true);
     expect(await screen.findByRole('list', { name: 'Featured playlists' })).toBeTruthy();
     expect(mock.genreCalls).toEqual(['p-kpop']);
     expect(screen.queryByRole('heading', { name: 'Trending' })).toBeNull();

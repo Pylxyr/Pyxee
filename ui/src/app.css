@@ -1143,6 +1143,32 @@ input[type='range'].slider:disabled {
     color: var(--muted);
     border-style: dashed;
   }
+  /* The needle (GenreChips) paints the pressed chip once it is placed; until then the chip paints itself. */
+  .chips {
+    position: relative;
+  }
+  .chip {
+    position: relative;
+    z-index: 1;
+  }
+  .chip-needle {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 0;
+    height: 0;
+    border-radius: var(--r-md);
+    background: var(--fg);
+    pointer-events: none;
+    visibility: hidden;
+  }
+  .chips[data-needle] .chip-needle {
+    visibility: visible;
+  }
+  .chips[data-needle] .chip[aria-pressed='true'] {
+    background: transparent;
+    transition: color var(--dur-base, 200ms) var(--ease);
+  }
   /* A narrow window shows the genres as one row that scrolls sideways: four wrapped rows would fill the first screen. */
   @media (max-width: 899px) {
     .chips {
