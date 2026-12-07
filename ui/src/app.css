@@ -3780,6 +3780,15 @@ input[type='range'].eq-band:focus-visible::-webkit-slider-thumb {
 .top-more {
   margin-bottom: 4px;
 }
+/* A word of the search found in a title: underlined in the accent, the text keeps its own colour (no yellow box). */
+mark.hit {
+  background: none;
+  color: inherit;
+  font-weight: 650;
+  text-decoration: underline 2px var(--accent);
+  text-underline-offset: 3px;
+  text-decoration-skip-ink: auto;
+}
 
 /* Home, round two: every block has one job and its own shape. The top card carries on from where you were, Recently played is
    a compact list (a few columns of rows, nothing scrolls sideways, titles always visible), Tune in is the one row of big

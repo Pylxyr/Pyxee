@@ -18,6 +18,11 @@
   import TrackList from '../components/TrackList.svelte';
   import TrackRow from '../components/TrackRow.svelte';
   import { withKeys } from '$lib/keys';
+  import { highlight } from '$lib/highlight';
+  import { coverColorsOf } from '$lib/covercolors.svelte';
+  import { heroTones } from '$lib/color';
+  import { playWithRelated } from '$lib/radio';
+  import Icon from '../components/Icon.svelte';
 
   const labels: Record<SearchFilterDto, string> = {
     all: 'All', songs: 'Songs', videos: 'Videos', albums: 'Albums', artists: 'Artists', playlists: 'Playlists',
@@ -56,6 +61,14 @@
     return first && first.type === 'track' && search.items.length > 1 ? first.track : null;
   });
 
+  // The top result sits on a band in its own cover's colour, like the song it is, not like a search engine's box.
+  const topColors = coverColorsOf(() => top?.thumbnail ?? null);
+  const topTone = $derived(topColors.value ? heroTones(topColors.value).a : null);
+  /** The words of the query to mark in titles (none for a pasted link: its "query" is a URL). */
+  const mark = $derived(search.listLink ? undefined : search.query);
+  /** With the Artists filter the results are faces, not rows. */
+  const portraits = $derived(search.filter === 'artists' && search.items.length > 0 && search.items.every((i) => i.type === 'artist'));
+
   /** The Play all and Shuffle buttons of a pasted playlist. A row plays from its song and leaves shuffle alone. */
   function playList(shuffle: boolean) {
     if (listTracks.length === 0) return;
@@ -91,6 +104,8 @@
     })),
   );
 </script>
+
+{#snippet marked(text: string)}{#if mark}{#each highlight(text, mark) as p, i (i)}{#if p.hit}<mark class="hit">{p.text}</mark>{:else}{p.text}{/if}{/each}{:else}{text}{/if}{/snippet}
 
 <ScrollPage>
   {#snippet header()}
@@ -132,31 +147,49 @@
         {#if top}
           <section class="top-result" aria-label="Top result">
             <h2 class="t-lead">Top result</h2>
-            <div class="top-card">
+            <div class="top-card" style:--top={topTone} data-tinted={topTone ? '' : undefined}>
               <Thumb src={top.thumbnail} seed={top.key} size={112} rounded="r-md" />
               <div class="min-w-0">
-                <p class="top-title truncate" dir="auto">{titleOf(top)}</p>
+                <p class="top-title truncate" dir="auto">{@render marked(titleOf(top))}</p>
                 <p class="muted truncate" dir="auto">Song · {artistOf(top)}</p>
-                <Button class="mt-3" variant="primary" onclick={() => player.playTracks([top])}>Play</Button>
+                <div class="top-actions mt-3">
+                  <Button variant="primary" onclick={() => player.playTracks([top])}><Icon name="play" size={16} fill />Play</Button>
+                  <Button aria-label="Start a radio from {titleOf(top)}" onclick={() => void playWithRelated(top)}><Icon name="radio" size={16} />Radio</Button>
+                </div>
               </div>
             </div>
           </section>
           <h2 class="t-lead top-more">Songs</h2>
         {/if}
+        {#if portraits}
+          <ul class="portraits" aria-label="Artists">
+            {#each search.items as item (item.type === 'artist' ? item.key : '')}
+              {#if item.type === 'artist'}
+                <li use:reveal>
+                  <button class="portrait" aria-label="Show songs by {item.name}" onclick={() => search.run(item.name, 'songs')}>
+                    <span class="portrait-face"><Thumb src={item.thumbnail} seed={item.key} size={160} fill rounded="r-full" /></span>
+                    <span class="trow-title block" dir="auto">{@render marked(item.name)}</span>
+                    <span class="trow-artist block">Show songs</span>
+                  </button>
+                </li>
+              {/if}
+            {/each}
+          </ul>
+        {:else}
         <TrackList label="Results" head={false}>
           {#each rows as r (r.key)}
             {@const item = r.item}
             {@const i = r.index}
             {#if item.type === 'track'}
               {@const t = item.track}
-              <TrackRow track={t} index={i} onplay={() => (search.listLink ? player.playTracks(listTracks, i) : player.playTracks([t]))} />
+              <TrackRow track={t} index={i} {mark} onplay={() => (search.listLink ? player.playTracks(listTracks, i) : player.playTracks([t]))} />
             {:else if item.type === 'artist'}
               <li class="trow" use:reveal>
                 <button class="trow-main" onclick={() => search.run(item.name, 'songs')}>
                   <span class="trow-idx" aria-hidden="true"></span>
                   <Thumb src={item.thumbnail} seed={item.key} size={40} rounded="r-full" />
                   <span class="trow-text">
-                    <span class="trow-title">{item.name}</span>
+                    <span class="trow-title" dir="auto">{@render marked(item.name)}</span>
                     <span class="trow-artist">Artist · show songs</span>
                   </span>
                   <span></span>
@@ -168,7 +201,7 @@
                   <span class="trow-idx" aria-hidden="true"></span>
                   <Thumb src={item.thumbnail} seed={item.key} size={40} rounded="r-sm" />
                   <span class="trow-text">
-                    <span class="trow-title" dir="auto">{item.title}</span>
+                    <span class="trow-title" dir="auto">{@render marked(item.title)}</span>
                     <span class="trow-artist" dir="auto">{[item.subtitle, item.artist].filter(Boolean).join(' · ')}</span>
                   </span>
                   <span></span>
@@ -180,7 +213,7 @@
                   <span class="trow-idx" aria-hidden="true"></span>
                   <Thumb src={item.thumbnail} seed={item.key} size={40} rounded="r-sm" />
                   <span class="trow-text">
-                    <span class="trow-title" dir="auto">{item.title}</span>
+                    <span class="trow-title" dir="auto">{@render marked(item.title)}</span>
                     <span class="trow-artist" dir="auto">Playlist · {item.uploader}</span>
                   </span>
                   <span></span>
@@ -189,8 +222,44 @@
             {/if}
           {/each}
         </TrackList>
+        {/if}
         </div>
       {/if}
     </div>
   {/if}
 </ScrollPage>
+
+<style>
+  .top-card[data-tinted] {
+    background: linear-gradient(110deg, color-mix(in oklab, var(--top) 32%, var(--surface-2)), var(--surface-2) 75%);
+  }
+  .top-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .portraits {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+    gap: 24px 16px;
+    margin-top: 8px;
+  }
+  .portrait {
+    display: block;
+    width: 100%;
+    padding: 8px;
+    border-radius: var(--r-md);
+    text-align: center;
+  }
+  .portrait:hover {
+    background: var(--hover);
+  }
+  .portrait-face {
+    display: block;
+    width: min(100%, 140px);
+    aspect-ratio: 1;
+    margin: 0 auto 10px;
+    border-radius: 999px;
+    box-shadow: 0 10px 24px -14px rgb(0 0 0 / 0.5);
+  }
+</style>

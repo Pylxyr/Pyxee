@@ -655,6 +655,18 @@ describe('search', () => {
     await waitFor(() => expect(player.state.queue.map((e) => e.track.title)).toEqual(['Neon Harbor']));
   });
 
+  it('marks the words of the query in the titles, and the top result can start a radio', async () => {
+    await openApp();
+    await typeAndSubmit('harbor');
+    const row = await screen.findByRole('button', { name: /^Neon Harbor/ });
+    expect([...row.querySelectorAll('mark.hit')].map((m) => m.textContent)).toEqual(['Harbor']);
+    const top = screen.getByRole('region', { name: 'Top result' });
+    const related = vi.spyOn(mock, 'relatedGet');
+    const title = top.querySelector('.top-title')!.textContent!;
+    await fireEvent.click(within(top).getByRole('button', { name: `Start a radio from ${title}` }));
+    await waitFor(() => expect(related).toHaveBeenCalled());
+  });
+
   async function goToLowtide() {
     await openApp();
     await typeAndSubmit('harbor');
@@ -796,7 +808,9 @@ describe('search', () => {
     expect(videos.title).toMatch(/not available/i);
     expect((screen.getByRole('button', { name: 'Albums' }) as HTMLButtonElement).disabled).toBe(false);
     await fireEvent.click(screen.getByRole('button', { name: 'Artists' }));
-    await screen.findByText('Artist · show songs');
+    // Artists come as faces: each one shows that artist's songs.
+    const faces = await screen.findByRole('list', { name: 'Artists' });
+    expect(within(faces).getAllByRole('button', { name: /^Show songs by / }).length).toBeGreaterThan(0);
     expect(screen.getByRole('button', { name: 'Artists' }).getAttribute('aria-pressed')).toBe('true');
   });
 

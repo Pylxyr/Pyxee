@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { highlight } from '$lib/highlight';
   import { availability } from '$lib/availability.svelte';
   import { library } from '$lib/library.svelte';
   import { openTrackMenu } from '$lib/menu';
@@ -15,9 +16,10 @@
 
   /**
    * `index`: the row's place in its list (0-based); it shows as a number that turns into a play mark on hover. `stamp`
-   * shows instead of the number (History: the time of day it was played) and is read out after the artist.
+   * shows instead of the number (History: the time of day it was played) and is read out after the artist. `mark`: a
+   * search query whose words are marked in the title.
    */
-  let { track, onplay, index, stamp }: { track: TrackDto; onplay: () => void; index?: number; stamp?: string } = $props();
+  let { track, onplay, index, stamp, mark }: { track: TrackDto; onplay: () => void; index?: number; stamp?: string; mark?: string } = $props();
   const liked = $derived(library.isLiked(track.key));
   // A song on this PC whose file is gone says so, before it is played and skipped.
   const missing = $derived(availability.isMissing(track.key));
@@ -49,7 +51,7 @@
     </span>
     <Thumb src={track.thumbnail} seed={track.key} size={40} rounded="r-sm" />
     <span class="trow-text">
-      <span class="trow-title" dir="auto">{titleOf(track)}</span>
+      <span class="trow-title" dir="auto">{#if mark}{#each highlight(titleOf(track), mark) as p, i (i)}{#if p.hit}<mark class="hit">{p.text}</mark>{:else}{p.text}{/if}{/each}{:else}{titleOf(track)}{/if}</span>
       <span class="trow-artist" dir="auto">{missing ? `File missing · ${artistOf(track)}` : artistOf(track)}</span>{#if stamp}<span class="sr-only">, played at {stamp}</span>{/if}
     </span>
     <span class="trow-time">{formatTime(track.durationMs)}</span>
