@@ -139,6 +139,9 @@ struct Rig {
     audible_log: Vec<Option<u64>>,
     /// How many samples the device had taken when each `audible_log` entry appeared.
     audible_at_samples: Vec<usize>,
+    /// How many samples the device had taken each time it asked for sound mid-song and got less (an underrun: the
+    /// pipeline fades out and back in there, see `CUT_FADE_MS`).
+    short_at_samples: Vec<usize>,
     effects: Vec<Effect>,
 }
 
@@ -175,6 +178,7 @@ impl Rig {
             samples: Vec::new(),
             audible_log: Vec::new(),
             audible_at_samples: Vec::new(),
+            short_at_samples: Vec::new(),
             effects: Vec::new(),
         }
     }
@@ -222,6 +226,12 @@ impl Rig {
         };
         self.budget_frames -= (n / 2) as f64;
         self.budget_frames = self.budget_frames.min(4_800.0); // no catching up after a stall
+        if n < frames * 2
+            && !self.samples.is_empty()
+            && self.short_at_samples.last() != Some(&self.samples.len())
+        {
+            self.short_at_samples.push(self.samples.len());
+        }
         self.samples.extend_from_slice(&buf[..n]);
         if n == 0 {
             sleep(Duration::from_millis(1));
@@ -1943,12 +1953,39 @@ fn a_song_is_measured_while_it_plays_and_starts_at_the_right_level_ever_after() 
         .filter(|w| w.len() == 220)
         .map(|w| w.iter().fold(0.0f32, |m, s| m.max(s.abs())))
         .collect();
+    // Where the device ran short (a slow machine can fall behind even a local stream), the pipeline fades out and in
+    // over `CUT_FADE_MS` to avoid a click: that is the cut, not the level, so those few stretches are left out.
+    let cut = 2 * (48_000 * pyxee_audio::pipeline::CUT_FADE_MS as usize / 1000) * 2;
+    let near_cut = |i: usize| {
+        let (from, to) = (i * 220, (i + 2) * 220);
+        first
+            .short_at_samples
+            .iter()
+            .any(|&at| from < at + cut && at < to + cut)
+    };
+    let pairs: Vec<usize> = (0..envelope.len().saturating_sub(1))
+        .filter(|&i| !near_cut(i))
+        .collect();
     assert!(
-        envelope
-            .windows(2)
-            .all(|p| (p[1] - p[0]).abs() < early * 0.02),
-        "the level moves gradually, never in a step"
+        pairs.len() * 10 >= envelope.len() * 9,
+        "most of the song is looked at: {} of {} (runs short at {:?})",
+        pairs.len(),
+        envelope.len(),
+        first.short_at_samples
     );
+    if let Some(&i) = pairs
+        .iter()
+        .find(|&&i| (envelope[i + 1] - envelope[i]).abs() >= early * 0.02)
+    {
+        panic!(
+            "the level moves gradually, never in a step: {} to {} at sample {} of {} (runs short at {:?})",
+            envelope[i],
+            envelope[i + 1],
+            (i + 1) * 220,
+            first.samples.len(),
+            first.short_at_samples
+        );
+    }
 
     // Now it is known, so the very first sample is at the target.
     let second = play_tone(&analyzer, &leveling, |_| {});
