@@ -20,6 +20,7 @@
   import ScrollPage from '../components/ScrollPage.svelte';
   import Skeleton from '../components/Skeleton.svelte';
   import Sleeve from '../components/Sleeve.svelte';
+  import Spine from '../components/Spine.svelte';
   import { usePageTint } from '$lib/pagetint.svelte';
 
   // The playlist loads on its own (`Loaded`): "not there" is shown only when the backend says it is gone, a failed read
@@ -145,6 +146,7 @@
       <EmptyState icon="music" title="This playlist is empty" text="Choose Add to playlist on any song to put it here." />
     {:else}
       {@const list = pl}
+      <Spine {tracks} onplay={(i) => player.playTracks(tracks, i)} />
       <ul aria-label="Songs in {list.name}" bind:this={listEl} use:flipList>
         {#each list.entries as e, i (e.entryId)}
           <EditableRow

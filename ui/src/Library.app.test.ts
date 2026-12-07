@@ -199,6 +199,21 @@ describe('playlists', () => {
     expect(player.state.queue).toHaveLength(3);
   });
 
+  it('the spine shows each song as a segment as long as the song, follows the order, and plays from a segment', async () => {
+    await mock.playlistCreate('Mix', [NEON, PAPER, ORBIT]);
+    await openApp();
+    await openPlaylist('Mix');
+    const spine = await screen.findByTestId('spine');
+    expect(spine.getAttribute('aria-hidden')).toBe('true'); // the list below is the way in for the keyboard and screen readers
+    const segs = [...spine.querySelectorAll<HTMLButtonElement>('button')];
+    expect(segs.map((b) => b.getAttribute('aria-label'))).toEqual(['Neon Harbor', 'Paper Planes', 'Slow Orbit']);
+    expect(segs.map((b) => b.style.flexGrow)).toEqual([NEON, PAPER, ORBIT].map((t) => String(Math.max(30_000, t.durationMs ?? 180_000))));
+    expect(segs.every((b) => b.tabIndex === -1)).toBe(true);
+    await fireEvent.click(segs[1]!);
+    await waitFor(() => expect(player.shown?.track.key).toBe(PAPER.key));
+    await waitFor(() => expect(segs[1]!.hasAttribute('data-current')).toBe(true));
+  });
+
   it('reorders by buttons and by dragging, and removal offers Undo', async () => {
     const id = await mock.playlistCreate('Mix', [NEON, PAPER, ORBIT]);
     await openApp();
