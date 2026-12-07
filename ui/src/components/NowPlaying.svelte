@@ -4,6 +4,7 @@
   import { player, describeFailure } from '$lib/player.svelte';
   import { nav, type NowPlayingTab } from '$lib/nav.svelte';
   import { queueMenu, removeFromQueue } from '$lib/actions';
+  import { openTrackMenu } from '$lib/menu';
   import { artistOf, formatTime, titleOf } from '$lib/format';
   import { reorder } from '$lib/reorder';
   import { focusNeighbour } from '$lib/focus';
@@ -85,11 +86,11 @@
            everything, a centred column overflows at both ends and the top (the cover, the title) is cut off and cannot be
            scrolled to. With auto margins it centres while there is room and starts at the top when there is not. -->
       <section class="flex min-h-0 flex-col items-center gap-3 lg:gap-5 lg:overflow-y-auto [&>:first-child]:mt-auto [&>:last-child]:mb-auto" data-testid="np-controls">
-        <div data-sheet-grab class="stage-art aspect-square w-[min(56vw,26vh)] shrink-0 lg:w-[min(22rem,48vh)] xl:w-[min(30rem,50vh)] 2xl:w-[min(40rem,56vh)]" data-testid="np-art" data-paused={!player.isPlaying}>
+        <div data-sheet-grab role="presentation" oncontextmenu={(ev) => openTrackMenu(entry.track, { event: ev, extras: queueMenu(entry), queue: true })} class="stage-art aspect-square w-[min(56vw,26vh)] shrink-0 lg:w-[min(22rem,48vh)] xl:w-[min(30rem,50vh)] 2xl:w-[min(40rem,56vh)]" data-testid="np-art" data-paused={!player.isPlaying}>
           <Thumb src={entry.track.thumbnail} seed={entry.track.key} size={352} fill rounded="r-lg" />
         </div>
         <div class="flex w-[min(80vw,22rem)] items-center justify-between gap-3 xl:w-[min(80vw,30rem)] 2xl:w-[min(80vw,40rem)]">
-          <div class="min-w-0">
+          <div class="min-w-0" role="presentation" oncontextmenu={(ev) => openTrackMenu(entry.track, { event: ev, extras: queueMenu(entry), queue: true })}>
             <h1 class="t-title truncate" dir="auto">{titleOf(entry.track)}</h1>
             <p class="np-artist truncate" dir="auto">{artistOf(entry.track)}</p>
           </div>
@@ -140,7 +141,8 @@
         <div class="mt-3 min-h-0 flex-1 overflow-y-auto" role="tabpanel" data-testid="np-scroll" data-scroll tabindex="0">
           {#if nav.tab === 'upnext'}
             <ul class="space-y-0.5" bind:this={upNextEl} use:flipList>
-              <li class="row-edit px-2 py-1.5" data-current="true">
+              <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+              <li class="row-edit px-2 py-1.5" data-current="true" oncontextmenu={(ev) => openTrackMenu(entry.track, { event: ev, extras: queueMenu(entry), queue: true })}>
                 <Thumb src={entry.track.thumbnail} seed={entry.track.key} size={44} rounded="r-sm" />
                 <div class="ml-3 min-w-0 flex-1">
                   <div class="trow-title accent-text" dir="auto">{titleOf(entry.track)}</div>

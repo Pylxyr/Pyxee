@@ -150,7 +150,7 @@
     <!-- The display: the cover, the song over its artist, and the seek line between its two times under them. -->
     <div class="deck-lcd">
       {#key entry.track.key}
-      <div class="deck-now track-in">
+      <div class="deck-now track-in" role="presentation" oncontextmenu={(ev) => openTrackMenu(entry.track, { event: ev, opener: ev.currentTarget.querySelector('button'), extras: queueMenu(entry), queue: true })}>
         <button class="deck-art" data-np-source data-paused={!player.isPlaying} aria-label="Open Now Playing" onclick={() => nav.openNowPlaying()}>
           <Thumb src={entry.track.thumbnail} seed={entry.track.key} size={72} fill rounded="r-sm" />
         </button>

@@ -1964,11 +1964,24 @@ mod tests {
         #[test]
         fn an_artist_page_opened_again_soon_is_shown_from_memory_without_a_request() {
             let page = include_str!("testdata/artist-radiohead.json");
-            let (url, request) = testserver::many(&[(200, page), (200, page)]);
+            // The first opening asks for the page and then for its top songs' playlist (for their lengths; here it
+            // answers nothing usable, and the page is shown without them).
+            let (url, request) = testserver::many(&[(200, page), (200, "{}"), (200, page)]);
             let s = source("http://127.0.0.1:9/unused").with_browse_endpoint(&url);
             let id = "UCr_iyUANcn9OX_yy9piYoLw";
             let first = s.artist(id).unwrap();
-            assert!(request.try_recv().is_ok());
+            assert!(
+                request
+                    .recv_timeout(Duration::from_secs(5))
+                    .unwrap()
+                    .contains("UCr_iyUANcn9OX_yy9piYoLw")
+            );
+            assert!(
+                request
+                    .recv_timeout(Duration::from_secs(5))
+                    .unwrap()
+                    .contains("OLAK5uy_mk1BEhFnj4bSlQ2UOpykWxi5amu08QdG8")
+            );
             assert_eq!(s.artist(id).unwrap(), first);
             assert!(
                 request.recv_timeout(Duration::from_millis(200)).is_err(),

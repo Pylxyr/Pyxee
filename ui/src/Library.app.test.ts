@@ -660,6 +660,39 @@ describe('the song menu in a wide window with a mouse', () => {
     expect(mock.artistFindCalls).toEqual([PAPER.artist]);
   });
 
+  it('the song playing opens its menu from Now Playing (cover, title, its Up next row) and the dock', async () => {
+    await openApp();
+    await player.playTracks([NEON, PAPER]);
+    const menuOf = async (el: Element) => {
+      await fireEvent.contextMenu(el, { clientX: 40, clientY: 40 });
+      const menu = within(await screen.findByRole('dialog', { name: 'Neon Harbor' }));
+      expect(menu.getByRole('button', { name: 'Play from the start' })).toBeTruthy();
+      nav.closeMenu();
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Neon Harbor' })).toBeNull());
+    };
+    await menuOf(within(await screen.findByTestId('player-bar')).getByRole('button', { name: 'Open Now Playing' }));
+    await fireEvent.click(await screen.findByRole('button', { name: 'Open Now Playing' }));
+    const np = await screen.findByTestId('np-root');
+    await menuOf(within(np).getByTestId('np-art'));
+    await menuOf(within(np).getByRole('heading', { name: 'Neon Harbor' }));
+    await menuOf(np.querySelector('li.row-edit[data-current="true"]')!);
+  });
+
+  it("the song on the wide layout's deck opens its menu on a right-click", async () => {
+    setWide(true);
+    await openApp();
+    await player.playTracks([NEON, PAPER]);
+    const deck = await waitFor(() => {
+      const el = document.querySelector('.deck-now');
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    await fireEvent.contextMenu(deck, { clientX: 40, clientY: 40 });
+    const menu = within(await screen.findByRole('menu', { name: 'Neon Harbor' }));
+    expect(menu.getByRole('menuitem', { name: 'Play from the start' })).toBeTruthy();
+    nav.closeMenu();
+  });
+
   it('on a queue entry it offers to move or remove it, not to add it to the queue a second time', async () => {
     setWide(true);
     await openApp();

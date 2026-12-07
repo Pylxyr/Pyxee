@@ -376,11 +376,52 @@ pub fn fetch_playlist(endpoint: &str, id: &str) -> Result<Vec<TrackInfo>, Source
     parse_playlist(&body)
 }
 
-/// Asks `YouTube` Music for the page of the artist `id`.
+/// Asks `YouTube` Music for the page of the artist `id`. The page's top songs come without their lengths, so the playlist
+/// its "Top songs" shelf links to (whose rows have them) is read as well, one more request; if that fails the page is
+/// shown without them.
 pub fn fetch_artist(endpoint: &str, id: &str) -> Result<ArtistInfo, SourceError> {
     check_artist_id(id)?;
     let body = post(endpoint, &artist_body(id, SystemTime::now()), "artist")?;
-    parse_artist(&body, id)
+    let mut page = parse_artist(&body, id)?;
+    if page.top.iter().any(|t| t.duration_ms.is_none())
+        && let Some(list) = top_songs_list(&body)
+    {
+        match fetch_playlist(endpoint, &list) {
+            Ok(songs) => fill_lengths(&mut page.top, &songs),
+            Err(e) => log::info!("artist: no lengths for the top songs ({e})"),
+        }
+    }
+    Ok(page)
+}
+
+/// The playlist behind an artist page's "Top songs" shelf (its `VL` dropped), from the shelf's title link or its "See all".
+pub fn top_songs_list(body: &str) -> Option<String> {
+    let v: Value = serde_json::from_str(body).ok()?;
+    let sections = v.pointer(EXPLORE_SECTIONS)?.as_array()?;
+    sections
+        .iter()
+        .filter_map(|s| s.get("musicShelfRenderer"))
+        .find_map(|shelf| {
+            [
+                "/bottomEndpoint/browseEndpoint/browseId",
+                "/title/runs/0/navigationEndpoint/browseEndpoint/browseId",
+            ]
+            .iter()
+            .find_map(|p| shelf.pointer(p).and_then(Value::as_str))
+        })
+        .map(|id| id.strip_prefix("VL").unwrap_or(id))
+        .filter(|id| crate::key::is_video_id(id))
+        .map(str::to_string)
+}
+
+/// Gives each song in `songs` that has no length the length the same song has in `from`.
+pub fn fill_lengths(songs: &mut [TrackInfo], from: &[TrackInfo]) {
+    for song in songs.iter_mut().filter(|s| s.duration_ms.is_none()) {
+        song.duration_ms = from
+            .iter()
+            .find(|f| f.key == song.key)
+            .and_then(|f| f.duration_ms);
+    }
 }
 
 /// Looks the artist called `name` up among the artists of the first songs the search finds, so a song's artist
@@ -2826,6 +2867,63 @@ mod tests {
     const RADIOHEAD_ID: &str = "UCr_iyUANcn9OX_yy9piYoLw";
 
     #[test]
+    fn an_artist_page_reads_its_top_songs_playlist_for_their_lengths() {
+        let list = json!({ "contents": { "singleColumnBrowseResultsRenderer": { "tabs": [ { "tabRenderer": { "content": {
+            "sectionListRenderer": { "contents": [ { "musicPlaylistShelfRenderer": { "contents": [
+                playlist_row(Some("zFYEYRcjK2g"), "Creep", "Radiohead", "3:58")
+            ] } } ] }
+        } } } ] } } })
+        .to_string();
+        let (url, request) = testserver::many(&[(200, RADIOHEAD), (200, &list)]);
+        let page = fetch_artist(&url, RADIOHEAD_ID).unwrap();
+        assert_eq!(page.top[0].key, "yt:zFYEYRcjK2g");
+        assert_eq!(page.top[0].duration_ms, Some(238_000));
+        assert_eq!(
+            page.top[1].duration_ms, None,
+            "not in the list: still unknown"
+        );
+        assert!(request.recv().unwrap().contains(RADIOHEAD_ID));
+        assert!(
+            request
+                .recv()
+                .unwrap()
+                .contains("OLAK5uy_mk1BEhFnj4bSlQ2UOpykWxi5amu08QdG8")
+        );
+    }
+
+    #[test]
+    fn top_songs_take_their_lengths_from_the_top_songs_playlist_by_key() {
+        let song = |key: &str, ms: Option<u64>| TrackInfo {
+            key: key.into(),
+            title: key.into(),
+            artist: "A".into(),
+            duration_ms: ms,
+            thumbnail: None,
+        };
+        let mut top = vec![
+            song("yt:a", None),
+            song("yt:b", Some(1_000)),
+            song("yt:c", None),
+        ];
+        fill_lengths(
+            &mut top,
+            &[
+                song("yt:c", Some(200_000)),
+                song("yt:b", Some(9)),
+                song("yt:a", Some(180_000)),
+            ],
+        );
+        assert_eq!(
+            top.iter().map(|t| t.duration_ms).collect::<Vec<_>>(),
+            [Some(180_000), Some(1_000), Some(200_000)]
+        );
+        let mut missing = vec![song("yt:z", None)];
+        fill_lengths(&mut missing, &[song("yt:a", Some(1))]);
+        assert_eq!(missing[0].duration_ms, None);
+        assert_eq!(top_songs_list("{}"), None);
+    }
+
+    #[test]
     fn a_real_artist_page_gives_its_header_top_songs_and_shelves() {
         let page = parse_artist(RADIOHEAD, RADIOHEAD_ID).unwrap();
         assert_eq!(page.id, RADIOHEAD_ID);
@@ -2840,6 +2938,14 @@ mod tests {
         );
 
         assert_eq!(page.top.len(), 3);
+        assert_eq!(
+            page.top[0].duration_ms, None,
+            "the artist page itself gives no lengths"
+        );
+        assert_eq!(
+            top_songs_list(RADIOHEAD).as_deref(),
+            Some("OLAK5uy_mk1BEhFnj4bSlQ2UOpykWxi5amu08QdG8")
+        );
         assert_eq!(page.top[0].title, "Creep");
         assert_eq!(page.top[0].artist, "Radiohead");
         assert_eq!(page.top[0].key, "yt:zFYEYRcjK2g");

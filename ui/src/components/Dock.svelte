@@ -3,6 +3,8 @@
   import { nav } from '$lib/nav.svelte';
   import { openByDrag } from '$lib/sheet';
   import { artistOf, titleOf } from '$lib/format';
+  import { openTrackMenu } from '$lib/menu';
+  import { queueMenu } from '$lib/actions';
   import Button from './Button.svelte';
   import IconButton from './IconButton.svelte';
   import PlayButton from './PlayButton.svelte';
@@ -27,7 +29,7 @@
       <Seek positionMs={player.positionMs} durationMs={player.durationMs} onseek={player.seek} accent label="Seek" />
       <SeekWake songKey={entry.track.key} />
     </div>
-    <button class="flex min-w-0 flex-1 items-center gap-3 text-left" aria-label="Open Now Playing" onclick={() => nav.openNowPlaying()}>
+    <button class="flex min-w-0 flex-1 items-center gap-3 text-left" aria-label="Open Now Playing" onclick={() => nav.openNowPlaying()} oncontextmenu={(ev) => { ev.stopPropagation(); openTrackMenu(entry.track, { event: ev, opener: ev.currentTarget, extras: queueMenu(entry), queue: true }); }}>
       <span class="flex shrink-0" data-np-source><Thumb src={entry.track.thumbnail} seed={entry.track.key} size={44} rounded="r-sm" /></span>
       <span class="min-w-0">
         <span class="t-strong block truncate" dir="auto">{titleOf(entry.track)}</span>
