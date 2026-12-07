@@ -1143,31 +1143,39 @@ input[type='range'].slider:disabled {
     color: var(--muted);
     border-style: dashed;
   }
-  /* The needle (GenreChips) paints the pressed chip once it is placed; until then the chip paints itself. */
-  .chips {
+  /* The needle (lib/needle.ts) paints the chosen chip or tab once it is placed; until then the item paints itself. */
+  .chips,
+  .segmented {
     position: relative;
   }
-  .chip {
+  .chip,
+  .segment {
     position: relative;
     z-index: 1;
   }
-  .chip-needle {
+  .needle {
     position: absolute;
     top: 0;
     left: 0;
     width: 0;
     height: 0;
+    pointer-events: none;
+  }
+  .chips .needle {
     border-radius: var(--r-md);
     background: var(--fg);
-    pointer-events: none;
-    visibility: hidden;
   }
-  .chips[data-needle] .chip-needle {
-    visibility: visible;
+  .segmented .needle {
+    border-radius: 2px;
+    background: var(--accent);
   }
   .chips[data-needle] .chip[aria-pressed='true'] {
     background: transparent;
-    transition: color var(--dur-base, 200ms) var(--ease);
+    transition: color var(--dur-base) var(--ease);
+  }
+  .segmented[data-needle] .segment[aria-selected='true'],
+  .segmented[data-needle] .segment[aria-pressed='true'] {
+    box-shadow: none;
   }
   /* A narrow window shows the genres as one row that scrolls sideways: four wrapped rows would fill the first screen. */
   @media (max-width: 899px) {
@@ -1681,7 +1689,7 @@ input[type='range'].slider:disabled {
   }
   .tracklist-head {
     display: grid;
-    grid-template-columns: 32px 40px minmax(0, 1fr) 48px;
+    grid-template-columns: var(--trow-idx, 32px) 40px minmax(0, 1fr) 48px;
     column-gap: 12px;
     padding: 4px 72px 4px 8px;
     border-bottom: 1px solid var(--rule);
@@ -1717,7 +1725,7 @@ input[type='range'].slider:disabled {
   }
   .trow-main {
     display: grid;
-    grid-template-columns: 32px 40px minmax(0, 1fr) 48px;
+    grid-template-columns: var(--trow-idx, 32px) 40px minmax(0, 1fr) 48px;
     align-items: center;
     column-gap: 12px;
     flex: 1 1 0;
@@ -1810,7 +1818,7 @@ input[type='range'].slider:disabled {
   @container (min-width: 600px) {
     .tracklist-head,
     .trow-main {
-      grid-template-columns: 32px 40px minmax(0, 1.4fr) minmax(0, 1fr) 48px;
+      grid-template-columns: var(--trow-idx, 32px) 40px minmax(0, 1.4fr) minmax(0, 1fr) 48px;
     }
     .tracklist-head .col-artist {
       display: block;
@@ -1826,7 +1834,7 @@ input[type='range'].slider:disabled {
   @container (min-width: 1000px) {
     .tracklist-head,
     .trow-main {
-      grid-template-columns: 32px 40px minmax(0, 1.2fr) minmax(0, 1fr) 72px;
+      grid-template-columns: var(--trow-idx, 32px) 40px minmax(0, 1.2fr) minmax(0, 1fr) 72px;
       column-gap: 24px;
     }
   }
@@ -2211,7 +2219,7 @@ input[type='range'].slider:disabled {
     list-style: none;
   }
   .picks .trow-main {
-    grid-template-columns: 24px 40px minmax(0, 1fr) 48px;
+    grid-template-columns: var(--trow-idx, 24px) 40px minmax(0, 1fr) 48px;
     column-gap: 12px;
   }
   .picks .trow-text {

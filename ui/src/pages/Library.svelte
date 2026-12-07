@@ -5,7 +5,9 @@
   import { player } from '$lib/player.svelte';
   import { snackbar } from '$lib/snackbar.svelte';
   import { messageOf } from '$lib/backend';
-  import { groupByDay } from '$lib/format';
+  import { formatSpan, groupByDay } from '$lib/format';
+  import { coverColorsOf } from '$lib/covercolors.svelte';
+  import { heroTones } from '$lib/color';
   import { Loaded } from '$lib/loaded.svelte';
   import { reveal } from '$lib/motion';
   import { withKeys } from '$lib/keys';
@@ -52,6 +54,15 @@
   });
 
   const days = $derived(groupByDay(history, (h) => h.playedAt, Date.now()));
+  // History reads as a diary: each play is stamped with the time of day it happened.
+  const clock = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
+  const plays = (n: number) => `${n} ${n === 1 ? 'play' : 'plays'}`;
+
+  // Liked songs open on a crate: the newest likes fanned out like sleeves, the band washed in the top one's colour.
+  const crate = $derived(liked.slice(0, 4));
+  const likedSpan = $derived(formatSpan(liked.reduce((sum, t) => sum + (t.durationMs ?? 0), 0)));
+  const crateColors = coverColorsOf(() => liked[0]?.thumbnail ?? null);
+  const crateTone = $derived(crateColors.value ? heroTones(crateColors.value).a : null);
   const songs = (n: number) => `${n} ${n === 1 ? 'song' : 'songs'}`;
 
   function newPlaylist() {
@@ -135,10 +146,19 @@
     {:else if liked.length === 0}
       <EmptyState icon="heart" title="No liked songs yet" text="Tap the heart on a song and it will show up here." />
     {:else}
-      <div class="toolbar">
-        <Button variant="primary" onclick={() => playAll(false)}>Play all</Button>
-        <Button onclick={() => playAll(true)}>Shuffle</Button>
-        <span class="muted ml-auto">{songs(liked.length)}</span>
+      <div class="crate" style:--crate={crateTone} data-tinted={crateTone ? '' : undefined}>
+        <div class="crate-fan" aria-hidden="true" style:--n={crate.length}>
+          {#each crate as t, i (t.key)}
+            <span class="crate-sleeve" style:--i={i}><Thumb src={t.thumbnail} seed={t.key} size={160} fill rounded="r-sm" /></span>
+          {/each}
+        </div>
+        <div class="crate-text min-w-0">
+          <p class="crate-count nums">{songs(liked.length)}{#if likedSpan}<span class="muted">{` · ${likedSpan}`}</span>{/if}</p>
+          <div class="toolbar">
+            <Button variant="primary" onclick={() => playAll(false)}><Icon name="play" size={16} fill />Play all</Button>
+            <Button onclick={() => playAll(true)}><Icon name="shuffle" size={16} />Shuffle</Button>
+          </div>
+        </div>
       </div>
       <TrackList label="Liked songs" tracks={liked} onplay={(i) => player.playTracks(liked, i)} />
     {/if}
@@ -175,14 +195,16 @@
         <span class="muted">{library.snapshot.historyCount} {library.snapshot.historyCount === 1 ? 'play' : 'plays'}</span>
         <Button class="ml-auto" onclick={clearHistory}>Clear history</Button>
       </div>
-      {#each days as g, gi (g.label)}
-        <SectionHead>{g.label}</SectionHead>
-        <TrackList label="Played {g.label}" head={gi === 0}>
-          {#each withKeys(g.items, (h) => `${h.playedAt}-${h.track.key}`) as r (r.key)}
-            <TrackRow track={r.item.track} onplay={() => player.playTracks([r.item.track])} />
-          {/each}
-        </TrackList>
-      {/each}
+      <div class="diary">
+        {#each days as g, gi (g.label)}
+          <SectionHead count={plays(g.items.length)}>{g.label}</SectionHead>
+          <TrackList label="Played {g.label}" head={gi === 0}>
+            {#each withKeys(g.items, (h) => `${h.playedAt}-${h.track.key}`) as r (r.key)}
+              <TrackRow track={r.item.track} stamp={clock.format(r.item.playedAt)} onplay={() => player.playTracks([r.item.track])} />
+            {/each}
+          </TrackList>
+        {/each}
+      </div>
     {/if}
   {:else if nav.libraryTab === 'device'}
     <LocalMusic />
@@ -190,3 +212,77 @@
     <OfflineCache />
   {/if}
 </ScrollPage>
+
+<style>
+  .crate {
+    display: grid;
+    grid-template-columns: 200px minmax(0, 1fr);
+    align-items: center;
+    gap: 28px;
+    margin-bottom: 20px;
+    padding: 20px 24px;
+    border-radius: var(--r-lg);
+    background: var(--surface-2);
+  }
+  .crate[data-tinted] {
+    background: linear-gradient(110deg, color-mix(in oklab, var(--crate) 30%, var(--surface-2)), var(--surface-2) 70%);
+  }
+  /* Sleeves fanned from a common corner; a hover spreads them a little further (a transition, so it plays once). */
+  .crate-fan {
+    position: relative;
+    height: 132px;
+  }
+  .crate-sleeve {
+    position: absolute;
+    left: calc(var(--i) * 22px);
+    bottom: 0;
+    width: 120px;
+    aspect-ratio: 1;
+    z-index: calc(10 - var(--i));
+    border-radius: var(--r-sm);
+    box-shadow: 0 8px 22px -10px rgb(0 0 0 / 0.45);
+    transform: rotate(calc((var(--i) - (var(--n) - 1) / 2) * 5deg));
+    transform-origin: 50% 120%;
+    transition: transform var(--dur-base) var(--ease-out), left var(--dur-base) var(--ease-out);
+  }
+  .crate:hover .crate-sleeve {
+    left: calc(var(--i) * 26px);
+    transform: rotate(calc((var(--i) - (var(--n) - 1) / 2) * 8deg));
+  }
+  .crate-count {
+    font-size: 20px;
+    font-weight: 600;
+  }
+  .crate-text .toolbar {
+    margin-top: 12px;
+  }
+  .diary {
+    --trow-idx: 64px;
+  }
+  .diary :global(.trow-stamp) {
+    font-size: 12px;
+    color: var(--muted);
+  }
+  @media (max-width: 599px) {
+    .crate {
+      grid-template-columns: 120px minmax(0, 1fr);
+      gap: 16px;
+      padding: 16px;
+    }
+    .crate-fan {
+      height: 88px;
+    }
+    .crate-sleeve {
+      width: 76px;
+      left: calc(var(--i) * 12px);
+    }
+    .crate:hover .crate-sleeve {
+      left: calc(var(--i) * 14px);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .crate-sleeve {
+      transition: none;
+    }
+  }
+</style>

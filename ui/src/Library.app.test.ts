@@ -73,6 +73,8 @@ describe('likes', () => {
     await go(/Library/);
     const liked = await screen.findByRole('list', { name: 'Liked songs' });
     expect(within(liked).getByText('Neon Harbor')).toBeTruthy();
+    // The crate above the list counts the likes and how long they play for.
+    expect(document.querySelector('.crate-count')?.textContent).toMatch(/^1 song( · \d+ (h|min).*)?$/);
     await fireEvent.click(within(liked).getByRole('button', { name: 'Unlike Neon Harbor' }));
     expect(await screen.findByText('No liked songs yet')).toBeTruthy();
   });
@@ -406,6 +408,9 @@ describe('history and Home', () => {
     await fireEvent.click(await screen.findByRole('tab', { name: 'History' }));
     const today = await screen.findByRole('list', { name: 'Played Today' });
     expect(within(today).getByText('Neon Harbor')).toBeTruthy();
+    // A diary: each play is stamped with its time of day (read out after the artist), and the day counts its plays.
+    expect(within(today).getByText(/^, played at \d{1,2}:\d{2}/)).toBeTruthy();
+    expect(screen.getAllByText('1 play')).toHaveLength(2); // the whole history, and the day
 
     await fireEvent.click(screen.getByRole('button', { name: 'Clear history' }));
     expect(await screen.findByText('No history yet')).toBeTruthy();

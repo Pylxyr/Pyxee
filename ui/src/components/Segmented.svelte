@@ -1,5 +1,6 @@
 <script lang="ts" generics="T extends string">
   import { hscroll, keepInRow } from '$lib/scrollrow';
+  import { needle } from '$lib/needle';
   interface Item {
     id: T;
     label: string;
@@ -25,7 +26,7 @@
   });
 </script>
 
-<div class="segmented {extra}" role={mode === 'tabs' ? 'tablist' : 'group'} aria-label={label} bind:this={row} use:hscroll>
+<div class="segmented {extra}" role={mode === 'tabs' ? 'tablist' : 'group'} aria-label={label} bind:this={row} use:hscroll use:needle={{ key: value, bar: 2 }}>
   {#each items as it (it.id)}
     {#if mode === 'tabs'}
       <button role="tab" class="segment" aria-selected={value === it.id} disabled={it.disabled} title={it.title} onclick={() => onselect(it.id)}>{it.label}</button>

@@ -13,8 +13,11 @@
 
   const MISSING_HINT = 'This file is missing: moved, renamed, deleted, or its drive is not connected.';
 
-  /** `index`: the row's place in its list (0-based); it shows as a number that turns into a play mark on hover. */
-  let { track, onplay, index }: { track: TrackDto; onplay: () => void; index?: number } = $props();
+  /**
+   * `index`: the row's place in its list (0-based); it shows as a number that turns into a play mark on hover. `stamp`
+   * shows instead of the number (History: the time of day it was played) and is read out after the artist.
+   */
+  let { track, onplay, index, stamp }: { track: TrackDto; onplay: () => void; index?: number; stamp?: string } = $props();
   const liked = $derived(library.isLiked(track.key));
   // A song on this PC whose file is gone says so, before it is played and skipped.
   const missing = $derived(availability.isMissing(track.key));
@@ -40,14 +43,14 @@
       {#if current}
         <PlayingMark playing={player.isPlaying} />
       {:else}
-        {#if index !== undefined}<span class="when-rest">{index + 1}</span>{/if}
+        {#if stamp}<span class="when-rest trow-stamp nums">{stamp}</span>{:else if index !== undefined}<span class="when-rest">{index + 1}</span>{/if}
         <span class="when-hover"><Icon name="play" size={14} fill /></span>
       {/if}
     </span>
     <Thumb src={track.thumbnail} seed={track.key} size={40} rounded="r-sm" />
     <span class="trow-text">
       <span class="trow-title" dir="auto">{titleOf(track)}</span>
-      <span class="trow-artist" dir="auto">{missing ? `File missing · ${artistOf(track)}` : artistOf(track)}</span>
+      <span class="trow-artist" dir="auto">{missing ? `File missing · ${artistOf(track)}` : artistOf(track)}</span>{#if stamp}<span class="sr-only">, played at {stamp}</span>{/if}
     </span>
     <span class="trow-time">{formatTime(track.durationMs)}</span>
   </button>
