@@ -20,6 +20,7 @@
   import PlayButton from '../components/PlayButton.svelte';
   import ScrollPage from '../components/ScrollPage.svelte';
   import Thumb from '../components/Thumb.svelte';
+  import { endOffset, startOffsets } from '$lib/queuetimes';
 
   const queue = $derived(player.state.queue);
   const firstRadio = $derived(queue.find((e) => e.origin === 'radio')?.id ?? null);
@@ -28,6 +29,22 @@
   const left = $derived(formatSpan(upNext.reduce((sum, e) => sum + (e.track.durationMs ?? 0), 0)));
   const total = $derived(formatSpan(queue.reduce((sum, e) => sum + (e.track.durationMs ?? 0), 0)));
   const now = $derived(player.shown);
+  // The queue as a timeline: each song still to come says when it starts. While a song plays that is a time of day; when
+  // paused, how long after you press play. Past a song of unknown length nothing is said.
+  const clock = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
+  const remaining = $derived(now ? (player.durationMs ? player.durationMs - player.positionMs : null) : 0);
+  const offsets = $derived(startOffsets(upNext, remaining));
+  const ends = $derived(endOffset(upNext, remaining));
+  const coming = $derived(new Set(upNext.map((e) => e.id)));
+  function at(offset: number | null | undefined): string | undefined {
+    if (offset === null || offset === undefined) return undefined;
+    if (player.isPlaying) return clock.format(Date.now() + offset);
+    const span = formatSpan(offset);
+    return span ? `in ${span}` : 'next';
+  }
+  /** Songs already heard (neither playing nor still to come) sit dimmed above a "Now" mark. */
+  const heard = (id: number) => !coming.has(id) && id !== now?.id;
+  const nowIndex = $derived(now ? queue.findIndex((e) => e.id === now.id) : -1);
   /** The row being dragged and where it would land (null when nothing is being dragged). */
   let drag = $state<{ id: number; from: number; to: number } | null>(null);
   let listEl = $state<HTMLElement>();
@@ -78,8 +95,13 @@
           {#if e.id === firstRadio}
             <li class="t-caption muted px-3 pb-1 pt-5" aria-hidden="true">Autoplay · similar songs</li>
           {/if}
+          {#if i === nowIndex && i > 0 && !player.state.shuffle && queue.slice(0, i).every((x) => heard(x.id))}
+            <li class="queue-mark t-caption" aria-hidden="true"><span>Now</span></li>
+          {/if}
           <EditableRow
             data-row
+            data-heard={heard(e.id) && !player.state.shuffle ? '' : undefined}
+            when={at(offsets.get(e.id))}
             track={e.track}
             index={i}
             status={status(e.id)}
@@ -134,6 +156,7 @@
           <dl class="queue-stats">
             <div><dt>Up next</dt><dd>{upNext.length} {upNext.length === 1 ? 'song' : 'songs'}</dd></div>
             {#if left}<div><dt>Left to play</dt><dd>{left}</dd></div>{/if}
+            {#if ends !== null && player.isPlaying}<div><dt>Ends at</dt><dd>{clock.format(Date.now() + ends)}</dd></div>{/if}
           </dl>
           <Button variant="quiet" size="sm" onclick={() => nav.openNowPlaying()}>Open Now Playing</Button>
         </aside>
@@ -141,3 +164,34 @@
     </div>
   {/if}
 </ScrollPage>
+
+<style>
+  /* Heard: the title takes the muted ink (still AA) and the cover fades; hovering brings the cover back. */
+  :global(.row-edit[data-heard] .trow-title) {
+    color: var(--muted);
+  }
+  :global(.row-edit[data-heard] .row-edit-main > .thumb) {
+    opacity: 0.5;
+    transition: opacity var(--dur-fast) var(--ease);
+  }
+  :global(.row-edit[data-heard]:is(:hover, :focus-within) .row-edit-main > .thumb) {
+    opacity: 1;
+  }
+  .queue-mark {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px 4px;
+    color: var(--accent-ink);
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+  .queue-mark::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: currentColor;
+    opacity: 0.4;
+  }
+</style>

@@ -856,6 +856,20 @@ describe('queue screen', () => {
     expect(screen.getByText(`${player.state.queue.length} songs`)).toBeTruthy();
   });
 
+  it('reads as a timeline: each song still to come says when it starts, and the panel says when it all ends', async () => {
+    await withQueue();
+    const rows = within(screen.getByRole('list', { name: 'Queue' })).getAllByRole('listitem').filter((li) => li.hasAttribute('data-row'));
+    expect(rows[0]!.querySelector('.row-when')).toBeNull(); // the one playing has already started
+    const clock = /^\d{1,2}:\d{2}/;
+    expect(rows[1]!.querySelector('.row-when')?.textContent).toMatch(clock);
+    expect(rows.at(-1)!.querySelector('.row-when')?.textContent).toMatch(clock);
+    expect(screen.getByText('Ends at').nextElementSibling?.textContent).toMatch(clock);
+    // Paused, the times count from pressing play instead.
+    await player.toggle();
+    await waitFor(() => expect(rows[1]!.querySelector('.row-when')?.textContent).toMatch(/^(in \d+ min|next)$/));
+    expect(screen.queryByText('Ends at')).toBeNull();
+  });
+
   it('move buttons reorder, and the first and last rows cannot move out of range', async () => {
     await withQueue();
     expect((screen.getByRole('button', { name: 'Move Neon Harbor up' }) as HTMLButtonElement).disabled).toBe(true);

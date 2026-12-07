@@ -17,6 +17,8 @@
     index?: number;
     /** Replaces the artist line, in the accent colour ("Now playing", "Loading"). */
     status?: string;
+    /** When the song starts (Queue: "3:42 PM" or "in 12 min"), shown over its length. */
+    when?: string;
     current?: boolean;
     /** Where a dragged row would land relative to this one. */
     over?: 'above' | 'below' | null;
@@ -32,7 +34,7 @@
   };
 
   // The row of the queue, of Up next in Now Playing and of a playlist: a handle, the song, and its own buttons.
-  let { track, index, status = '', current = false, over = null, dragging = false, onplay, handle, actions, coverSize = 40, menuExtras = [], inQueue = false, ...rest }: Props = $props();
+  let { track, index, status = '', when, current = false, over = null, dragging = false, onplay, handle, actions, coverSize = 40, menuExtras = [], inQueue = false, ...rest }: Props = $props();
 
   // A song on this PC whose file is gone says so, before it is played and skipped.
   const missing = $derived(availability.isMissing(track.key));
@@ -61,7 +63,7 @@
       <span class="trow-title block" dir="auto" class:accent-text={current}>{titleOf(track)}</span>
       <span class="trow-artist block" dir="auto" style={status ? 'color:var(--accent-ink)' : undefined}>{status || (missing ? `File missing · ${artistOf(track)}` : artistOf(track))}</span>
     </span>
-    <span class="trow-time">{formatTime(track.durationMs)}</span>
+    <span class="trow-time" class:has-when={!!when}>{#if when}<span class="row-when nums">{when}</span>{/if}{formatTime(track.durationMs)}</span>
   </button>
   {@render actions()}
 </li>

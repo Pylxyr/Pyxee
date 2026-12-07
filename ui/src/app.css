@@ -3313,6 +3313,19 @@ input[type='range'].eq-band:focus-visible::-webkit-slider-thumb {
 .queue-now {
   display: none;
 }
+/* Queue timeline: the start time sits over the length, in the accent's ink. */
+.trow-time.has-when {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  line-height: 1.25;
+}
+.row-when {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent-ink);
+  white-space: nowrap;
+}
 @media (min-width: 1100px) {
   .queue-split {
     grid-template-columns: minmax(0, 1fr) clamp(280px, 28%, 440px);
