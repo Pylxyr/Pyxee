@@ -4,3 +4,7 @@ xtask = "run -q -p xtask --"
 [env]
 # ts-rs writes the generated TypeScript bindings here (run `cargo test -p pyxee-app`).
 TS_RS_EXPORT_DIR = { value = "ui/src/lib/bindings", relative = true }
+# MSVC reports `__cplusplus` as 199711 unless asked not to, so ssstretch's `bridge.h` defines its own C++11
+# `std::make_unique` beside the standard library's, and MSVC 14.5x refuses the ambiguous call. With the real value
+# (C++14, MSVC's default) that fallback is left out. Only the MSVC target reads this variable.
+CXXFLAGS_x86_64_pc_windows_msvc = "/Zc:__cplusplus"

@@ -234,6 +234,25 @@ describe('Playback settings', () => {
     await waitFor(() => expect(mock.crossfade).toBe(0));
   });
 
+  it('automix is off by default and the switch reaches the audio engine', async () => {
+    try {
+      localStorage.removeItem('pyxee.automix');
+    } catch {
+      /* ignore */
+    }
+    prefs.setAutomix(false);
+    const section = await openPlayback();
+    const toggle = within(section).getByLabelText(/Automix/) as HTMLInputElement;
+    expect(toggle.checked).toBe(false);
+    await waitFor(() => expect(mock.automix).toBe(false));
+    await fireEvent.click(toggle);
+    await waitFor(() => expect(mock.automix).toBe(true));
+    expect(prefs.automix).toBe(true);
+    expect(localStorage.getItem('pyxee.automix')).toBe('true');
+    await fireEvent.click(toggle);
+    await waitFor(() => expect(mock.automix).toBe(false));
+  });
+
   it('volume levelling is on by default and the switch reaches the audio engine', async () => {
     try {
       localStorage.removeItem('pyxee.leveling');

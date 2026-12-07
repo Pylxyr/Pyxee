@@ -150,6 +150,12 @@
               <span class="mt-1 block">One song fades out while the next fades in. It only happens when a song ends by itself: Next, Previous, seeking and stopping stay instant. A song whose length is unknown plays without it. Off keeps songs joined without a gap.</span>
             </label>
             <Toggle
+              label="Automix"
+              hint="Chooses for each pair of songs how one goes into the next, from what Pyxee measured of both: songs that run into each other (an album that plays on) stay joined without a gap; songs with a steady beat within 8% of each other are mixed on the beat, the end of the first one gently changing speed (never pitch) to meet the next; others overlap for 3 to 12 seconds where the first one fades. In a mix the bass of the two songs is handed over in the middle instead of doubling up. Songs not measured yet use the crossfade above."
+              checked={prefs.automix}
+              onchange={(on) => prefs.setAutomix(on)}
+            />
+            <Toggle
               label="Even out the volume"
               hint="Brings songs to a common loudness, so the next one is not suddenly louder or quieter. Pyxee measures each song as it loads (EBU R128) and remembers the result. Until then it goes by what YouTube states, or the ReplayGain tag of a file on this PC. A quiet song is turned up only as far as its peaks leave room, so nothing clips."
               checked={prefs.leveling}

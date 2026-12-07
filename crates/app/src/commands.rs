@@ -401,6 +401,14 @@ pub fn set_crossfade(state: State<AppState>, seconds: u8) {
     state.crossfade.set_secs(seconds);
 }
 
+/// Whether automix chooses how each measured pair of songs goes into the next (a gapless join, a beat-matched mix or an
+/// outro mix; see `pyxee_audio::automix`). A pair that is not measured yet uses the crossfade. Read each time the
+/// producer fills its buffer, so it applies from the next song change.
+#[tauri::command]
+pub fn set_automix(state: State<AppState>, on: bool) {
+    state.crossfade.set_automix(on);
+}
+
 /// Whether the app was started with `PYXEE_PERF=1` (the window then reports what it does; see `perf_log`).
 /// Developer builds only: a release build never writes the performance log.
 pub(crate) fn perf_on() -> bool {

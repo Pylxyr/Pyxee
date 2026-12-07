@@ -33,6 +33,12 @@ fn feed(tracker: &mut HeardTracker, events: Vec<Event>) {
         match e {
             Event::Started { id, at_frame } => tracker.track_started(EntryId(id), at_frame),
             Event::Finished { id, at_frame, .. } => tracker.track_ended(EntryId(id), at_frame),
+            Event::Timing {
+                id,
+                at_frame,
+                song_frame,
+                rate,
+            } => tracker.track_timing(EntryId(id), at_frame, song_frame, rate),
             Event::Failed { .. } => {}
         }
     }

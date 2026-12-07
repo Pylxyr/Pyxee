@@ -4,6 +4,7 @@ import { isUiScale, type UiScale } from './uiscale';
 const KEY = 'pyxee.volume';
 const SCALE_KEY = 'pyxee.uiScale';
 const FADE_KEY = 'pyxee.crossfade';
+const AUTOMIX_KEY = 'pyxee.automix';
 const LEVELING_KEY = 'pyxee.leveling';
 const LEVEL_TARGET_KEY = 'pyxee.levelTarget';
 const YTDLP_KEY = 'pyxee.useYtdlp';
@@ -37,6 +38,15 @@ function loadLevelTarget(): number {
     return LEVEL_TARGETS.some((t) => t.lufs === v) ? v : DEFAULT_LEVEL_TARGET;
   } catch {
     return DEFAULT_LEVEL_TARGET;
+  }
+}
+
+/** Whether automix chooses how songs go into each other. Off unless the person turned it on. */
+function loadAutomix(): boolean {
+  try {
+    return localStorage.getItem(AUTOMIX_KEY) === 'true';
+  } catch {
+    return false;
   }
 }
 
@@ -104,6 +114,17 @@ class Prefs {
     this.crossfade = Number.isFinite(seconds) ? nearest : 0;
     try {
       localStorage.setItem(FADE_KEY, String(this.crossfade));
+      persist.touch();
+    } catch {
+      /* ignore */
+    }
+  }
+  /** Let automix choose, for each pair of songs, a gapless join, a beat-matched mix or an outro mix (Settings -> Playback). */
+  automix = $state(loadAutomix());
+  setAutomix(on: boolean) {
+    this.automix = on;
+    try {
+      localStorage.setItem(AUTOMIX_KEY, String(on));
       persist.touch();
     } catch {
       /* ignore */

@@ -387,6 +387,7 @@ fn main() {
             local_library::local_missing,
             commands::set_volume,
             commands::set_crossfade,
+            commands::set_automix,
             commands::set_leveling,
             commands::set_level_target,
             commands::set_ytdlp,

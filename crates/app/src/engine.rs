@@ -10,6 +10,7 @@ use crate::audio_cache::AudioCache;
 use crate::leveling::Leveling;
 use crate::sponsor::SponsorBlock;
 use pyxee_audio::AudioError;
+use pyxee_audio::analysis::TrackAnalysis;
 use pyxee_audio::decode::{LibavSource, SampleSource};
 use pyxee_audio::eq::EqControl;
 use pyxee_audio::gapless::{FailKind, PreparedTrack};
@@ -347,14 +348,15 @@ impl Engine {
         self.analyzer = Some(analyzer);
     }
 
+    /// What was measured of the song of track `id`, if it has been.
+    fn measured(&self, id: EntryId) -> Option<Arc<TrackAnalysis>> {
+        let identity = self.levels.get(&id)?.identity.as_deref()?;
+        self.analyzer.as_ref()?.get(identity)
+    }
+
     /// Tells the host the shape of the track `id`, if it has been measured.
     fn tell_shape(&self, id: EntryId) {
-        let measured = self
-            .levels
-            .get(&id)
-            .and_then(|l| l.identity.as_deref())
-            .and_then(|i| self.analyzer.as_ref()?.get(i));
-        if let Some(a) = measured.filter(|a| !a.shape.is_empty()) {
+        if let Some(a) = self.measured(id).filter(|a| !a.shape.is_empty()) {
             self.host.shape(id.0, a.shape.clone());
         }
     }
@@ -391,6 +393,13 @@ impl Engine {
             .collect();
         for (id, stated) in ids {
             self.tell_shape(id);
+            // Automix plans with it, for the song's way in and its way out.
+            if let Some(a) = self.measured(id) {
+                match &mut self.held_prefetch {
+                    Some(t) if t.id() == id.0 => t.set_analysis(a),
+                    _ => self.pipeline.set_track_analysis(id, a),
+                }
+            }
             if !(stated && self.audible.contains(&id)) {
                 self.relevel(id, MEASURED_GLIDE_MS);
             }
@@ -704,6 +713,9 @@ impl Engine {
     fn push_track(&self, mut t: Box<PreparedTrack>) {
         let id = EntryId(t.id());
         t.set_gain(self.gain_of(id));
+        if let Some(a) = self.measured(id) {
+            t.set_analysis(a);
+        }
         let duration = self
             .known
             .get(&id)
@@ -862,6 +874,9 @@ impl Engine {
                             self.push_track(t);
                         } else {
                             t.set_gain(self.gain_of(id));
+                            if let Some(a) = self.measured(id) {
+                                t.set_analysis(a);
+                            }
                             self.held_prefetch = Some(t);
                         }
                         self.prefetched = Some(id);

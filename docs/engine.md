@@ -71,7 +71,8 @@
    `ebur128` crate). The same pass records where the sound begins and ends, and the song's shape: 160 equal stretches, each the
    mean loudness of its part in dB below the loudest one (30 dB or more below is 0, the loudest 255). The shape is sent to the window
    once (`song-shape`, `{ id, bins }`, like `stream-quality`) and drawn as the seek line of Now Playing. It is measured whether
-   or not levelling is on, because it only needs the one pass. Results are kept in the `analysis` cache
+   or not levelling is on, because it only needs the one pass. The same pass also reads the tempo and beats, for automix
+   (see *Automix* below). Results are kept in the `analysis` cache
    folder, one small file per *source* (a video's WebM and M4A streams are separate; a file is identified by path, size
    and modified time), at most 4000; a result from an older analysis version (`analysis::VERSION`) is measured again. A song measured for the first time while it is heard eases to the new level over
    4 s, unless the source stated a loudness: then it stays at that level for this play. Changing the setting or the
@@ -89,6 +90,8 @@
    - A fade is at most a third of the song it ends, and shorter than 50 ms is not done.
    - The window moves on to the next song when the fade begins (`Finished` of the first and `Started` of the second are
      announced at the same frame), so everything that follows what was heard counts the first song up to there.
+   - With **Automix** on, a pair of songs that are both measured goes the way automix chooses instead (next section); the
+     crossfade length still applies to a pair that is not measured yet.
 
 ## Verified here (automated, no network)
 Gapless order and zero silence, skip, pause (clock and audio freeze), seek, unplayable track skipped, offline stays on the
@@ -194,6 +197,65 @@ repeat, a click in the first 5 ms of a song, the last 20 ms of a song, a stream 
 to 100000 frames and of odd lengths, extreme settings, and, through the whole pipeline, that the position and `Ended` events follow
 song time at 1.25x. **Not checked:** how it sounds on music (a phase vocoder smears drums a little at the extremes; Signalsmith
 recommends staying within about 0.75x to 1.5x for the cleanest result) and on a real device.
+
+## Automix
+Off by default; **Settings -> Playback**, **Automix** (`Crossfade::set_automix`, the `set_automix` command, `pyxee.automix` in
+the window's settings). For each pair of songs that are both measured, `automix::plan` (`crates/audio/src/automix.rs`)
+chooses one of three, and `GaplessSource::fill_auto` carries it out:
+
+- **Gapless:** the first song ends at full level and the next starts at full level, each with at most 300 ms of silence at
+  that edge (an album that runs on, a live recording), or either song is shorter than 20 s. Joined sample to sample.
+- **Beat-matched mix:** both songs have a clear beat (confidence at least 0.3), their beats each lie within 25 ms (RMS) of a
+  straight line, and their tempos are within 8% (or one is within 8% of half or double the other). The overlap is 32, 16 or 8
+  beats, the most that fits in the longer of the first song's outro and the second's intro (from the cue points above) and
+  in a third of either song; the second song's lead-in before its first beat (up to 16 s) is added to it. It ends on the
+  first song's last beat, and the second song's first beat lands on a beat of the first. The second song always plays at
+  its own speed: over the 8 beats before the overlap, the end of the first song moves to the second one's tempo (a raised
+  cosine on its speed) through a time stretcher of its own (Signalsmith Stretch, as in *Tempo and pitch*, with an exact
+  speed: a step of a thousandth would drift by about 15 ms over 32 beats), so its pitch does not change.
+- **Outro mix:** otherwise. The overlap is the longer of the outro and the intro, within 3 to 12 s and a third of either
+  song, and ends where the first song's sound ends.
+
+The second song starts where its sound begins. In the overlap the frequencies above 180 Hz cross with equal power; those
+below stay with the first song until 45% of the way and pass to the second by 55% (a bass swap), with gains that add up to
+one in a beat-matched mix (the kicks are in step) and with equal power in an outro mix. The split is a 4th-order
+Linkwitz-Riley crossover. Its two bands add up to an all-pass, so a stream is split from its first sample whenever automix is on (or not at
+all) and keeps that across gapless joins: switching between the plain and the split signal at the edge of a mix would make
+the phase of the bass jump (measured: about 70 degrees at 60 Hz). A lookahead limiter (5 ms; a minimum hold followed by a
+moving average of the same length, so the gain is down before a peak arrives; 100 ms release) keeps the sum at or under
+0.98. It adds no delay: the mix is worked out 5 ms ahead of what is handed out, and after the overlap the limiter goes on
+with the second song alone until it has let go (at most 4 s) and then hands back what it holds unchanged.
+
+**Positions stay in song time.** While the first song is bent, the source sends `Event::Timing` (output frame, song frame,
+speed) for every block of up to 1024 frames; the heard tracker (`HeardTracker::track_timing`) turns output frames into song
+frames from those, so the position, the lyrics, the heard events and the scrobbles never see the bend. The second song,
+started past its leading silence, gets one such event too. A song whose mix is called off (the next song was dequeued)
+goes back to its own speed over 4 s and plays on; a seek or skip drops the bend. A mix point that a seek went past is
+left to the crossfade setting.
+
+**Tempo and beats** (`analysis.rs`, in the measuring pass): onset strength 100 times a second as log-filtered spectral flux
+(46 ms Hann frames, quarter-octave bands from 30 Hz to 16 kHz, `ln(1 + 1000 x amplitude)`, the positive rises summed; Böck,
+Krebs and Schedl 2012), a 1 s moving average taken out and scaled to unit deviation; the tempo from its autocorrelation over
+60-200 BPM, each period scored with its first four multiples and weighted by a log-Gaussian around 120 BPM one octave wide
+(Ellis 2007), refined between lags by a parabola; the beats by Ellis's dynamic programming (tightness 100). The confidence is
+the normalised autocorrelation at the beat period ("pulse clarity", Lartillot et al. 2008). A song shorter than 8 s, or whose
+onset strength hardly moves (a steady tone), has none. The FFT is `realfft`.
+
+Measured (`crates/audio/examples/automix_render.rs`, made-up songs of a kick, hats, a bass note and a pad at 48 kHz, written as
+WAV files; the beats are read from a second render of the drums alone with the same plan): 124 into 128 BPM is mixed over 16
+beats at 1.0324x, 124 into 63 BPM (half time) over 16 beats at 1.0163x, and in the sound the two songs' beats meet within
+6 ms (mean -1 to -4 ms) during the overlap; at 30% of the overlap the second song's bass is 19 to 29 dB under the first's and at 70% the
+first's is gone (-83 dB) while the second's is at its own level; 124 into 85 BPM gets an 11.25 s outro mix; two songs that run on are
+joined at the exact frame. In every case the output is the first song up to the mix point and then all of the second from where
+its sound begins: no frame lost or repeated, and no silence longer than 1 ms. The tests (`crates/audio/tests/automix.rs`,
+`automix.rs`, `analysis.rs`) also cover: tempo read within 0.3 BPM and over 97% of beats within 15 ms for 96-140 BPM patterns,
+noise and steady tones without a pulse, the plan for every case above, the crossover (bands add up flat within 0.01 dB, -6 dB
+each at 180 Hz), the limiter (never over 0.98, untouched outside its lookahead, back to unity after the release), two copies of
+one loud song mixed in phase staying under full scale, positions in song time through the bend, a measurement that arrives
+after the songs were queued, and the whole pipeline reporting the first song's end where the mix begins. **Not checked:** how
+the mixes sound with real music, how often the tempo reader is wrong on real songs (the confidence threshold of 0.3 was chosen
+on made-up material), and bars or phrases (the beat tracker does not find the first beat of a bar, so a mix can begin
+mid-phrase).
 
 ## Seeking
 A seek normally jumps inside the open source (see the engine steps above), so none of this applies. When it cannot, the

@@ -3386,6 +3386,7 @@ dependencies = [
  "log",
  "pyxee-core",
  "pyxee-net",
+ "realfft",
  "rubato",
  "serde",
  "ssstretch",

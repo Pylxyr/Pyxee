@@ -22,6 +22,7 @@ function controllable() {
     windowInfo: async () => ({ backdrop: 'none' }),
     setVolume: async () => {},
     setCrossfade: async () => {},
+    setAutomix: async () => {},
     setLeveling: async () => {},
     setLevelTarget: async () => {},
     setYtdlp: async () => {},

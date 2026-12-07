@@ -104,6 +104,8 @@ export interface Backend extends LibraryBackend {
   setVolume(percent: number): Promise<void>;
   /** Seconds one song fades into the next, 0 (off) to 12. Songs that end by themselves fade; skips and seeks stay instant. */
   setCrossfade(seconds: number): Promise<void>;
+  /** Whether automix chooses how each measured pair of songs goes into the next (gapless, beat-matched or outro mix). */
+  setAutomix(on: boolean): Promise<void>;
   /** Whether songs are brought to a common loudness. What is playing follows at once. */
   setLeveling(on: boolean): Promise<void>;
   /** The loudness (LUFS) they are brought to. */
@@ -238,6 +240,7 @@ export async function tauriBackend(): Promise<Backend> {
     windowInfo: () => invoke<WindowInfoDto>('window_info'),
     setVolume: (percent) => invoke<void>('set_volume', { percent: Math.round(percent) }),
     setCrossfade: (seconds) => invoke<void>('set_crossfade', { seconds: Math.round(seconds) }),
+    setAutomix: (on) => invoke<void>('set_automix', { on }),
     setLeveling: (on) => invoke<void>('set_leveling', { on }),
     setLevelTarget: (lufs) => invoke<void>('set_level_target', { lufs }),
     setYtdlp: (on) => invoke<void>('set_ytdlp', { on }),

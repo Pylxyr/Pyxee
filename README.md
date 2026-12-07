@@ -123,6 +123,9 @@ What Pyxee builds on and learned from. The longer account is in [docs/credits.md
 | [FFmpeg](https://ffmpeg.org) | LGPL-2.1+ | Code: decoding, linked into the app. |
 | [ebur128](https://github.com/sdroege/ebur128), a port of [libebur128](https://github.com/jiixyj/libebur128) | MIT | Code: loudness and true-peak measurement. |
 | [Signalsmith Stretch](https://github.com/Signalsmith-Audio/signalsmith-stretch), through the [ssstretch](https://github.com/bmisiak/ssstretch) crate and [cxx](https://github.com/dtolnay/cxx) | MIT | Code: changing tempo and pitch independently, linked into the app. |
+| [realfft](https://github.com/HEnquist/realfft), on [RustFFT](https://github.com/ejmahler/RustFFT) | MIT (RustFFT: MIT / Apache-2.0) | Code: the FFT behind automix's tempo and beat reading. |
+| [Ellis, 2007](https://doi.org/10.1080/09298210701653344); [Böck, Krebs and Schedl, 2012](https://ismir2012.ismir.net/event/papers/049_ISMIR_2012.pdf); [Lartillot et al., 2008](https://ismir2008.ismir.net/papers/ISMIR2008_181.pdf) | papers | Method: automix's beat tracking, onset strength and beat confidence. |
+| [Linkwitz, 1976](https://www.aes.org/e-lib/browse.cfm?elib=2649); [Audio EQ Cookbook](https://www.w3.org/TR/audio-eq-cookbook/); [Luff, 2022](https://signalsmith-audio.co.uk/writing/2022/limiter/) | paper / articles | Method: automix's crossover for the bass swap and its lookahead limiter. |
 | [EBU R 128](https://tech.ebu.ch/publications/r128) and [ITU-R BS.1770](https://www.itu.int/rec/R-REC-BS.1770) | specifications | Method: how loudness is measured, the -23 LUFS and -1 dBTP levels. |
 | [Lipshitz, Wannamaker and Vanderkooy, 1992](https://www.aes.org/e-lib/browse.cfm?elib=7047) | paper | Method: dither for integer output. |
 | [Oklab](https://bottosson.github.io/posts/oklab/), Björn Ottosson | public domain / MIT | Code: the colour space the cover colours are worked out in (its conversion matrices). |

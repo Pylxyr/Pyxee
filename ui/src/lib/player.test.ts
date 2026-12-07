@@ -24,6 +24,7 @@ function stub(initial: PlayerStateDto = EMPTY_STATE) {
     windowInfo: async () => ({ backdrop: 'none' }),
     setVolume: async () => {},
     setCrossfade: async () => {},
+    setAutomix: async () => {},
     setLeveling: async () => {},
     setLevelTarget: async () => {},
     setYtdlp: async () => {},

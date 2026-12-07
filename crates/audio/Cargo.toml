@@ -13,6 +13,8 @@ categories.workspace = true
 [dependencies]
 # Integrated loudness and true peak (ITU-R BS.1770 / EBU R128): a Rust port of libebur128.
 ebur128 = "0.1.11"
+# Real-input FFT for the onset reading of the beat tracker (MIT); rubato already uses it.
+realfft = "3.5.1"
 log.workspace = true
 rubato = "5.1.0"
 # Time stretching and pitch shifting: Signalsmith Stretch (MIT), bundled with the crate.

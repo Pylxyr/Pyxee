@@ -108,6 +108,11 @@
     if (player.ready) void player.setCrossfade(prefs.crossfade);
   });
 
+  // And automix, which chooses how each pair of songs goes into the next (Settings -> Playback).
+  $effect(() => {
+    if (player.ready) void player.setAutomix(prefs.automix);
+  });
+
   // And whether songs are brought to a common level, and which one (Settings -> Playback).
   $effect(() => {
     if (player.ready) void player.setLeveling(prefs.leveling);

@@ -7,6 +7,7 @@
 //! cancels a read that is waiting for the network (see `Pipeline::cancel_token`).
 
 use crate::CHANNELS;
+use crate::analysis::TrackAnalysis;
 use crate::eq::{EqControl, Equalizer};
 use crate::gapless::{Event, FailKind, GaplessSource, PreparedTrack};
 use crate::tune::{TuneControl, Tuner};
@@ -77,12 +78,15 @@ impl Default for Volume {
     }
 }
 
-/// How long one song fades into the next, shared between the UI side (which sets it) and the producer thread (which
-/// reads it each time it fills the buffer). 0 is off: songs join gaplessly, as they always did. It only applies where
-/// one song follows another by itself; a skip, a seek or a stop is always instant.
+/// How one song goes into the next, shared between the UI side (which sets it) and the producer thread (which reads it
+/// each time it fills the buffer): a crossfade of a fixed length (0 is off: songs join gaplessly, as they always did),
+/// and automix, which chooses for each measured pair (see `crate::automix`) and falls back to the crossfade for a pair
+/// that is not measured. Either only applies where one song follows another by itself; a skip, a seek or a stop is
+/// always instant.
 #[derive(Clone, Default)]
 pub struct Crossfade {
     ms: Arc<AtomicU32>,
+    automix: Arc<AtomicBool>,
 }
 
 impl Crossfade {
@@ -109,6 +113,13 @@ impl Crossfade {
     #[must_use]
     pub fn ms(&self) -> u32 {
         self.ms.load(Ordering::Relaxed)
+    }
+    pub fn set_automix(&self, on: bool) {
+        self.automix.store(on, Ordering::Relaxed);
+    }
+    #[must_use]
+    pub fn automix(&self) -> bool {
+        self.automix.load(Ordering::Relaxed)
     }
 }
 
@@ -170,7 +181,15 @@ struct Inner {
 enum Change {
     Push(Box<PreparedTrack>),
     ClearQueued,
-    Gain { id: u64, gain: f32, glide_ms: u32 },
+    Gain {
+        id: u64,
+        gain: f32,
+        glide_ms: u32,
+    },
+    Analysis {
+        id: u64,
+        analysis: Arc<TrackAnalysis>,
+    },
 }
 
 /// What the producer thread sleeps on, on every OS: it blocks until something changes (a track was queued, the buffer
@@ -422,6 +441,13 @@ impl Pipeline {
         self.shared.wake.notify();
     }
 
+    /// Gives a track that was pushed what was measured of its song, for automix (see
+    /// `GaplessSource::set_track_analysis`). Like `push`, it never waits for the producer.
+    pub fn set_track_analysis(&self, id: EntryId, analysis: Arc<TrackAnalysis>) {
+        lock(&self.shared.pending).push(Change::Analysis { id: id.0, analysis });
+        self.shared.wake.notify();
+    }
+
     /// Drops everything queued and everything already buffered, immediately.
     pub fn flush(&self) {
         // The producer holds the source lock while it reads, and a read can wait on a stalled stream for a
@@ -549,6 +575,9 @@ fn apply_pending(s: &Shared, src: &mut GaplessSource) {
             Change::Gain { id, gain, glide_ms } => {
                 src.set_track_gain(id, gain, glide_ms);
             }
+            Change::Analysis { id, analysis } => {
+                src.set_track_analysis(id, analysis);
+            }
         }
     }
     s.queued_tracks.store(src.queued(), Ordering::Relaxed);
@@ -586,7 +615,7 @@ fn produce(s: &Shared) {
         }
         let mut src = lock(&s.source);
         apply_pending(s, &mut src);
-        let n = src.fill_with(&mut tmp, s.crossfade.ms());
+        let n = src.fill_auto(&mut tmp, s.crossfade.ms(), s.crossfade.automix());
         let events = src.drain_events();
         s.queued_tracks.store(src.queued(), Ordering::Relaxed);
         if s.cancel.load(Ordering::SeqCst) {
@@ -610,6 +639,16 @@ fn produce(s: &Shared) {
                 }
                 Event::Finished { id, at_frame, .. } => {
                     inner.tracker.track_ended(EntryId(id), at_frame);
+                }
+                Event::Timing {
+                    id,
+                    at_frame,
+                    song_frame,
+                    rate,
+                } => {
+                    inner
+                        .tracker
+                        .track_timing(EntryId(id), at_frame, song_frame, rate);
                 }
                 Event::Failed {
                     id,

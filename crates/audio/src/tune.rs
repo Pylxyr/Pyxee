@@ -158,6 +158,8 @@ pub struct Tuner {
     control: TuneControl,
     seen: Option<u32>,
     params: TuneParams,
+    /// An exact speed that overrides the control's tempo (see `set_speed`).
+    speed: Option<f64>,
     rate: u32,
     stretch: Stretch,
     /// Frames of the stretcher's window, and the two halves of its latency.
@@ -202,6 +204,7 @@ impl Tuner {
             control,
             seen: None,
             params: TuneParams::default(),
+            speed: None,
             rate,
             stretch,
             window,
@@ -222,6 +225,22 @@ impl Tuner {
         }
     }
 
+    /// Plays at exactly `speed` song frames per output frame (within the tempo limits), whatever the control says, from
+    /// the next call of `fill` on: automix bends the end of a song to the next one's tempo with this, where a step of
+    /// a thousandth would drift by a beat's worth over a long mix. `None` goes back to the control's tempo.
+    pub fn set_speed(&mut self, speed: Option<f64>) {
+        let (low, high) = (
+            f64::from(TEMPO_MIN) / f64::from(TEMPO_NORMAL),
+            f64::from(TEMPO_MAX) / f64::from(TEMPO_NORMAL),
+        );
+        self.speed = speed.filter(|s| s.is_finite()).map(|s| s.clamp(low, high));
+    }
+
+    /// How many frames of song go into one frame of output now.
+    fn ratio(&self) -> f64 {
+        self.speed.unwrap_or_else(|| self.params.ratio())
+    }
+
     /// Forget everything: the audio before this point is not coming back (a skip, a seek, a stop). The next call
     /// starts the stage afresh, aligned with the first audio it is given.
     pub fn reset(&mut self) {
@@ -240,18 +259,18 @@ impl Tuner {
     #[must_use]
     pub fn lag_frames(&self) -> u64 {
         if self.running {
-            return self.lag_for(self.params.ratio()) as u64;
+            return self.lag_for(self.ratio()) as u64;
         }
         // The last of the song is still being played from the tail: that much of the song is not heard yet.
         let left = (self.tail.len() - self.tail_pos) / CHANNELS;
-        (left as f64 * self.params.ratio()).round() as u64
+        (left as f64 * self.ratio()).round() as u64
     }
 
     /// The song-time length of a device latency given in output frames.
     #[must_use]
     pub fn song_frames(&self, output_frames: u64) -> u64 {
         if self.running {
-            (output_frames as f64 * self.params.ratio()).round() as u64
+            (output_frames as f64 * self.ratio()).round() as u64
         } else {
             output_frames
         }
@@ -268,7 +287,7 @@ impl Tuner {
             }
         }
         let rest = &mut out[done.written..];
-        let more = if !self.running && self.params.is_identity() {
+        let more = if !self.running && self.params.is_identity() && self.speed.is_none() {
             pass(buf, rest)
         } else {
             self.tuned(buf, rest)
@@ -306,7 +325,7 @@ impl Tuner {
             };
             taken = warmed;
         }
-        let ratio = self.params.ratio();
+        let ratio = self.ratio();
         let frames_out = out.len() / CHANNELS;
         let mut produced = 0;
         while produced < frames_out {
@@ -373,7 +392,7 @@ impl Tuner {
     /// Signalsmith's own `seek` pre-roll is not used: with it the first output of a start has a one-sample spike
     /// (found with a sine, in the tests of the first version of this module).
     fn start(&mut self, buf: &mut VecDeque<f32>) -> Option<usize> {
-        let ratio = self.params.ratio();
+        let ratio = self.ratio();
         let need = self.lag_for(ratio);
         let available = buf.len() / CHANNELS;
         let patience = self.rate as usize * PATIENCE_MS / 1000;
@@ -459,7 +478,7 @@ impl Tuner {
     fn begin_tail(&mut self) {
         self.tail.clear();
         self.tail_pos = 0;
-        let ratio = self.params.ratio();
+        let ratio = self.ratio();
         let mut left = self.input_latency;
         while left > 0 {
             // At most as much as makes `CHUNK_FRAMES` of output at this speed (the output buffers' size).

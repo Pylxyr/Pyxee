@@ -144,6 +144,7 @@ mod tests {
             starts_abruptly: false,
             ends_abruptly: false,
             shape: Vec::new(),
+            beats: None,
         }
     }
 
