@@ -104,6 +104,8 @@
   // A picture the image service refuses is not left as an empty box: the About text takes the row by itself.
   let bannerFailed = $state(false);
   const banner = $derived(page?.banner && !bannerFailed ? page.banner : null);
+  // Without About text the top songs take its place beside the picture, so the picture does not stand alone in a row.
+  const topBeside = $derived(!!banner && !page?.about && top.length > 0);
   const longAbout = $derived(!!page?.about && (page.about.length > 280 || page.about.split('\n').length > 4));
 </script>
 
@@ -132,8 +134,8 @@
   {:else}
     <div class="shelves" data-testid="artist-page">
       {#if banner || page.about}
-        <!-- The artist's picture (whole, never cropped, at a bounded size) with their About text beside it. -->
-        <section class="artist-intro" aria-label="About {page.name}">
+        <!-- The artist's picture (whole, never cropped, at a bounded size) with their About text, or else their top songs, beside it. -->
+        <section class="artist-intro" aria-label={page.about ? `About ${page.name}` : page.name}>
           {#if banner}
             <figure class="artist-banner" data-testid="artist-banner">
               <img class="artist-banner-art" src={banner} alt="" decoding="async" referrerpolicy="no-referrer" onerror={() => (bannerFailed = true)} />
@@ -147,11 +149,16 @@
                 <button class="btn-link mt-2" aria-expanded={aboutOpen} onclick={() => (aboutOpen = !aboutOpen)}>{aboutOpen ? 'Show less' : 'Show more'}</button>
               {/if}
             </div>
+          {:else if topBeside}
+            <div class="artist-intro-text">
+              <SectionHead count={top.length}>Top songs</SectionHead>
+              <RankChart label="Top songs by {page.name}" tracks={top} onplay={(i) => player.playTracks(top, i)} />
+            </div>
           {/if}
         </section>
       {/if}
 
-      {#if top.length > 0}
+      {#if top.length > 0 && !topBeside}
         <SectionHead count={top.length}>Top songs</SectionHead>
         <RankChart label="Top songs by {page.name}" tracks={top} onplay={(i) => player.playTracks(top, i)} />
       {/if}

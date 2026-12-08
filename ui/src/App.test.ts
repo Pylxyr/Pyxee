@@ -702,6 +702,17 @@ describe('search', () => {
     expect(screen.getByTestId('artist-about').textContent).toContain('A demo artist.');
   });
 
+  it('an artist with no About text has their top songs beside the picture, not an empty space', async () => {
+    mock.artistPage.about = null;
+    await goToLowtide();
+    await screen.findByTestId('artist-page');
+    const intro = screen.getByRole('region', { name: 'Demo Artist' });
+    expect(within(intro).getByTestId('artist-banner')).toBeTruthy();
+    expect(within(intro).getByRole('list', { name: 'Top songs by Demo Artist' })).toBeTruthy();
+    expect(screen.getAllByRole('list', { name: 'Top songs by Demo Artist' }).length).toBe(1);
+    expect(screen.queryByTestId('artist-about')).toBeNull();
+  });
+
   it('Play on an artist page plays their top songs', async () => {
     await goToLowtide();
     await screen.findByTestId('artist-page');
