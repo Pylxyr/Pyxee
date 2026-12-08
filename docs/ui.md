@@ -35,6 +35,13 @@ The **sidebar** on the left, the **page** in the middle, the **panel** on the ri
   `DevicePicker.svelte`, the same choice as Settings > Playback), volume, full screen, the mini player (in the app) and Expand. The device's name goes
   under 1400 px and the device under 1200 px, Lyrics under 1100 px, the whole right group under 980 px. Before anything plays the bar
   says so and keeps its height.
+- **Drop-downs** (Settings' themes, interface size, crossfade, loudness target, output device and offline limit; Explore's charts
+  country) are `Select.svelte`, not a native `<select>`, whose list Windows draws in its own grey: a field that opens a list in the
+  theme (the chosen option checked, a second line where one helps). It is the select-only combobox of the ARIA patterns: the button
+  keeps the focus and points at the option the keys are on (`aria-activedescendant`); arrows, Home/End, Page Up/Down, typing a name,
+  Enter, Space and Escape work as on a `<select>`, and Escape closes only the list, never the sheet behind it. The list opens below the
+  field, or above it when there is more room there, follows a scroll of the page and closes on a press elsewhere. It is placed with
+  `position: fixed` corrected by a probe, because a page that came in with a transform is what "fixed" is measured from.
 - **Narrow**: page, with the navigation island floating over it, then the dock (a one-line player with the seek line along
   its top edge). The search box and Settings are at the top of the page.
 - **Home**: the featured banner (what plays, a mix of your songs, today's playlists), **Your mixes**, **Recently played** and **On repeat** (see *Identity* below).

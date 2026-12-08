@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Select from './Select.svelte';
   import { messageOf, type Backend } from '$lib/backend';
   import type { LogInfoDto } from '$lib/bindings/LogInfoDto';
   import { nav, type SettingsTab } from '$lib/nav.svelte';
@@ -162,13 +163,17 @@
               </div>
             {/if}
             {#if hasOwnWindow()}
-              <label class="setting-hint mt-3 block px-3">
+              <div class="setting-hint mt-3 block px-3">
                 Interface size
-                <select class="field mt-1" aria-label="Interface size" value={prefs.uiScale} onchange={(e) => prefs.setUiScale(e.currentTarget.value as UiScale)}>
-                  {#each UI_SCALES as s (s.id)}<option value={s.id}>{s.label}</option>{/each}
-                </select>
+                <Select
+                  class="mt-1"
+                  label="Interface size"
+                  value={prefs.uiScale}
+                  options={UI_SCALES.map((s) => ({ value: s.id, label: s.label }))}
+                  onchange={(v) => prefs.setUiScale(v as UiScale)}
+                />
                 <span class="mt-1 block">Automatic enlarges a very large, unscaled screen (such as a 4K monitor at 100%) and leaves the rest alone.</span>
-              </label>
+              </div>
             {/if}
           </section>
         {:else if tab.id === 'layout'}
@@ -176,13 +181,17 @@
           <VideoBackdropSection {backend} />
         {:else if tab.id === 'playback'}
           <section class="settings-section" aria-label="Playback">
-            <label class="setting-hint block px-3">
+            <div class="setting-hint block px-3">
               Crossfade between songs
-              <select class="field mt-1" aria-label="Crossfade between songs" value={String(prefs.crossfade)} onchange={(e) => prefs.setCrossfade(Number(e.currentTarget.value))}>
-                {#each CROSSFADE_SECONDS as s (s)}<option value={String(s)}>{s === 0 ? 'Off' : `${s} seconds`}</option>{/each}
-              </select>
+              <Select
+                class="mt-1"
+                label="Crossfade between songs"
+                value={String(prefs.crossfade)}
+                options={CROSSFADE_SECONDS.map((s) => ({ value: String(s), label: s === 0 ? 'Off' : `${s} seconds` }))}
+                onchange={(v) => prefs.setCrossfade(Number(v))}
+              />
               <span class="mt-1 block">One song fades out while the next fades in. It only happens when a song ends by itself: Next, Previous, seeking and stopping stay instant. A song whose length is unknown plays without it. Off keeps songs joined without a gap.</span>
-            </label>
+            </div>
             <Toggle
               label="Automix"
               hint="Chooses for each pair of songs how one goes into the next, from what Pyxee measured of both: songs that run into each other (an album that plays on) stay joined without a gap; songs with a steady beat within 8% of each other are mixed on the beat, the end of the first one gently changing speed (never pitch) to meet the next; others overlap for 3 to 12 seconds where the first one fades. In a mix the bass of the two songs is handed over in the middle instead of doubling up. Songs not measured yet use the crossfade above."
@@ -196,13 +205,17 @@
               onchange={(on) => prefs.setLeveling(on)}
             />
             {#if prefs.leveling}
-              <label class="setting-hint block px-3">
+              <div class="setting-hint block px-3">
                 Loudness target
-                <select class="field mt-1" aria-label="Loudness target" value={String(prefs.levelTarget)} onchange={(e) => prefs.setLevelTarget(Number(e.currentTarget.value))}>
-                  {#each LEVEL_TARGETS as t (t.lufs)}<option value={String(t.lufs)}>{t.label}</option>{/each}
-                </select>
+                <Select
+                  class="mt-1"
+                  label="Loudness target"
+                  value={String(prefs.levelTarget)}
+                  options={LEVEL_TARGETS.map((t) => ({ value: String(t.lufs), label: t.label }))}
+                  onchange={(v) => prefs.setLevelTarget(Number(v))}
+                />
                 <span class="mt-1 block">Normal matches what most streaming services play at. Quieter targets keep more of the difference between a song's soft and loud parts.</span>
-              </label>
+              </div>
             {/if}
             <OutputDevice />
           </section>

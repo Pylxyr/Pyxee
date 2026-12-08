@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Select from '../components/Select.svelte';
   import { library } from '$lib/library.svelte';
   import { nav } from '$lib/nav.svelte';
   import { player } from '$lib/player.svelte';
@@ -98,21 +99,17 @@
 
   {#if explore.chartsOpen}
     <div class="charts-bar">
-      <label class="charts-country">
-        <span class="muted">Country</span>
-        <select
-          class="field"
-          aria-label="Charts country"
+      <div class="charts-country">
+        <span class="muted" aria-hidden="true">Country</span>
+        <Select
+          label="Charts country"
           value={explore.charts?.country?.code ?? explore.chartsCountry ?? ''}
+          placeholder="…"
           disabled={!explore.charts || explore.charts.countries.length === 0}
-          onchange={(e) => openCharts(e.currentTarget.value)}
-        >
-          {#if !explore.charts}<option value="">…</option>{/if}
-          {#each explore.charts?.countries ?? [] as c (c.code)}
-            <option value={c.code}>{c.name}</option>
-          {/each}
-        </select>
-      </label>
+          options={(explore.charts?.countries ?? []).map((c) => ({ value: c.code, label: c.name }))}
+          onchange={(v) => openCharts(v)}
+        />
+      </div>
     </div>
     {#if explore.chartsStatus === 'loading'}
       <div class="mt-8"><Skeleton rows={4} /></div>

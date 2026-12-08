@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Select from './Select.svelte';
   import { library } from '$lib/library.svelte';
   import { snackbar } from '$lib/snackbar.svelte';
   import { messageOf } from '$lib/backend';
@@ -49,14 +50,15 @@
     <p class="muted t-caption">The lyrics you open are kept with them, so they show again without the network too. With the limit Off, no lyrics are kept either.</p>
   </div>
   {#if cache}
-    <label class="flex w-full max-w-60 flex-col gap-1">
+    <div class="flex w-full max-w-60 flex-col gap-1">
       <span>Keep up to</span>
-      <select class="field" aria-label="Offline songs limit" value={cache.limitMb} onchange={(e) => setLimit(Number(e.currentTarget.value))}>
-        {#each limits as l (l.mb)}
-          <option value={l.mb}>{l.label}</option>
-        {/each}
-      </select>
-    </label>
+      <Select
+        label="Offline songs limit"
+        value={String(cache.limitMb)}
+        options={limits.map((l) => ({ value: String(l.mb), label: l.label }))}
+        onchange={(v) => setLimit(Number(v))}
+      />
+    </div>
     {#if cache.limitMb > 0}
       <div class="cache-meter" role="meter" aria-label="Space used by kept songs" aria-valuemin={0} aria-valuemax={cache.limitMb} aria-valuenow={Math.min(cache.usedMb, cache.limitMb)}>
         <span style:transform="scaleX({Math.min(1, cache.usedMb / cache.limitMb)})"></span>

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { render, screen, waitFor } from '@testing-library/svelte';
 import { MockBackend } from '$lib/mock';
+import { choose, chosen, labelOf, optionsOf } from '../test-select';
 import { shellSettings } from '$lib/shell.svelte';
 import OutputDevice from './OutputDevice.svelte';
 
@@ -15,23 +16,28 @@ beforeEach(async () => {
 describe('the output device choice', () => {
   it('follows the system default until a device is chosen, and a choice is saved and can be undone', async () => {
     render(OutputDevice);
-    const select = (await screen.findByRole('combobox', { name: 'Output device' })) as HTMLSelectElement;
-    expect(select.value).toBe('');
-    expect([...select.options].map((o) => o.textContent)).toEqual(['Follow the system default', 'Speakers (Realtek Audio) (system default)', 'Headphones (USB DAC)']);
-    await fireEvent.change(select, { target: { value: 'headphones' } });
+    const select = await screen.findByRole('combobox', { name: 'Output device' });
+    expect(chosen(select)).toBe('Follow the system default');
+    expect((await optionsOf(select)).map(labelOf)).toEqual([
+      'Follow the system default · Now Speakers (Realtek Audio)',
+      'Speakers (Realtek Audio) · System default',
+      'Headphones (USB DAC)',
+    ]);
+    await choose(select, /^Headphones/);
     await waitFor(() => expect(mock.audioDeviceId).toBe('headphones'));
     expect(shellSettings.devices?.selected).toBe('headphones');
-    await fireEvent.change(select, { target: { value: '' } });
+    await choose(select, /^Follow the system default/);
     await waitFor(() => expect(mock.audioDeviceId).toBeNull());
   });
 
   it('shows a chosen device that is no longer connected, and does not offer it as a choice', async () => {
     mock.audioDeviceId = 'gone';
     render(OutputDevice);
-    const select = (await screen.findByRole('combobox', { name: 'Output device' })) as HTMLSelectElement;
-    const gone = [...select.options].find((o) => o.value === 'gone');
-    expect(gone?.textContent).toContain('not connected');
-    expect(gone?.disabled).toBe(true);
+    const select = await screen.findByRole('combobox', { name: 'Output device' });
+    expect(chosen(select)).toBe('The chosen device');
+    const gone = (await optionsOf(select)).find((o) => o.textContent?.includes('Not connected'));
+    expect(gone?.getAttribute('aria-disabled')).toBe('true');
+    expect(gone?.getAttribute('aria-selected')).toBe('true');
   });
 
   it('refuses an id the system did not list and puts the list back as it was', async () => {

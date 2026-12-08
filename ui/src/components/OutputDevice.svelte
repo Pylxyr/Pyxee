@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Select from './Select.svelte';
   import { onMount } from 'svelte';
   import { shellSettings } from '$lib/shell.svelte';
 
@@ -8,21 +9,23 @@
   });
   const list = $derived(shellSettings.devices);
   const missing = $derived(!!list?.selected && !list.devices.some((d) => d.id === list.selected));
+  const systemDefault = $derived(list?.devices.find((d) => d.isDefault)?.name ?? null);
 </script>
 
 {#if list && list.devices.length > 0}
-  <label class="setting-hint mt-3 block px-3">
+  <div class="setting-hint mt-3 block px-3">
     Output device
-    <select
-      class="field mt-1"
-      aria-label="Output device"
+    <Select
+      class="mt-1"
+      label="Output device"
       value={list.selected ?? ''}
-      onchange={(e) => void shellSettings.chooseDevice(e.currentTarget.value || null)}
-    >
-      <option value="">Follow the system default</option>
-      {#each list.devices as d (d.id)}<option value={d.id}>{d.name}{d.isDefault ? ' (system default)' : ''}</option>{/each}
-      {#if missing}<option value={list.selected ?? ''} disabled>The chosen device (not connected)</option>{/if}
-    </select>
+      options={[
+        { value: '', label: 'Follow the system default', sub: systemDefault ? `Now ${systemDefault}` : undefined },
+        ...list.devices.map((d) => ({ value: d.id, label: d.name, sub: d.isDefault ? 'System default' : undefined })),
+        ...(missing ? [{ value: list.selected ?? '', label: 'The chosen device', sub: 'Not connected', disabled: true }] : []),
+      ]}
+      onchange={(v) => void shellSettings.chooseDevice(v || null)}
+    />
     <span class="mt-1 block">Pyxee plays on the device chosen here. If it is unplugged, Pyxee plays on the system default until it is back, and moves over by itself when it returns. Which devices you have stays on this computer.</span>
-  </label>
+  </div>
 {/if}

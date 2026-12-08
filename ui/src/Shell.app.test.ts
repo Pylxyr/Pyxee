@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { choose, chosen, labelOf, optionsOf } from './test-select';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { DEMO_TRACKS, MockBackend } from '$lib/mock';
 import { nav } from '$lib/nav.svelte';
@@ -11,7 +12,7 @@ import { lyricsStore } from '$lib/lyrics.svelte';
 import { sleep } from '$lib/sleep.svelte';
 import { shellSettings } from '$lib/shell.svelte';
 import { updates } from '$lib/updates.svelte';
-import { prefs } from '$lib/prefs.svelte';
+import { LEVEL_TARGETS, prefs } from '$lib/prefs.svelte';
 import { backdropVideo } from '$lib/backdropvideo.svelte';
 
 let mock: MockBackend;
@@ -225,13 +226,14 @@ describe('Playback settings', () => {
 
   it('crossfade is off by default and the choice reaches the audio engine', async () => {
     const section = await openPlayback();
-    const select = within(section).getByLabelText('Crossfade between songs') as HTMLSelectElement;
-    expect(select.value).toBe('0');
+    const select = within(section).getByRole('combobox', { name: 'Crossfade between songs' });
+    expect(chosen(select)).toBe('Off');
     await waitFor(() => expect(mock.crossfade).toBe(0));
-    await fireEvent.change(select, { target: { value: '6' } });
+    await choose(select, '6 seconds');
     await waitFor(() => expect(mock.crossfade).toBe(6));
     expect(prefs.crossfade).toBe(6);
-    await fireEvent.change(select, { target: { value: '0' } });
+    expect(chosen(select)).toBe('6 seconds');
+    await choose(select, 'Off');
     await waitFor(() => expect(mock.crossfade).toBe(0));
   });
 
@@ -276,9 +278,11 @@ describe('Playback settings', () => {
     prefs.setLeveling(true);
     prefs.setLevelTarget(-14);
     const section = await openPlayback();
-    const select = within(section).getByLabelText('Loudness target') as HTMLSelectElement;
-    expect(select.value).toBe('-14');
-    await fireEvent.change(select, { target: { value: '-23' } });
+    const select = within(section).getByRole('combobox', { name: 'Loudness target' });
+    const at = (lufs: number) => LEVEL_TARGETS.find((t) => t.lufs === lufs)!.label;
+    expect((await optionsOf(select)).map(labelOf)).toEqual(LEVEL_TARGETS.map((t) => t.label));
+    expect(chosen(select)).toBe(at(-14));
+    await choose(select, at(-23));
     await waitFor(() => expect(mock.levelTarget).toBe(-23));
     prefs.setLevelTarget(-5);
     expect(prefs.levelTarget).toBe(-14);

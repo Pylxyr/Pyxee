@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Select from './Select.svelte';
   import { theme } from '$lib/theme.svelte';
   import { nav } from '$lib/nav.svelte';
   import type { ThemeDef } from '$lib/themes';
@@ -35,18 +36,26 @@
 
 {#if theme.settings.followSystem}
   <div class="theme-grid grid gap-3 px-3 pb-2">
-    <label class="setting-hint">
+    <div class="setting-hint">
       When light
-      <select class="field mt-1" aria-label="Light theme" value={theme.settings.lightId} onchange={(e) => theme.update({ lightId: e.currentTarget.value })}>
-        {#each lights as t (t.id)}<option value={t.id}>{t.name}</option>{/each}
-      </select>
-    </label>
-    <label class="setting-hint">
+      <Select
+        class="mt-1"
+        label="Light theme"
+        value={theme.settings.lightId}
+        options={lights.map((t) => ({ value: t.id, label: t.name }))}
+        onchange={(v) => theme.update({ lightId: v })}
+      />
+    </div>
+    <div class="setting-hint">
       When dark
-      <select class="field mt-1" aria-label="Dark theme" value={theme.settings.darkId} onchange={(e) => theme.update({ darkId: e.currentTarget.value })}>
-        {#each darks as t (t.id)}<option value={t.id}>{t.name}</option>{/each}
-      </select>
-    </label>
+      <Select
+        class="mt-1"
+        label="Dark theme"
+        value={theme.settings.darkId}
+        options={darks.map((t) => ({ value: t.id, label: t.name }))}
+        onchange={(v) => theme.update({ darkId: v })}
+      />
+    </div>
   </div>
 {/if}
 

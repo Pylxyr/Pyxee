@@ -6663,3 +6663,114 @@ mark.hit {
 .about-foot {
   font-size: 0.85em;
 }
+
+/* Select.svelte: a drop-down in the theme's colours (a native <select> list is drawn by Windows, in its own grey). */
+.select {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background-color: var(--solid-2);
+  background-image: linear-gradient(var(--surface), var(--surface));
+  text-align: left;
+  cursor: pointer;
+}
+.select:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+.select-value {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.select-arrow {
+  display: flex;
+  flex: none;
+  color: var(--muted);
+  transform: rotate(90deg);
+  transition: transform var(--dur-fast) var(--ease);
+}
+.select[aria-expanded='true'] .select-arrow {
+  transform: rotate(-90deg);
+}
+.select-list {
+  position: fixed;
+  z-index: 1000;
+  display: flex;
+  width: max-content;
+  max-width: min(380px, calc(100vw - 16px));
+  flex-direction: column;
+  padding: 4px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  animation: select-in 140ms var(--ease-out) both;
+}
+@keyframes select-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+.select-option {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  min-height: 34px;
+  padding: 5px 10px;
+  border-radius: var(--r-sm);
+  color: var(--fg);
+  font-size: 13.5px;
+  cursor: pointer;
+}
+.select-option > svg {
+  flex: none;
+  color: var(--accent);
+}
+.select-option[aria-selected='true'] {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.select-option[data-active] {
+  background: var(--hover);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent);
+}
+.select-option[aria-disabled='true'] {
+  cursor: default;
+  opacity: 0.6;
+}
+.select-option-text {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+}
+.select-option-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.select-option-sub {
+  color: var(--muted);
+  font-size: 12px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .select-list {
+    animation: none;
+  }
+  .select-arrow {
+    transition: none;
+  }
+}
+@media (forced-colors: active) {
+  .select-option[data-active] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  .select-option[aria-selected='true'] {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+}

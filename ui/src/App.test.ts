@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { choose, chosen } from './test-select';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { DEMO_TRACKS, MockBackend } from '$lib/mock';
 import { nav } from '$lib/nav.svelte';
@@ -282,9 +283,9 @@ describe('App shell', () => {
     expect(within(ranks).getAllByRole('button', { name: /mix$/ }).map((b) => b.getAttribute('aria-label'))).toEqual(['Play Demo Artist mix']);
     expect(screen.getByRole('list', { name: 'Video charts' })).toBeTruthy();
     expect(mock.chartsCalls).toEqual([null]);
-    const country = screen.getByRole('combobox', { name: 'Charts country' }) as HTMLSelectElement;
-    expect(country.value).toBe('US');
-    await fireEvent.change(country, { target: { value: 'JP' } });
+    const country = screen.getByRole('combobox', { name: 'Charts country' });
+    expect(chosen(country)).toBe('United States');
+    await choose(country, 'Japan');
     await screen.findByRole('button', { name: 'Play Top 100 Music Videos Japan' });
     expect(mock.chartsCalls).toEqual([null, 'JP']);
     expect(localStorage.getItem('pyxee.chartsCountry')).toBe('JP');
@@ -569,7 +570,7 @@ describe('appearance', () => {
 
   it('while matching the system, one theme is used for light and another for dark', async () => {
     await openAppearance();
-    await fireEvent.change(screen.getByRole('combobox', { name: 'Dark theme' }), { target: { value: 'graphitegold' } });
+    await choose(screen.getByRole('combobox', { name: 'Dark theme' }), 'Graphite and gold');
     await waitFor(() => expect(theme.settings.darkId).toBe('graphitegold'));
   });
 
