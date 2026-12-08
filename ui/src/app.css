@@ -2136,13 +2136,18 @@ input[type='range'].slider:disabled {
 @layer components {
   /* Synced lyrics: the line being sung steps forward and the rest fall away with their distance from it. (Opacity and
      scale only: a blur per line made every line its own filtered layer, redrawn at each change of line.) */
+  /* Every line is laid out at 1 / 1.05 of the width, so the one being sung, scaled to 1.05, fills the width exactly and a
+     long line that wraps is never pushed past the panel's edge (where it was cut off). */
   .lyric {
+    --lyric-scale: 1.05;
+    display: block;
+    width: calc(100% / var(--lyric-scale));
     transform-origin: left center;
     opacity: calc(1 - var(--d, 0) * 0.16);
     transition: opacity 380ms var(--ease-out), transform 460ms var(--spring), color var(--dur-base) var(--ease);
   }
   .lyric[data-current='true'] {
-    transform: scale(1.05);
+    transform: scale(var(--lyric-scale));
     opacity: 1;
   }
   .lyric:hover {
@@ -3684,6 +3689,11 @@ input[type='range'].eq-band:focus-visible::-webkit-slider-thumb {
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
+  /* The text is painted only where the background is: a little room above and below keeps tall accents and low tails whole. */
+  padding-block: 0.12em;
+  margin-block: -0.12em;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
   animation: word-sweep var(--wd) linear var(--into) forwards;
 }
 @keyframes word-sweep {
