@@ -2227,7 +2227,7 @@ fn a_song_that_cannot_start_offline_is_tried_again_by_itself_and_plays() {
 
 #[test]
 fn the_song_queued_next_downloads_only_its_start_while_the_one_heard_is_still_coming_in() {
-    // Song 1 arrives slowly (a request a second: five in all); song 2 is quick, and its requests are counted.
+    // Song 1 arrives slowly (a request every two seconds: five in all); song 2 is quick, and its requests are counted.
     let (a_count, b_count) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
     let up = Arc::new(AtomicBool::new(true));
     let a = serve_outage(
@@ -2235,7 +2235,7 @@ fn the_song_queued_next_downloads_only_its_start_while_the_one_heard_is_still_co
         usize::MAX,
         up.clone(),
         a_count.clone(),
-        Duration::from_secs(1),
+        Duration::from_secs(2),
     );
     let b = serve_outage(
         make_wav(10),
@@ -2277,12 +2277,17 @@ fn the_song_queued_next_downloads_only_its_start_while_the_one_heard_is_still_co
     );
     r.run_for(300);
     let held = b_count.load(Ordering::SeqCst);
+    // Song 2 may go on once song 1 is in: that must not have happened yet, or `held` says nothing.
+    assert!(
+        a_count.load(Ordering::SeqCst) < 5,
+        "song 1 was still downloading when song 2's requests were counted (or this test is too slow to show anything)"
+    );
     assert!(
         held <= 3,
         "only the first request and the start of song 2 (two chunks at most), not {held} requests"
     );
     assert!(
-        r.run_until(20, |_| b_count.load(Ordering::SeqCst) >= 5),
+        r.run_until(30, |_| b_count.load(Ordering::SeqCst) >= 5),
         "song 2 is downloaded in full once song 1 is: {} requests",
         b_count.load(Ordering::SeqCst)
     );
