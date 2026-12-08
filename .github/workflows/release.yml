@@ -243,13 +243,30 @@ jobs:
           $ffBinary = @(Get-ChildItem $dir -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^(ffmpeg|ffprobe|ffplay)\.exe$|^(avcodec|avformat|avutil|swresample)(-\d+)?\.dll$' })
           if ($ffBinary.Count -gt 0) { throw "an ffmpeg program or libav DLL is in the installed app, but libav is linked in statically: $($ffBinary.Name -join ', ')" }
           if (-not (Get-ChildItem $dir -Recurse -Filter "FFmpeg-LGPL-2.1.txt" -ErrorAction SilentlyContinue)) { throw "the installed app does not carry FFmpeg-LGPL-2.1.txt (the LGPL text must ship with it)" }
-          # The installer and the portable zip carry the same program, byte for byte.
+          # The installer and the portable zip carry the same program. Tauri writes the package type into the copy it puts
+          # in the installer (the marker __TAURI_BUNDLE_TYPE_VAR_UNK becomes ..._NSS; Pyxee does not read it), so the two
+          # are compared byte for byte with that marker put back. A signed build carries a different signature in each
+          # (Tauri signs the installer's copy, `cargo xtask portable` the zip's): there both must be validly signed.
           $portable = Get-ChildItem (Join-Path $env:RUNNER_TEMP "pyxee-portable") -Recurse -Filter "Pyxee.exe" | Select-Object -First 1
           if (-not $portable) { throw "Pyxee.exe is missing from the unpacked portable zip" }
-          $a = (Get-FileHash -Algorithm SHA256 -LiteralPath $app.FullName).Hash
-          $b = (Get-FileHash -Algorithm SHA256 -LiteralPath $portable.FullName).Hash
-          if ($a -ne $b) { throw "the installed program ($a) and the portable zip's Pyxee.exe ($b) differ" }
-          "Installer and portable zip carry the same program: sha256 $a"
+          if ($env:PYXEE_SIGN_CERT_FILE) {
+            foreach ($f in @($app, $portable)) {
+              $st = (Get-AuthenticodeSignature -LiteralPath $f.FullName).Status
+              if ($st -ne 'Valid') { throw "$($f.FullName) is not validly signed ($st)" }
+            }
+            "Installed program and the portable zip's Pyxee.exe are both validly signed."
+          } else {
+            $latin1 = [Text.Encoding]::GetEncoding(28591)
+            $inst = [IO.File]::ReadAllBytes($app.FullName)
+            $at = $latin1.GetString($inst).IndexOf('__TAURI_BUNDLE_TYPE_VAR_NSS', [StringComparison]::Ordinal)
+            if ($at -lt 0) { throw "the installed program has no NSIS package-type marker (__TAURI_BUNDLE_TYPE_VAR_NSS)" }
+            $latin1.GetBytes('__TAURI_BUNDLE_TYPE_VAR_UNK').CopyTo($inst, $at)
+            $sha = [Security.Cryptography.SHA256]::Create()
+            $a = [BitConverter]::ToString($sha.ComputeHash($inst)).Replace('-', '')
+            $b = [BitConverter]::ToString($sha.ComputeHash([IO.File]::ReadAllBytes($portable.FullName))).Replace('-', '')
+            if ($a -ne $b) { throw "the installed program ($a, package-type marker put back) and the portable zip's Pyxee.exe ($b) differ" }
+            "Installer and portable zip carry the same program (apart from Tauri's package-type marker): sha256 $b"
+          }
       - name: Collect release files
         shell: pwsh
         run: |
