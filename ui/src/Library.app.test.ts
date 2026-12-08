@@ -64,10 +64,13 @@ describe('likes', () => {
     setWide(true);
     await openApp();
     await fireEvent.click(await row('Neon Harbor'));
-    const heart = await screen.findByRole('button', { name: 'Like' });
+    const bar = within(await screen.findByTestId('player-bar'));
+    const heart = await bar.findByRole('button', { name: 'Like' });
     expect(heart.getAttribute('aria-pressed')).toBe('false');
     await fireEvent.click(heart);
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Unlike' }).getAttribute('aria-pressed')).toBe('true'));
+    await waitFor(() => expect(bar.getByRole('button', { name: 'Unlike' }).getAttribute('aria-pressed')).toBe('true'));
+    // The sidebar's Liked songs shelf counts it at once.
+    await waitFor(() => expect(within(screen.getByRole('navigation', { name: 'Main' })).getByRole('button', { name: /^Liked songs/ }).textContent).toContain('1 song'));
     expect(library.isLiked(NEON.key)).toBe(true);
 
     await go(/Library/);
@@ -508,11 +511,11 @@ describe('history and Home', () => {
     expect(screen.queryByText(/Demo tracks/)).toBeNull();
     expect(screen.queryByRole('list', { name: 'Start a radio' })).toBeNull(); // radios are Explore's
     const recent = within(screen.getByRole('list', { name: 'Recently played' }));
-    expect(recent.getByRole('button', { name: 'Play Neon Harbor' })).toBeTruthy();
+    expect(recent.getByRole('button', { name: /^Neon Harbor/ })).toBeTruthy();
     // What you like but did not play lately is a favourite (a cover shelf of its own).
     expect(within(screen.getByRole('list', { name: 'On repeat' })).getByRole('button', { name: `Play ${PAPER.title}` })).toBeTruthy();
     // The song that is playing is the top card, so the list below does not show it a second time.
-    expect(recent.queryByRole('button', { name: 'Play Slow Orbit' })).toBeNull();
+    expect(recent.queryByRole('button', { name: /^Slow Orbit/ })).toBeNull();
     await fireEvent.click(screen.getByRole('button', { name: /Liked songs/ }));
     expect(await screen.findByRole('list', { name: 'Liked songs' })).toBeTruthy();
     await go(/Explore/);
@@ -522,7 +525,7 @@ describe('history and Home', () => {
     expect(within(radios).getByRole('button', { name: `Start a radio from ${PAPER.artist}` })).toBeTruthy();
   });
 
-  it('a click on a Home cover starts a radio from that song, Play recent replays the whole shelf, and Tune in on Explore starts a radio too', async () => {
+  it('a click on a Recently played song on Home starts a radio from it, Play recent replays the whole list, and Tune in on Explore starts a radio too', async () => {
     await mock.setLiked(PAPER, true);
     await openApp();
     await player.playTracks([NEON, ORBIT]);
@@ -532,7 +535,7 @@ describe('history and Home', () => {
     await go(/Home/);
     const recent = within(await screen.findByRole('list', { name: 'Recently played' }));
     const related = vi.spyOn(mock, 'relatedGet');
-    await fireEvent.click(recent.getByRole('button', { name: 'Play Neon Harbor' }));
+    await fireEvent.click(recent.getByRole('button', { name: /^Neon Harbor/ }));
     await waitFor(() => expect(player.shown?.track.key).toBe(NEON.key));
     await waitFor(() => expect(related).toHaveBeenCalledWith(NEON.key, expect.any(Number))); // a radio: the shelf is not queued
     related.mockClear();
@@ -544,7 +547,7 @@ describe('history and Home', () => {
     await waitFor(() => expect(related).toHaveBeenCalledWith(PAPER.key, expect.any(Number)));
   });
 
-  it('a right-click on a Home cover or the Pick up card opens the song menu', async () => {
+  it('a right-click on a Recently played song on Home or the Pick up card opens the song menu', async () => {
     await mock.setLiked(PAPER, true);
     await openApp();
     await player.playTracks([NEON, ORBIT]);
@@ -553,7 +556,7 @@ describe('history and Home', () => {
     await listen(ORBIT, 31);
     await go(/Home/);
     const menuKey = () => nav.menuTrack?.key;
-    const tile = within(await screen.findByRole('list', { name: 'Recently played' })).getByRole('button', { name: 'Play Neon Harbor' });
+    const tile = within(await screen.findByRole('list', { name: 'Recently played' })).getByRole('button', { name: /^Neon Harbor/ });
     await fireEvent.contextMenu(tile);
     expect(menuKey()).toBe(NEON.key);
     expect(nav.menuOpener).toBe(tile);
@@ -583,6 +586,58 @@ describe('history and Home', () => {
     await waitFor(() => expect(within(card()).getByText('Pick up where you left off')).toBeTruthy());
     await fireEvent.click(within(card()).getByRole('button', { name: `Resume ${ORBIT.title}` }));
     await waitFor(() => expect(within(card()).getByText('Now playing')).toBeTruthy());
+  });
+
+  it("Home's banner turns from the song that plays to a featured mix of your songs, and Save likes the song", async () => {
+    for (const t of [PAPER, DEMO_TRACKS[3]!, DEMO_TRACKS[4]!, DEMO_TRACKS[5]!]) await mock.setLiked(t, true);
+    await openApp();
+    await player.playTracks([NEON, ORBIT]);
+    await listen(NEON, 31);
+    await player.next();
+    await listen(ORBIT, 31);
+    await go(/Home/);
+    const card = () => within(screen.getByTestId('resume'));
+    expect(await card().findByText('Now playing')).toBeTruthy();
+    // Save likes the song on the card, and says so.
+    await fireEvent.click(card().getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(library.isLiked(ORBIT.key)).toBe(true));
+    expect(card().getByRole('button', { name: 'Saved' }).getAttribute('aria-pressed')).toBe('true');
+    // The banner is a carousel: the song first, then a mix of what you play most and like, which plays from its first song.
+    const banner = within(screen.getByRole('region', { name: 'Featured' }));
+    expect(banner.getByRole('button', { name: `Show ${ORBIT.title}` }).getAttribute('aria-current')).toBe('true');
+    await fireEvent.click(banner.getByRole('button', { name: 'Next feature' }));
+    const mix = within(await banner.findByRole('group', { name: /^2 of \d+: Your mix$/ }));
+    expect(mix.getByText('Featured mix')).toBeTruthy();
+    expect(banner.getByRole('button', { name: 'Show Your mix' }).getAttribute('aria-current')).toBe('true');
+    expect(screen.queryByTestId('resume')).toBeNull();
+    // The dots go straight to a slide, and the arrows go round.
+    await fireEvent.click(banner.getByRole('button', { name: `Show ${ORBIT.title}` }));
+    expect(await screen.findByTestId('resume')).toBeTruthy();
+    await fireEvent.click(banner.getByRole('button', { name: 'Previous feature' }));
+    expect(banner.getByRole('button', { name: /^Show / , current: true })).toBe(banner.getAllByRole('button', { name: /^Show / }).at(-1));
+    await fireEvent.click(banner.getByRole('button', { name: 'Show Your mix' }));
+    await fireEvent.click(await banner.findByRole('button', { name: 'Play your mix' }));
+    const mixFirst = (await mock.homeGet()).quickPicks[0]!;
+    await waitFor(() => expect(player.shown?.track.key).toBe(mixFirst.key));
+  });
+
+  it("Home's banner and Made for you show today's playlists from the genre pages, and a card plays its playlist", async () => {
+    await openApp();
+    await player.playTracks([NEON]);
+    await listen(NEON, 31);
+    await go(/Home/);
+    const made = within(await screen.findByRole('list', { name: 'Made for you' }));
+    const cards = made.getAllByRole('button', { name: /^Play / });
+    expect(cards.length).toBeGreaterThan(0);
+    // The banner turns to featured playlists too, each saying why it is there.
+    const banner = within(screen.getByRole('region', { name: 'Featured' }));
+    await fireEvent.click(banner.getByRole('button', { name: 'Next feature' }));
+    expect(await banner.findByText(/^Featured playlist · /)).toBeTruthy();
+    const tracks = vi.spyOn(mock, 'playlistTracksGet');
+    await fireEvent.click(cards[0]!);
+    await waitFor(() => expect(tracks).toHaveBeenCalled());
+    const first = (await tracks.mock.results[0]!.value)[0];
+    await waitFor(() => expect(player.shown?.track.key).toBe(first.key));
   });
 
   it('with nothing loaded the top card offers to play the last song, not to resume it', async () => {
@@ -765,7 +820,7 @@ describe('the song menu in a wide window with a mouse', () => {
     await waitFor(() => expect(player.state.queue.map((e) => e.track.title)).toEqual(['Neon Harbor', 'Slow Orbit']));
   });
 
-  it('a Recently played cover can be taken out of the history, and Undo puts it back', async () => {
+  it('a Recently played song on Home can be taken out of the history, and Undo puts it back', async () => {
     setWide(true);
     await openApp();
     await player.playTracks([NEON, PAPER, ORBIT]);
@@ -776,14 +831,14 @@ describe('the song menu in a wide window with a mouse', () => {
     await listen(ORBIT, 31);
     await go(/Home/);
     const recent = () => screen.findByRole('list', { name: 'Recently played' });
-    await fireEvent.contextMenu(within(await recent()).getByRole('button', { name: 'Play Neon Harbor' }));
+    await fireEvent.contextMenu(within(await recent()).getByRole('button', { name: /^Neon Harbor/ }));
     const menu = await screen.findByRole('menu', { name: 'Neon Harbor' });
     expect(within(menu).getByRole('menuitem', { name: 'Play now' })).toBeTruthy();
     await fireEvent.click(within(menu).getByRole('menuitem', { name: 'Remove from Recently played' }));
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Play Neon Harbor' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^Neon Harbor/ })).toBeNull());
     expect(snackbar.items.at(-1)?.message).toBe('Removed "Neon Harbor" from Recently played');
     snackbar.act(snackbar.items.at(-1)!.id);
-    await waitFor(() => expect(within(screen.getByRole('list', { name: 'Recently played' })).getByRole('button', { name: 'Play Neon Harbor' })).toBeTruthy());
+    await waitFor(() => expect(within(screen.getByRole('list', { name: 'Recently played' })).getByRole('button', { name: /^Neon Harbor/ })).toBeTruthy());
   });
 
   it('a narrow window or a touch screen keeps the sheet', async () => {

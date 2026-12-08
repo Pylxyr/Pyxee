@@ -16,7 +16,6 @@
   import type { TrackDto } from '$lib/bindings/TrackDto';
   import Backdrop from '../components/Backdrop.svelte';
   import Button from '../components/Button.svelte';
-  import CoverGrid from '../components/CoverGrid.svelte';
   import EmptyState from '../components/EmptyState.svelte';
   import Icon from '../components/Icon.svelte';
   import PageHeader from '../components/PageHeader.svelte';
@@ -28,6 +27,12 @@
   import { usePageTint } from '$lib/pagetint.svelte';
   import Wash from '../components/Wash.svelte';
   import TrackList from '../components/TrackList.svelte';
+  import { featured } from '$lib/featured.svelte';
+  import type { Featured } from '$lib/featured';
+  import type { PlaylistCoverDto } from '$lib/bindings/PlaylistCoverDto';
+  import { network } from '$lib/network.svelte';
+  import { snackbar } from '$lib/snackbar.svelte';
+  import { messageOf, toSearchError } from '$lib/backend';
 
   // A greeting for the time of day (the hour is read once, when the page opens).
   const hour = new Date().getHours();
@@ -88,6 +93,8 @@
   // "Recently played": the songs you played last, as a shelf of covers, without the song the top card is already showing (a
   // second copy right below it says nothing). The whole history is one click away in Library > History.
   const RECENT_ROWS = 18;
+  // The table shows the first few; See all opens the whole history.
+  const RECENT_TABLE = 6;
   const earlier = $derived((home?.recent ?? []).filter((t) => t.key !== hero?.track.key));
   const recentRows = $derived(earlier.slice(0, RECENT_ROWS));
   // "On repeat": what you play most and like, as a numbered chart, minus what the shelf above and the top card show.
@@ -100,12 +107,88 @@
   // The top of the page takes a tint from the cover of the song in the top card (the one colour on the page that is not the
   // accent); it is a custom property on the root that the page's background reads, and it is removed when Home goes away.
   usePageTint(() => hero?.track.thumbnail ?? null);
+  // The mix of the songs you come back to most (when there are enough of them).
+  const mix = $derived((home?.quickPicks ?? []).slice(0, 50));
+  const hasMix = $derived(mix.length >= 4);
+  function playMix(shuffle: boolean) {
+    if (shuffle !== player.state.shuffle) player.toggleShuffle();
+    void player.playTracks(mix, 0);
+  }
+  const heroLiked = $derived(hero ? library.isLiked(hero.track.key) : false);
+
+  // Today's featured playlists, from the genres you play (worked out on this PC: see lib/featured.ts). Read when Home is
+  // shown and the PC is online; the genre pages are read at most once a day, the history (on this PC) each time.
+  $effect(() => {
+    void library.revision;
+    const b = library.backend;
+    // Only once you have listened to something: before that there is nothing to match and the demo songs show instead.
+    if (b && network.online && hasLibrary) void featured.refresh(b);
+  });
+  const picks = $derived.by(() => {
+    void featured.pages;
+    void featured.history;
+    return featured.picks(player.shown?.track.artist ?? null);
+  });
+
+  // The banner: what plays (or the last song), your mix, then the first few of today's playlists. It turns only when you
+  // turn it (the arrows, the dots, or the arrow keys on them): nothing rotates by itself.
+  type Slide = { kind: 'now'; key: string; title: string } | { kind: 'mix'; key: string; title: string } | { kind: 'playlist'; key: string; title: string; f: Featured };
+  const BANNER_PLAYLISTS = 4;
+  const slides = $derived<Slide[]>([
+    ...(hero ? [{ kind: 'now' as const, key: 'now', title: titleOf(hero.track) }] : []),
+    ...(hasMix ? [{ kind: 'mix' as const, key: 'mix', title: 'Your mix' }] : []),
+    ...picks.slice(0, BANNER_PLAYLISTS).map((f) => ({ kind: 'playlist' as const, key: f.playlist.id, title: f.playlist.title, f })),
+  ]);
+  let at = $state(0);
+  let dir = $state<1 | -1>(1);
+  const index = $derived(slides.length ? Math.min(at, slides.length - 1) : 0);
+  const slide = $derived(slides[index]);
+  function turn(to: number) {
+    const n = slides.length;
+    if (n < 2) return;
+    const next = ((to % n) + n) % n;
+    dir = to > index ? 1 : -1;
+    at = next;
+  }
+  function onDotKey(e: KeyboardEvent) {
+    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+    e.preventDefault();
+    turn(index + (e.key === 'ArrowRight' ? 1 : -1));
+    queueMicrotask(() => (e.currentTarget as HTMLElement | null)?.parentElement?.querySelector<HTMLElement>('[aria-current="true"]')?.focus());
+  }
+
+  // "Made for you": today's playlists after the banner's (all of them when there are only a few).
+  const made = $derived(picks.length > BANNER_PLAYLISTS + 2 ? picks.slice(BANNER_PLAYLISTS) : picks);
+  // A playlist plays once its songs are read (one request).
+  let opening = $state<string | null>(null);
+  async function playPlaylist(p: PlaylistCoverDto, shuffle = false) {
+    const backend = library.backend;
+    if (!backend || opening) return;
+    opening = p.id;
+    try {
+      const tracks = await backend.playlistTracksGet(p.id);
+      if (tracks.length === 0) snackbar.push(`${p.title} has nothing to play right now`);
+      else {
+        if (shuffle !== player.state.shuffle) player.toggleShuffle();
+        player.playTracks(tracks, 0);
+      }
+    } catch (e) {
+      snackbar.push(toSearchError(e).message || messageOf(e));
+    } finally {
+      opening = null;
+    }
+  }
+
   function seeHistory() {
     nav.libraryTab = 'history';
     nav.go('library');
   }
   const demo = $derived(!hasLibrary && player.catalog && player.catalog.length > 0 ? player.catalog : null);
 </script>
+
+{#snippet bannerBack(src: string | null, seed: string)}
+  {#if look.value.hero !== 'plain'}<Backdrop class="hero-bg" {src} {seed} />{/if}
+{/snippet}
 
 <ScrollPage>
   {#snippet header()}
@@ -117,58 +200,131 @@
     <Skeleton rows={8} />
   {:else if hasLibrary}
     <div class="home-body shelves">
-    {#if hero}
-      {@const button = HERO_BUTTON[hero.action]}
-      <div
-        class="hero"
-        data-hero={look.value.hero}
-        data-testid="resume"
-        role="presentation"
-        oncontextmenu={(e) => openTrackMenu(hero.track, { event: e, opener: e.currentTarget.querySelector<HTMLElement>('button') })}
-      >
-        {#if look.value.hero === 'blur'}<Backdrop class="hero-bg" src={hero.track.thumbnail} seed={hero.track.key} />{/if}
-        {#if look.value.hero === 'aurora' || look.value.hero === 'gradient' || look.value.hero === 'vinyl'}
-          <Wash id="{look.value.hero}|{heroStyle ?? ''}" look={look.value.hero} class="hero-wash" style={heroStyle} />
-        {/if}
-        <div class="hero-stage">
-          {#if look.value.hero === 'vinyl'}
-            {#key hero.track.key}
-              <span class="hero-disc" aria-hidden="true">
-                <span class="hero-disc-label"><Thumb src={hero.track.thumbnail} seed={hero.track.key} size={72} fill rounded="r-full" /></span>
-              </span>
-            {/key}
-          {/if}
-          <div class="hero-art"><Thumb src={hero.track.thumbnail} seed={hero.track.key} size={280} fill rounded="r-sm" /></div>
-        </div>
-        <div class="hero-main">
-          <p class="t-title hero-title" dir="auto">{titleOf(hero.track)}</p>
-          <p class="hero-artist truncate" dir="auto">{artistOf(hero.track)}</p>
-          <p class="hero-label">{hero.label}</p>
-          <div class="hero-actions">
-            <Button variant="primary" aria-label="{button.text} {titleOf(hero.track)}" onclick={() => heroClick(hero)}>
-              {#if button.icon}<Icon name={button.icon} size={16} fill={button.icon === 'play'} />{/if}{button.text}
-            </Button>
-            {#if home.likedCount > 0}
-              <Button data-tile="liked" onclick={() => { nav.libraryTab = 'liked'; nav.go('library'); }}>
-                <Icon name="heart" size={16} fill /><span>Liked songs</span><span class="hero-count nums">{home.likedCount}</span>
-              </Button>
+    {#if slide}
+      <section class="banner" aria-roledescription="carousel" aria-label="Featured">
+        {#key slide.key}
+          <div
+            class="hero banner-slide"
+            data-hero={look.value.hero}
+            data-kind={slide.kind}
+            data-dir={dir}
+            data-testid={slide.kind === 'now' ? 'resume' : undefined}
+            role="group"
+            aria-roledescription="slide"
+            aria-label="{index + 1} of {slides.length}: {slide.title}"
+            oncontextmenu={(e) => slide.kind === 'now' && hero && openTrackMenu(hero.track, { event: e, opener: e.currentTarget.querySelector<HTMLElement>('button') })}
+          >
+            {#if slide.kind === 'now' && hero}
+              {@const button = HERO_BUTTON[hero.action]}
+              {#if look.value.hero === 'blur'}{@render bannerBack(hero.track.thumbnail, hero.track.key)}{/if}
+              {#if look.value.hero === 'aurora' || look.value.hero === 'gradient' || look.value.hero === 'vinyl'}
+                <Wash id="{look.value.hero}|{heroStyle ?? ''}" look={look.value.hero} class="hero-wash" style={heroStyle} />
+              {/if}
+              <div class="hero-main">
+                <p class="banner-kicker">{hero.label}</p>
+                <p class="t-title hero-title" dir="auto">{titleOf(hero.track)}</p>
+                <p class="hero-artist truncate" dir="auto">{artistOf(hero.track)}</p>
+                <div class="hero-actions">
+                  <Button variant="primary" aria-label="{button.text} {titleOf(hero.track)}" onclick={() => heroClick(hero)}>
+                    {#if button.icon}<Icon name={button.icon} size={16} fill={button.icon === 'play'} />{/if}{button.text}
+                  </Button>
+                  <Button class="hero-save" aria-pressed={heroLiked} data-saved={heroLiked} onclick={() => library.toggleLike(hero.track)}>
+                    <Icon name="heart" size={16} fill={heroLiked} />{heroLiked ? 'Saved' : 'Save'}
+                  </Button>
+                  {#if home.likedCount > 0}
+                    <Button data-tile="liked" onclick={() => { nav.libraryTab = 'liked'; nav.go('library'); }}>
+                      <Icon name="heart" size={16} fill /><span>Liked songs</span><span class="hero-count nums">{home.likedCount}</span>
+                    </Button>
+                  {/if}
+                  <Button aria-label="Surprise me" data-tile="surprise" onclick={surprise}><Icon name="shuffle" size={16} />Surprise me</Button>
+                  <Button class="hero-more" aria-label="More about {titleOf(hero.track)}" onclick={(e) => openTrackMenu(hero.track, { button: e.currentTarget })}><Icon name="more" size={18} /></Button>
+                </div>
+              </div>
+              <div class="hero-stage">
+                {#if look.value.hero === 'vinyl'}
+                  {#key hero.track.key}
+                    <span class="hero-disc" aria-hidden="true">
+                      <span class="hero-disc-label"><Thumb src={hero.track.thumbnail} seed={hero.track.key} size={72} fill rounded="r-full" /></span>
+                    </span>
+                  {/key}
+                {/if}
+                <div class="hero-art"><Thumb src={hero.track.thumbnail} seed={hero.track.key} size={280} fill rounded="r-sm" /></div>
+              </div>
+            {:else if slide.kind === 'mix'}
+              {@render bannerBack(mix[0]?.thumbnail ?? null, mix[0]?.key ?? 'mix')}
+              <div class="hero-main">
+                <p class="banner-kicker">Featured mix</p>
+                <p class="t-title hero-title">Your mix</p>
+                <p class="hero-artist truncate nums">{mix.length} songs you play most and like</p>
+                <div class="hero-actions">
+                  <Button variant="primary" aria-label="Play your mix" onclick={() => playMix(false)}><Icon name="play" size={16} fill />Play mix</Button>
+                  <Button aria-label="Shuffle your mix" onclick={() => playMix(true)}><Icon name="shuffle" size={16} />Shuffle</Button>
+                  {#if !hero}<Button aria-label="Surprise me" data-tile="surprise" onclick={surprise}><Icon name="shuffle" size={16} />Surprise me</Button>{/if}
+                </div>
+              </div>
+              <div class="hero-stage">
+                <div class="hero-art hero-mosaic" aria-hidden="true">
+                  {#each mix.slice(0, 4) as t (t.key)}<Thumb src={t.thumbnail} seed={t.key} size={140} fill rounded="r-sm" />{/each}
+                </div>
+              </div>
+            {:else if slide.kind === 'playlist'}
+              {@const p = slide.f.playlist}
+              {@render bannerBack(p.thumbnail, p.id)}
+              <div class="hero-main">
+                <p class="banner-kicker">Featured playlist · {slide.f.reason}</p>
+                <p class="t-title hero-title" dir="auto">{p.title}</p>
+                {#if p.subtitle}<p class="hero-artist truncate" dir="auto">{p.subtitle}</p>{/if}
+                <div class="hero-actions">
+                  <Button variant="primary" aria-label="Play {p.title}" aria-busy={opening === p.id} disabled={opening !== null} onclick={() => playPlaylist(p)}><Icon name="play" size={16} fill />Play now</Button>
+                  <Button class="hero-more" aria-label="Shuffle {p.title}" disabled={opening !== null} onclick={() => playPlaylist(p, true)}><Icon name="shuffle" size={18} /></Button>
+                </div>
+              </div>
+              <div class="hero-stage">
+                <div class="hero-art"><Thumb src={p.thumbnail} seed={p.id} size={280} fill rounded="r-sm" /></div>
+              </div>
             {/if}
-            <Button aria-label="Surprise me" data-tile="surprise" onclick={surprise}><Icon name="shuffle" size={16} />Surprise me</Button>
-            <Button class="hero-more" aria-label="More about {titleOf(hero.track)}" onclick={(e) => openTrackMenu(hero.track, { button: e.currentTarget })}><Icon name="more" size={18} /></Button>
           </div>
-        </div>
-      </div>
+        {/key}
+        {#if slides.length > 1}
+          <button class="banner-turn banner-prev" aria-label="Previous feature" onclick={() => turn(index - 1)}><Icon name="back" size={20} /></button>
+          <button class="banner-turn banner-next" aria-label="Next feature" onclick={() => turn(index + 1)}><Icon name="forward" size={20} /></button>
+          <div class="banner-dots" role="group" aria-label="Features">
+            {#each slides as s, i (s.key)}
+              <button class="banner-dot" aria-label="Show {s.title}" aria-current={i === index ? 'true' : undefined} onkeydown={onDotKey} onclick={() => turn(i)}></button>
+            {/each}
+          </div>
+        {/if}
+      </section>
+    {/if}
+    {#if made.length > 0}
+      <section class="min-w-0">
+        <SectionHead>Made for you</SectionHead>
+        <ul class="cover-grid made-grid" aria-label="Made for you">
+          {#each made as f (f.playlist.id)}
+            <li>
+              <button class="made-card" aria-label="Play {f.playlist.title}" aria-busy={opening === f.playlist.id} disabled={opening !== null} onclick={() => playPlaylist(f.playlist)}>
+                <span class="made-art"><Thumb src={f.playlist.thumbnail} seed={f.playlist.id} size={220} fill rounded="r-md" /></span>
+                <span class="made-text">
+                  <span class="made-title" dir="auto">{f.playlist.title}</span>
+                  <span class="made-why">{f.reason}</span>
+                </span>
+                <span class="made-play" aria-hidden="true"><Icon name="play" size={16} fill /></span>
+              </button>
+            </li>
+          {/each}
+        </ul>
+      </section>
     {/if}
     {#if recentRows.length > 0}
-      <section class="min-w-0">
+      <section class="min-w-0 recent-table">
         <SectionHead>
           Recently played
           {#snippet actions()}
-            <Button variant="quiet" size="sm" class="qa-history" onclick={seeHistory}>History</Button>
+            <Button variant="quiet" size="sm" class="qa-history" onclick={seeHistory}>See all</Button>
             <Button size="sm" aria-label="Play recently played songs again" onclick={() => void player.playTracks(recentRows, 0)}>Play recent</Button>
           {/snippet}
         </SectionHead>
-        <CoverGrid label="Recently played" tracks={recentRows} extras={recentMenu} onplay={(i) => void playPick(recentRows, i)} />
+        <TrackList label="Recently played" extras={recentMenu} tracks={recentRows.slice(0, RECENT_TABLE)} onplay={(i) => void playPick(recentRows, i)} />
       </section>
     {/if}
     {#if favourites.length > 0}

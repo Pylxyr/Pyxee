@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
@@ -9,6 +10,7 @@ export default defineConfig(({ command }) => ({
   // and in builds made with VITE_PYXEE_DEV_TOOLS=1 (the single-file preview is one); a plain production build is a release
   // and has none of them. A literal that the bundler substitutes, so the code behind it is dropped from a release.
   define: {
+    __APP_VERSION__: JSON.stringify(process.env.npm_package_version ?? JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version),
     __DEV_TOOLS__: JSON.stringify(command === 'serve' || !!process.env.SINGLE || process.env.VITE_PYXEE_DEV_TOOLS === '1'),
   },
   clearScreen: false,

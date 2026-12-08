@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, tick } from 'svelte';
+  import { onMount } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import { createBackend, type Backend } from '$lib/backend';
   import { player } from '$lib/player.svelte';
@@ -43,6 +43,7 @@
   import PlaylistPicker from './components/PlaylistPicker.svelte';
   import SleepSheet from './components/SleepSheet.svelte';
   import ChangelogSheet from './components/ChangelogSheet.svelte';
+  import AboutSheet from './components/AboutSheet.svelte';
   import Home from './pages/Home.svelte';
   import Explore from './pages/Explore.svelte';
   import Library from './pages/Library.svelte';
@@ -185,8 +186,35 @@
   // The keyup of a Space we took: a focused button would otherwise be clicked by it (WebView2 clicks on key release).
   let swallowSpaceUp = false;
 
+  // Back and Forward between pages: Alt+Left and Alt+Right, as in a browser, and the mouse's side buttons. Not while a
+  // sheet or Now Playing is over the page, and not in a text field, where Alt+arrows belong to the field.
+  function travel(dir: -1 | 1) {
+    if (nav.nowPlayingOpen || document.querySelector('[data-sheet]')) return false;
+    if (dir < 0) nav.back();
+    else nav.forward();
+    return true;
+  }
+  function onmouseup(e: MouseEvent) {
+    if ((e.button === 3 || e.button === 4) && travel(e.button === 3 ? -1 : 1)) e.preventDefault();
+  }
+
+  // Full screen from the player bar's button: the window's own (as F11) in the app, the page's in a browser.
+  function toggleFullscreen() {
+    if (controls) return void controls.setFullscreen(!fullscreen).catch(() => {});
+    if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+    else void document.documentElement.requestFullscreen?.().catch(() => {});
+  }
+  function onfullscreenchange() {
+    if (!controls) fullscreen = document.fullscreenElement != null;
+  }
+
   function onkeydown(e: KeyboardEvent) {
     if (e.key === 'Tab') pointerFocus = false;
+    if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+      if (e.target instanceof Element && e.target.closest('input, textarea, select, [contenteditable="true"]')) return;
+      if (travel(e.key === 'ArrowLeft' ? -1 : 1)) e.preventDefault();
+      return;
+    }
     const a = actionForKey(e, {
       positionMs: player.positionMs,
       durationMs: player.durationMs,
@@ -199,14 +227,7 @@
       // Not under a sheet or Now Playing: the box is behind them.
       if (document.querySelector('[data-sheet]')) return;
       const input = document.querySelector<HTMLInputElement>('input[data-search-input]');
-      if (!input) {
-        // A folded sidebar has no box yet: unfold it, then use it.
-        if (!prefs.sideCollapsed) return;
-        e.preventDefault();
-        prefs.setSideCollapsed(false);
-        void tick().then(() => document.querySelector<HTMLInputElement>('input[data-search-input]')?.focus());
-        return;
-      }
+      if (!input) return;
       e.preventDefault();
       input.focus();
       input.select();
@@ -226,8 +247,10 @@
   }
 </script>
 
+<svelte:document {onfullscreenchange} />
 <svelte:window
   {onkeydown}
+  {onmouseup}
   onpointerdowncapture={() => (pointerFocus = true)}
   onkeyup={(e) => {
     if (e.key === ' ' && swallowSpaceUp) {
@@ -241,10 +264,11 @@
 <div class="shell" inert={nav.npCovering} data-covered={nav.npCovering ? '' : undefined} data-layout={wide.current ? 'wide' : 'narrow'} data-lane={showLane ? '' : undefined}>
   {#if wide.current}
     <Navigation layout="rail" />
+    <div class="masthead"><TopBar wide /></div>
   {/if}
   <div class="workspace">
     <main class="page overflow-hidden" bind:this={pageEl}>
-      {#if !wide.current}<TopBar showSettings />{/if}
+      {#if !wide.current}<TopBar />{/if}
       {#if library.snapshot.error}
         <p class="notice mb-2 shrink-0" style="margin-inline:var(--page-pad)" role="status">Your library couldn't be opened ({library.snapshot.error}). Likes, playlists and history won't be saved this session.</p>
       {/if}
@@ -268,7 +292,7 @@
       <Dock />
     {/if}
   </div>
-  {#if wide.current}<Stage lane={showLane} room={lane.current} />{/if}
+  {#if wide.current}<Stage lane={showLane} room={lane.current} {fullscreen} onfullscreen={toggleFullscreen} onmini={controls ? () => void backendRef?.miniToggle().catch(() => {}) : undefined} />{/if}
 </div>
 </div>
 
@@ -281,3 +305,4 @@
 <SleepSheet />
 <SettingsSheet backend={backendRef} />
 <ChangelogSheet backend={backendRef} />
+<AboutSheet />

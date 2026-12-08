@@ -7,6 +7,7 @@
   import { artistOf, formatTime, titleOf } from '$lib/format';
   import { popOnChange, reveal } from '$lib/motion';
   import type { TrackDto } from '$lib/bindings/TrackDto';
+  import type { MenuExtra } from '$lib/nav.svelte';
   import Icon from './Icon.svelte';
   import IconButton from './IconButton.svelte';
   import PlayingMark from './PlayingMark.svelte';
@@ -19,7 +20,7 @@
    * shows instead of the number (History: the time of day it was played) and is read out after the artist. `mark`: a
    * search query whose words are marked in the title.
    */
-  let { track, onplay, index, stamp, mark }: { track: TrackDto; onplay: () => void; index?: number; stamp?: string; mark?: string } = $props();
+  let { track, onplay, index, stamp, mark, extras }: { track: TrackDto; onplay: () => void; index?: number; stamp?: string; mark?: string; extras?: MenuExtra[] } = $props();
   const liked = $derived(library.isLiked(track.key));
   // A song on this PC whose file is gone says so, before it is played and skipped.
   const missing = $derived(availability.isMissing(track.key));
@@ -33,7 +34,7 @@
   // Right-click (or the menu key) anywhere on the row opens the same menu as its "more" button.
   function openMenu(e: MouseEvent) {
     // A right-click leaves focus where it was: the menu gives it back to this row when it closes.
-    openTrackMenu(track, { event: e, opener: (e.currentTarget as HTMLElement).querySelector<HTMLElement>('.trow-main') });
+    openTrackMenu(track, { event: e, opener: (e.currentTarget as HTMLElement).querySelector<HTMLElement>('.trow-main'), extras });
   }
 </script>
 
@@ -60,6 +61,6 @@
     <IconButton icon="heart" class="like" iconSize={18} fill={liked} pressed={liked} label={liked ? `Unlike ${titleOf(track)}` : `Like ${titleOf(track)}`} onclick={() => library.toggleLike(track)} />
   </span>
   <span class="trow-actions">
-    <IconButton icon="more" iconSize={18} label="More options for {titleOf(track)}" onclick={(e) => openTrackMenu(track, { button: e.currentTarget })} />
+    <IconButton icon="more" iconSize={18} label="More options for {titleOf(track)}" onclick={(e) => openTrackMenu(track, { button: e.currentTarget, extras })} />
   </span>
 </li>

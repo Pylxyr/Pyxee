@@ -94,3 +94,16 @@ export function searchArtist(artist: string) {
 export function recentMenu(t: TrackDto): MenuExtra[] {
   return [{ label: 'Remove from Recently played', icon: 'trash', danger: true, run: () => void removeFromRecent(t) }];
 }
+
+/** Asks for a name and makes an empty playlist with it, then opens it (Library's button, the sidebar's "New playlist"). */
+export function newPlaylist() {
+  nav.namePrompt = {
+    title: 'New playlist',
+    initial: '',
+    confirm: 'Create',
+    run: async (name) => {
+      const id = await library.backend!.playlistCreate(name, []).catch((e) => Promise.reject(messageOf(e)));
+      nav.openPlaylist(id);
+    },
+  };
+}

@@ -5,6 +5,7 @@
   import { player } from '$lib/player.svelte';
   import { snackbar } from '$lib/snackbar.svelte';
   import { messageOf } from '$lib/backend';
+  import { newPlaylist } from '$lib/actions';
   import { formatSpan, groupByDay } from '$lib/format';
   import { coverColorsOf } from '$lib/covercolors.svelte';
   import { heroTones } from '$lib/color';
@@ -65,18 +66,6 @@
   const crateColors = coverColorsOf(() => liked[0]?.thumbnail ?? null);
   const crateTone = $derived(crateColors.value ? heroTones(crateColors.value).a : null);
   const songs = (n: number) => `${n} ${n === 1 ? 'song' : 'songs'}`;
-
-  function newPlaylist() {
-    nav.namePrompt = {
-      title: 'New playlist',
-      initial: '',
-      confirm: 'Create',
-      run: async (name) => {
-        const id = await library.backend!.playlistCreate(name, []).catch((e) => Promise.reject(messageOf(e)));
-        nav.openPlaylist(id);
-      },
-    };
-  }
 
   let spotifyOpen = $state(false);
   let linkOpen = $state(false);

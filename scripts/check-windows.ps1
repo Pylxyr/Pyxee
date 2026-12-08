@@ -469,7 +469,7 @@ $script:UiBefore = @{ Components = 35; SvelteLines = 2528; CssLines = 252; TsLin
 $script:UiNamedTests = @(
   @{ File = 'App.test.ts'; Names = @(
     'uses the navigation island when narrow, with the four destinations',
-    'wide layout puts the wordmark, the four destinations and Settings in a sidebar, the search on top and the player along the bottom',
+    'wide layout puts the wordmark, the four destinations, your playlists, Settings and About in a sidebar, Back, Forward and the search on top and the player along the bottom',
     'the wide layout shows what plays on the deck (transport, seek) and Up next in the lane, with a way to play from it',
     'marks the song that is playing in every list it appears in') },
   @{ File = 'motion.test.ts'; Names = @(

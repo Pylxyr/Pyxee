@@ -1,31 +1,57 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { nav } from '$lib/nav.svelte';
-  import { tick } from 'svelte';
+  import { nav, type LibraryTab } from '$lib/nav.svelte';
   import { DESTINATIONS } from '$lib/destinations';
   import { library } from '$lib/library.svelte';
+  import { player } from '$lib/player.svelte';
+  import { network } from '$lib/network.svelte';
   import { prefs } from '$lib/prefs.svelte';
+  import { newPlaylist } from '$lib/actions';
+  import { flipList } from '$lib/flip';
+  import type { AudioCacheDto } from '$lib/bindings/AudioCacheDto';
   import Icon from './Icon.svelte';
   import IconButton from './IconButton.svelte';
   import Logo from './Logo.svelte';
   import Thumb from './Thumb.svelte';
-  import TopBar from './TopBar.svelte';
 
-  // The sidebar of a wide window: the logo, the search, the four places, your playlists and Settings. A narrow window
-  // has the navigation island instead (`Island.svelte`).
+  // The sidebar of a wide window: the name and what the player is doing, the four places, your playlists (the library's
+  // own first) and, at the foot, what is kept on this PC to play offline, Settings and About. The search is on the top bar. A narrow
+  // window has the navigation island instead (`Island.svelte`).
   let { layout }: { layout: 'rail' } = $props();
   const folded = $derived(prefs.sideCollapsed);
+  network.watch();
 
-  // A folded sidebar has no search box: its search icon unfolds the sidebar and puts the cursor in the box.
-  async function openSearch() {
-    prefs.setSideCollapsed(false);
-    await tick();
-    document.querySelector<HTMLInputElement>('input[data-search-input]')?.focus();
-  }
-  function showLiked() {
-    nav.libraryTab = 'liked';
+  // The library's own shelves: each opens Library on its tab.
+  const SHELVES: { tab: LibraryTab; label: string; icon: string }[] = [
+    { tab: 'liked', label: 'Liked songs', icon: 'heart' },
+    { tab: 'history', label: 'Recently played', icon: 'clock' },
+    { tab: 'device', label: 'On this device', icon: 'monitor' },
+  ];
+  function showShelf(tab: LibraryTab) {
+    nav.libraryTab = tab;
     nav.go('library');
   }
+  const onShelf = (tab: LibraryTab) => nav.route === 'library' && nav.libraryTab === tab;
+  const likedCount = $derived(library.snapshot.likedKeys.length);
+
+  // Under the name: whether something plays, and whether the PC is online.
+  const status = $derived(
+    !network.online ? 'Offline' : player.isPlaying ? 'Playing' : player.shown ? 'Paused' : 'Ready',
+  );
+
+  // What is kept to play offline. Read at start and again when the song changes (a played song may have been kept).
+  let cache = $state<AudioCacheDto | null>(null);
+  $effect(() => {
+    void player.shown?.track.key;
+    void library.revision;
+    const b = library.backend;
+    if (b) void b.audioCacheGet().then((c) => (cache = c)).catch(() => {});
+  });
+  const size = (mb: number) => (mb >= 1024 ? `${+(mb / 1024).toFixed(1)} GB` : `${mb} MB`);
+  const keptLine = $derived(
+    !cache ? '' : cache.limitMb === 0 ? 'Off' : `${cache.songs} ${cache.songs === 1 ? 'song' : 'songs'} · ${size(cache.usedMb)}`,
+  );
+  const keptShare = $derived(cache && cache.limitMb > 0 ? Math.min(1, cache.usedMb / cache.limitMb) : 0);
 
   // The pill behind the chosen place slides to the next one. It is placed once without animating (so it does not
   // sweep in from the corner on load) and animates from then on; on a page that is no place (a search) it fades out.
@@ -48,19 +74,18 @@
 </script>
 
 {#if layout === 'rail'}
-  <!-- The sidebar: the name, the search, the four places, your playlists (Liked songs first) and Settings. It folds to icons. -->
+  <!-- The sidebar: the name, the four places, your library, your playlists and what is kept offline. It folds to icons. -->
   <nav class="rail side" aria-label="Main" data-layout="rail" data-folded={folded ? '' : undefined}>
     <div class="side-head">
-      <button class="rail-brand" title="Pyxee" aria-label="Pyxee, home" onclick={() => nav.go('home')}><Logo size={28} /><span class="side-word">Pyxee</span></button>
+      <button class="rail-brand" title="Pyxee" aria-label="Pyxee, home" onclick={() => nav.go('home')}>
+        <span class="side-logo"><Logo size={28} /></span>
+        <span class="side-id">
+          <span class="side-word">Pyxee</span>
+          <span class="side-status" data-state={status.toLowerCase()} aria-hidden="true"><i></i>{status}</span>
+        </span>
+      </button>
       <IconButton icon="panel" iconSize={18} label={folded ? 'Unfold the sidebar' : 'Fold the sidebar'} pressed={folded} onclick={() => prefs.setSideCollapsed(!folded)} />
     </div>
-    {#if folded}
-      <button class="rail-item side-search" title="Search" aria-label="Search" onclick={openSearch}>
-        <span class="rail-icon"><Icon name="search" size={20} /></span>
-      </button>
-    {:else}
-      <TopBar side />
-    {/if}
     <ul class="rail-list" bind:this={list}>
       {#each DESTINATIONS as it (it.route)}
         <li>
@@ -71,27 +96,56 @@
       {/each}
       <li class="rail-indicator" aria-hidden="true" data-shown={bar.shown} data-armed={bar.armed} style="--ind-y:{bar.y}px"></li>
     </ul>
-    <div class="side-lib" role="group" aria-label="Your playlists">
-      <p class="side-lib-head">Playlists</p>
-      <ul class="side-lib-list" data-scroll>
-        <li>
-          <button class="side-pl" title="Liked songs" aria-current={nav.route === 'library' && nav.libraryTab === 'liked' ? 'page' : undefined} onclick={showLiked}>
-            <span class="side-pl-art side-pl-liked"><Icon name="heart" size={18} /></span>
-            <span class="side-pl-text"><span class="side-pl-name">Liked songs</span><span class="side-pl-sub nums">{library.snapshot.likedKeys.length} {library.snapshot.likedKeys.length === 1 ? 'song' : 'songs'}</span></span>
-          </button>
-        </li>
-        {#each library.playlists as p (p.id)}
+    <div class="side-scroll" data-scroll>
+      <div class="side-lib" role="group" aria-label="Your playlists">
+        <div class="side-lib-top">
+          <p class="side-lib-head">Playlists</p>
+          <IconButton icon="plus" iconSize={18} label="Create a new playlist" disabled={!library.backend} onclick={newPlaylist} />
+        </div>
+        <ul class="side-lib-list" use:flipList>
+          {#each SHELVES as sh (sh.tab)}
+            <li>
+              <button class="side-pl side-shelf" title={sh.label} aria-current={onShelf(sh.tab) ? 'page' : undefined} onclick={() => showShelf(sh.tab)}>
+                <span class="side-pl-art side-shelf-art" data-shelf={sh.tab}><Icon name={sh.icon} size={18} fill={sh.tab === 'liked'} /></span>
+                <span class="side-pl-text">
+                  <span class="side-pl-name">{sh.label}</span>
+                  {#if sh.tab === 'liked'}<span class="side-pl-sub nums">{likedCount} {likedCount === 1 ? 'song' : 'songs'}</span>{/if}
+                </span>
+              </button>
+            </li>
+          {/each}
+          {#each library.playlists as p (p.id)}
+            <li>
+              <button class="side-pl" title={p.name} aria-current={nav.route === 'playlist' && nav.playlistId === p.id ? 'page' : undefined} onclick={() => nav.openPlaylist(p.id)}>
+                <span class="side-pl-art"><Thumb src={p.thumbnail} seed={`playlist:${p.id}`} size={40} fill rounded="r-sm" /></span>
+                <span class="side-pl-text"><span class="side-pl-name" dir="auto">{p.name}</span><span class="side-pl-sub nums">{p.trackCount} {p.trackCount === 1 ? 'song' : 'songs'}</span></span>
+              </button>
+            </li>
+          {/each}
           <li>
-            <button class="side-pl" title={p.name} aria-current={nav.route === 'playlist' && nav.playlistId === p.id ? 'page' : undefined} onclick={() => nav.openPlaylist(p.id)}>
-              <span class="side-pl-art"><Thumb src={p.thumbnail} seed={`playlist:${p.id}`} size={40} fill rounded="r-sm" /></span>
-              <span class="side-pl-text"><span class="side-pl-name" dir="auto">{p.name}</span><span class="side-pl-sub nums">{p.trackCount} {p.trackCount === 1 ? 'song' : 'songs'}</span></span>
+            <button class="side-pl side-new" title="Create playlist" onclick={newPlaylist} disabled={!library.backend}>
+              <span class="side-pl-art side-new-art"><Icon name="plus" size={18} /></span>
+              <span class="side-pl-text"><span class="side-pl-name">Create playlist</span></span>
             </button>
           </li>
-        {/each}
-      </ul>
+        </ul>
+      </div>
     </div>
-    <button class="rail-item rail-settings" title="Settings" onclick={() => (nav.themeSheetOpen = true)}>
-      <span class="rail-icon"><Icon name="settings" size={20} /></span><span class="rail-label">Settings</span>
-    </button>
+    <div class="side-foot">
+      <button class="side-kept" title="Offline songs" data-online={network.online} onclick={() => showShelf('downloads')} aria-current={onShelf('downloads') ? 'page' : undefined}>
+        <span class="side-kept-icon"><Icon name={network.online ? 'download' : 'offline'} size={18} /></span>
+        <span class="side-kept-text">
+          <span class="side-kept-label">{network.online ? 'Offline songs' : "You're offline"}</span>
+          {#if keptLine}<span class="side-kept-sub nums">{keptLine}</span>{/if}
+          {#if keptShare > 0}<span class="side-kept-meter" aria-hidden="true"><i style="transform: scaleX({keptShare})"></i></span>{/if}
+        </span>
+      </button>
+      <button class="rail-item side-foot-item" title="Settings" onclick={() => (nav.themeSheetOpen = true)}>
+        <span class="rail-icon"><Icon name="settings" size={20} /></span><span class="rail-label">Settings</span>
+      </button>
+      <button class="rail-item side-foot-item" title="About" onclick={() => (nav.aboutOpen = true)}>
+        <span class="rail-icon"><Icon name="info" size={20} /></span><span class="rail-label">About</span>
+      </button>
+    </div>
   </nav>
 {/if}

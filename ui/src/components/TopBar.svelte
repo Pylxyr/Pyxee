@@ -4,9 +4,9 @@
   import Icon from './Icon.svelte';
   import IconButton from './IconButton.svelte';
 
-  // The search box is the same place at every window size: the top of the page. Narrow windows, which have no tabs,
-  // also keep the Settings button here.
-  let { showSettings = false, side = false }: { showSettings?: boolean; side?: boolean } = $props();
+  // The search box is the same place at every window size: the top of the page. A narrow window keeps Settings at its end;
+  // a wide window's bar has Back and Forward before it and runs over the page and the panel beside it (Settings is in the sidebar).
+  let { wide = false }: { wide?: boolean } = $props();
 
   let text = $state(search.query);
   let active = $state(-1);
@@ -50,8 +50,14 @@
   }
 </script>
 
-<header class={side ? 'topbar topbar-side' : 'topbar page-pad'}>
-  <form class={side ? 'relative min-w-0 flex-1' : 'relative min-w-0 max-w-xl flex-1 2xl:max-w-3xl'} role="search" onsubmit={submit}>
+<header class={wide ? 'topbar topbar-wide' : 'topbar page-pad'}>
+  {#if wide}
+    <div class="topbar-history">
+      <IconButton icon="back" iconSize={20} label="Back" disabled={!nav.canBack} onclick={() => nav.back()} />
+      <IconButton icon="forward" iconSize={20} label="Forward" disabled={!nav.canForward} onclick={() => nav.forward()} />
+    </div>
+  {/if}
+  <form class="topbar-search relative min-w-0 max-w-xl flex-1 2xl:max-w-3xl" role="search" onsubmit={submit}>
     <div class="search-box">
       <Icon name="search" size={18} />
       <input
@@ -70,7 +76,7 @@
         onfocus={() => clearTimeout(blurTimer)}
         onblur={() => (blurTimer = setTimeout(() => search.clearSuggestions(), 120))}
         class="search-input min-w-0 flex-1 bg-transparent text-fg outline-none placeholder:text-muted"
-        placeholder={side ? 'Search' : 'Search songs, albums, artists'}
+        placeholder="Search songs, albums, artists"
         aria-label="Search"
       />
       <kbd class="search-kbd" aria-hidden="true">/</kbd>
@@ -94,7 +100,5 @@
       </ul>
     {/if}
   </form>
-  {#if showSettings}
-    <IconButton icon="settings" label="Settings" size="lg" onclick={() => (nav.themeSheetOpen = true)} />
-  {/if}
+  {#if !wide}<IconButton icon="settings" label="Settings" size="lg" class="topbar-settings" onclick={() => (nav.themeSheetOpen = true)} />{/if}
 </header>

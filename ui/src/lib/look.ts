@@ -23,8 +23,8 @@ export const SURFACES = [
 ] as const satisfies readonly LookOption<string>[];
 
 export const PANELS = [
+  { id: 'docked', label: 'Docked', hint: 'In wide windows, one surface cut by thin lines, with no gaps (the default).' },
   { id: 'floating', label: 'Floating', hint: 'In wide windows the sidebar, page, panel and player bar are separate cards with room between them.' },
-  { id: 'docked', label: 'Docked', hint: 'In wide windows, one surface cut by thin lines, with no gaps.' },
 ] as const satisfies readonly LookOption<string>[];
 
 export const COVERS = [
@@ -68,7 +68,7 @@ export interface Look {
   tune: Tune;
 }
 
-export const DEFAULT_LOOK: Look = { corners: 'round', surfaces: 'vivid', panels: 'floating', covers: 'rounded', hero: 'blur', tune: 'cover' };
+export const DEFAULT_LOOK: Look = { corners: 'round', surfaces: 'vivid', panels: 'docked', covers: 'rounded', hero: 'blur', tune: 'cover' };
 
 const CHOICES: { [K in keyof Look]: readonly { id: Look[K] }[] } = {
   corners: CORNERS,

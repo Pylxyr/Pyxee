@@ -108,17 +108,45 @@ describe('App shell', () => {
     expect(screen.getByRole('button', { name: 'Settings' })).toBeTruthy();
   });
 
-  it('wide layout puts the wordmark, the four destinations and Settings in a sidebar, the search on top and the player along the bottom', async () => {
+  it('wide layout puts the wordmark, the four destinations, your playlists, Settings and About in a sidebar, Back, Forward and the search on top and the player along the bottom', async () => {
     setWide(true);
     await openApp();
     const rail = screen.getByRole('navigation', { name: 'Main' });
     expect(rail.getAttribute('data-layout')).toBe('rail');
-    expect(rail.textContent).toMatch(/Home.*Explore.*Library.*Queue.*Settings/);
+    expect(rail.textContent).toMatch(/Pyxee.*Home.*Explore.*Library.*Queue.*Playlists.*Liked songs.*Recently played.*On this device.*Create playlist.*Offline songs.*Settings.*About/);
     expect(rail.querySelector('[aria-current="page"]')?.textContent).toContain('Home');
-    expect(within(rail).getByRole('button', { name: 'Settings' })).toBeTruthy();
-    expect(screen.getByRole('combobox', { name: 'Search' })).toBeTruthy();
+    expect(within(rail).getByRole('group', { name: 'Your playlists' })).toBeTruthy();
+    expect(within(rail).getByRole('button', { name: 'Create a new playlist' })).toBeTruthy();
+    const top = screen.getByRole('banner');
+    expect(within(top).getByRole('combobox', { name: 'Search' })).toBeTruthy();
+    expect(within(top).queryByRole('button', { name: 'Settings' })).toBeNull();
     expect(screen.getAllByRole('navigation', { name: 'Main' })).toHaveLength(1);
     expect(screen.getByRole('region', { name: 'Player' })).toBeTruthy();
+    // Back and Forward walk the pages that were opened, the library's shelves included.
+    const back = within(top).getByRole('button', { name: 'Back' }) as HTMLButtonElement;
+    const forward = within(top).getByRole('button', { name: 'Forward' }) as HTMLButtonElement;
+    await fireEvent.click(within(rail).getByRole('button', { name: 'Explore' }));
+    await fireEvent.click(within(rail).getByRole('button', { name: /^Recently played/ }));
+    await waitFor(() => expect(nav.route).toBe('library'));
+    expect(nav.libraryTab).toBe('history');
+    expect(back.disabled).toBe(false);
+    await fireEvent.click(back);
+    await waitFor(() => expect(nav.route).toBe('explore'));
+    expect(forward.disabled).toBe(false);
+    await fireEvent.keyDown(window, { key: 'ArrowLeft', altKey: true });
+    await waitFor(() => expect(nav.route).toBe('home'));
+    await fireEvent.click(forward);
+    await waitFor(() => expect(nav.route).toBe('explore'));
+    await fireEvent.mouseUp(window, { button: 4 });
+    await waitFor(() => expect(nav.route).toBe('library'));
+    expect(nav.libraryTab).toBe('history');
+    expect(forward.disabled).toBe(true);
+    // Settings and About sit at the foot of the sidebar and open their sheets.
+    await fireEvent.click(within(rail).getByRole('button', { name: 'About' }));
+    expect(await screen.findByRole('dialog', { name: 'About Pyxee' })).toBeTruthy();
+    nav.aboutOpen = false;
+    await fireEvent.click(within(rail).getByRole('button', { name: 'Settings' }));
+    expect(nav.themeSheetOpen).toBe(true);
   });
 
   it('the wide layout shows what plays on the deck (transport, seek) and Up next in the lane, with a way to play from it', async () => {
@@ -129,8 +157,8 @@ describe('App shell', () => {
     expect(within(deck).getByRole('button', { name: 'Previous' })).toBeTruthy();
     expect(within(deck).getByRole('slider', { name: 'Seek' })).toBeTruthy();
     const lane = await screen.findByTestId('queue-lane');
-    expect(within(lane).getByText('Up next')).toBeTruthy();
-    await fireEvent.click(within(lane).getByRole('button', { name: /^Paper Planes/ }));
+    expect(within(lane).getByRole('tab', { name: 'Up next queue' }).getAttribute('aria-selected')).toBe('true');
+    await fireEvent.click(within(within(lane).getByRole('list', { name: 'Playing and up next' })).getByRole('button', { name: /^Paper Planes/ }));
     await waitFor(() => expect(player.shown?.track.title).toBe('Paper Planes'));
     await fireEvent.click(within(lane).getByRole('button', { name: 'Open queue' }));
     expect(nav.route).toBe('queue');

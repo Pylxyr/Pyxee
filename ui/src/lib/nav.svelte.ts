@@ -35,6 +35,17 @@ export interface MenuPoint {
 /** Pages in the order they sit in: a page after the current one slides in from the right, before it from the left. */
 const ORDER: Route[] = ['home', 'explore', 'library', 'playlist', 'artist', 'release', 'queue', 'search'];
 
+/** Where the person was: the page and what it was showing, so Back and Forward can return to it. */
+interface Visit {
+  route: Route;
+  libraryTab: LibraryTab;
+  playlistId: number | null;
+  artist: { name: string; id: string | null } | null;
+  release: { id: string; title: string; subtitle: string; thumbnail: string | null; artist: string } | null;
+}
+/** How many pages Back remembers. */
+const HISTORY_MAX = 50;
+
 class NavStore {
   route = $state<Route>('home');
   query = $state('');
@@ -59,6 +70,8 @@ class NavStore {
   laneHidden = $state(false);
   queueDrawer = $state(false);
   themeSheetOpen = $state(false);
+  /** The About sheet (the sidebar's About). */
+  aboutOpen = $state(false);
   sleepSheetOpen = $state(false);
   /** The theme editor (opened from the Settings sheet). */
   themeEditorOpen = $state(false);
@@ -72,13 +85,57 @@ class NavStore {
   /** The artist page: who it is for, by name (a song's artist is only text) and, once known, by YouTube Music's id. */
   artist = $state.raw<{ name: string; id: string | null } | null>(null);
 
+  /** The pages before this one (Back) and those left with Back (Forward). */
+  #back = $state.raw<Visit[]>([]);
+  #forward = $state.raw<Visit[]>([]);
+  get canBack() {
+    return this.#back.length > 0;
+  }
+  get canForward() {
+    return this.#forward.length > 0;
+  }
+  #visit(): Visit {
+    return { route: this.route, libraryTab: this.libraryTab, playlistId: this.playlistId, artist: this.artist, release: this.release };
+  }
+  #restore(v: Visit) {
+    this.libraryTab = v.libraryTab;
+    this.playlistId = v.playlistId;
+    this.artist = v.artist;
+    this.release = v.release;
+  }
+  #remember() {
+    this.#back = [...this.#back, this.#visit()].slice(-HISTORY_MAX);
+    this.#forward = [];
+  }
+  /** Back to the page before (the toolbar's arrow, Alt+Left, the mouse's back button). */
+  back() {
+    const to = this.#back.at(-1);
+    if (!to) return;
+    this.#back = this.#back.slice(0, -1);
+    this.#forward = [...this.#forward, this.#visit()];
+    this.#show(to.route, () => this.#restore(to), undefined, false);
+  }
+  /** And forward again to the page Back left. */
+  forward() {
+    const to = this.#forward.at(-1);
+    if (!to) return;
+    this.#forward = this.#forward.slice(0, -1);
+    this.#back = [...this.#back, this.#visit()].slice(-HISTORY_MAX);
+    this.#show(to.route, () => this.#restore(to), undefined, false);
+  }
+
   /** True while a view transition carries the cover into (or out of) Now Playing; its own slide then stands down. */
   morphing = $state(false);
   /** A hand (or the spring it let go into) is moving Now Playing: the sheet drag of `sheet.ts`. Opening and closing by button wait for it. */
   sheetBusy = $state(false);
 
   /** Shows a page, sliding it past the old one along the axis the pages are ordered on. */
-  #show(route: Route, before?: () => void, shared?: { before: () => void; during: () => void; after: () => void }) {
+  #show(route: Route, before?: () => void, shared?: { before: () => void; during: () => void; after: () => void }, remember = true) {
+    if (route === this.route && !(route === 'playlist' || route === 'artist' || route === 'release')) {
+      before?.();
+      return;
+    }
+    if (remember) this.#remember();
     if (route === this.route) {
       before?.();
       return;
@@ -137,6 +194,7 @@ class NavStore {
   openArtist(name: string, id: string | null = null) {
     const show = () => (this.artist = { name, id });
     if (this.nowPlayingOpen) {
+      this.#remember();
       show();
       this.closeNowPlaying('artist');
     } else {

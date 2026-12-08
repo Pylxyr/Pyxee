@@ -17,17 +17,26 @@ handover, prefetch, radio) so the real state machine drives the UI. Demo tracks 
 
 ## Layout
 The **sidebar** on the left, the **page** in the middle, the **panel** on the right and the **player bar** along the bottom.
-- **Wide (>= 900 px)**: the sidebar is 268 px: the name, the search box (`/` focuses it), the four places as rows (icon and name),
-  **Playlists** (Liked songs first, then your playlists with their covers; a click opens them) and Settings at the bottom. The toggle
-  beside the name folds it to 76 px of icons and covers (kept in `prefs.sideCollapsed`; the search icon and `/` unfold it again). Nothing
-  sits above the page. From 1440 px the panel (22 vw, 320 to 480 px) is **Now playing**: a large cover, the song and artist, then Up next
-  as a scrolling list with **Open queue**; before 1440 px the queue button opens the same panel as a drawer. The player bar has three parts: the
-  transport on the left (shuffle, previous, play, next, repeat); the display in the middle (the cover, the song and its artist with the
-  like button, and the seek line between its two times under them); lyrics, queue, volume and Expand on the right (volume goes under 1100 px,
-  the whole right group under 980 px). Before anything plays the bar says so and keeps its height.
+- **Wide (>= 900 px)**: the sidebar is 268 px: the name with what the player is doing under it (Ready, Playing, Paused, or Offline
+  when the PC has no connection), the four places as rows (icon and name), **Playlists** with a + to make one (Liked songs with its count, Recently played and On
+  this device, each opening Library on that tab; then your playlists with their covers and **Create playlist**) and, at the foot,
+  **Offline songs** (how many songs are kept and how much room they take, with a meter of the limit; it opens Library > Offline),
+  **Settings** and **About** (the version, the licence and what Pyxee keeps to itself: `AboutSheet.svelte`).
+  The toggle beside the name folds it to 76 px of icons and covers (kept in `prefs.sideCollapsed`). The **top bar** runs over the page
+  and the panel: **Back** and **Forward** (also Alt+Left, Alt+Right and the mouse's side buttons; `nav.back()`/`nav.forward()` keep
+  up to 50 pages with what each showed), the search box (`/` or Ctrl+K focuses it). From 1440 px the panel (22 vw, 320 to 480 px) has three
+  tabs (`Stage.svelte`, arrow keys move between them): **Queue** (the song that plays first, numbered 1 and marked, then what comes
+  next, each with its cover and length; **Open queue** opens the Queue page), **Lyrics** (the lyrics, following the song) and **About**
+  (a few lines about the artist when YouTube Music has them, `lib/about.svelte.ts`: asked once per artist, only while that tab is
+  open, never for a file on this PC); before 1440 px the queue button opens the same panel as a drawer. The player bar has
+  three parts: on the left the cover, the song over its artist, the heart, + (add it to a playlist), Lyrics and the queue; in the middle the transport (shuffle,
+  previous, a big round play, next, repeat) over the seek line between its two times; on the right the output device (a pill with its
+  name, the same choice as Settings > Playback), volume, full screen, the mini player (in the app) and Expand. The device's name goes
+  under 1400 px and the device under 1200 px, Lyrics under 1100 px, the whole right group under 980 px. Before anything plays the bar
+  says so and keeps its height.
 - **Narrow**: page, with the navigation island floating over it, then the dock (a one-line player with the seek line along
   its top edge). The search box and Settings are at the top of the page.
-- **Home**: the top card (what plays, or the last song), **Recently played** and **On repeat** (see *Identity* below).
+- **Home**: the featured banner (what plays, a mix of your songs, today's playlists), **Made for you**, **Recently played** and **On repeat** (see *Identity* below).
 Page margins grow at 1600 and 1920 px, and Now Playing has no width cap (a bigger cover and a wider queue column at 1280 and 1536 px).
 Click the cover (deck or dock) to open Now Playing (Up next / Lyrics / Related). The Lyrics tab follows the song line by line; a line whose lyrics carry word timing (enhanced LRC, `<mm:ss.xx>` before each word) lights up word by word (`lyrics.words`, one timer for the next word or line, whichever is first). LRCLIB only gives line timing, so word timing comes from a lyrics file beside a song on this PC (`Song.lrc` next to `Song.flac`, UTF-8, at most 512 KiB, read before the network is asked). Under its seek bar a small chip names the codec and bitrate of the stream that is playing (`Opus · 139 kbps`); the app reports it once the stream has opened (`stream-quality`, from what the source resolved), and no chip is shown until then. The same four destinations (`lib/destinations.ts`)
 feed the sidebar (`Navigation.svelte`) and the navigation island (`Island.svelte`).
@@ -110,7 +119,7 @@ is swallowed, so the row is not pressed again). On the seek bar the arrows move 
 it was put until the player's position reaches it, and the time labels show where it is held. Global media keys come with SMTC in milestone 6.
 
 ## Identity: Sidebar, Page, Player bar
-- **Navigation** is the sidebar in wide windows and the navigation island in narrow ones (see Layout); a pill behind the chosen place slides from one to the next (`.rail-indicator`: a transform only; every place is the same height). Search is in the sidebar in wide windows and at the top of the
+- **Navigation** is the sidebar in wide windows and the navigation island in narrow ones (see Layout); a pill behind the chosen place slides from one to the next (`.rail-indicator`: a transform only; every place is the same height). Search is on the top bar in wide windows and at the top of the
   page in narrow ones. Library sections and search filters are `Segmented` controls (plain tabs on a hairline, accent underline).
 - **Lists are tables.** `TrackList` draws the column names (#, Title, Artist, Time) and `TrackRow` the rows: place number (a play mark
   on hover, moving bars on the song that is playing), small cover, title, artist, length. The artist gets its own column when the
@@ -124,15 +133,22 @@ it was put until the player's position reaches it, and the time labels show wher
   tabular figures. Scripts the face does not cover fall back to the system's.
 - **Stage** is the layout of a wide window: the window is a canvas (the theme's background with one soft pool of the playing cover's colour,
   `--canvas-tint`, set by `App.svelte`; Home sets `--page-tint` from its own top card while nothing plays) and the chrome floats on it as
-  three raised pieces with big corners and no page box between them: the **sidebar** on the left (`Navigation layout="rail"`: the name, the
-  search box (`/` focuses it), Home, Explore, Library and Queue as rows, your playlists and Settings; a pill behind the chosen row slides with one
-  transform), the **player bar** along the bottom (see below) and, from 1440 px, the **Now playing panel** on the right. The page's content is one centred column (max 1220 px; 1560 px from a 2200 px window, 1880 px from 3000 px and 2200 px from 4000 px, so an ultrawide or a 4K screen at 100 % is not a strip in the middle) straight on the canvas. In a
+  three raised pieces with big corners and no page box between them: the **sidebar** on the left (`Navigation layout="rail"`: the name, Home, Explore, Library and Queue as rows, your playlists, what is kept
+  offline, Settings and About; a pill behind the chosen row slides with one transform), the **top bar** over the page (Back, Forward and the search
+  box), the **player bar** along the bottom (see below) and, from 1440 px, the **Now playing panel** on the right. The page's content is one centred column (max 1220 px; 1560 px from a 2200 px window, 1880 px from 3000 px and 2200 px from 4000 px, so an ultrawide or a 4K screen at 100 % is not a strip in the middle) straight on the canvas. In a
   narrow window the navigation island holds the four places, Settings sits beside Search and the mini player is a floating strip at the foot.
-- **Home** leads with the song as a poster (`.hero`): a large cover and, beside its foot, the title set large (up to 116 px, two
-  lines, scaled by the width and height of the window), the artist, whether it plays, and the ways in: Resume/Pause, Liked songs (with
-  the count), Surprise me (a radio from one of your songs at random) and More. Then **Recently played** (one shelf of covers: the
-  songs you played last, without the one in the top card; History opens Library > History, Play recent queues them; in a narrow
-  column it is rows) and **On repeat** (a numbered chart of what you play most and like, without what is already above; two columns
+- **Home** leads with a **banner** (`section.banner`, a carousel: arrows, dots, and a slide that comes in from the side it was
+  turned to). Its first slide is the song (what plays, or the last one): the title set large, the artist, whether it plays, and the
+  ways in: Resume/Pause, Save (likes the song), Liked songs (with the count), Surprise me (a radio from one of your songs at random)
+  and More. With four or more songs you come back to, the next slide is **Your mix** (the covers as a mosaic, Play and Shuffle); then
+  up to four of **today's featured playlists**, each with why it is there and Play now. **Made for you** is a row of picture cards
+  with the rest of them (title and reason over the cover, a round play button). Featured playlists (`lib/featured.ts`,
+  `featured.svelte.ts`) are picked on this PC: once a day YouTube Music's genre list and the pages of its first 12 genres are read
+  (as Explore reads them) and kept in `pyxee.featured`; your history, read from this PC, weighs each artist (a play counts half as
+  much every two weeks), a genre scores by the artists of yours on its page, and the playlists are dealt from the genre of the song
+  playing now, then the genres you play most, in an order that changes each day. Nothing about you is sent. Then **Recently played**
+  (a table: # / Title / Artist / Time, the songs you played last without the one on the banner; See all opens Library > History, Play
+  recent queues them, the row menu can take a song out of the history) and **On repeat** (a numbered chart of what you play most and like, without what is already above; two columns
   when the page is 820 px wide or more). Nothing is listed twice on the page, and nothing on it scrolls sideways except the shelves
   (their bleed is `--bleed`, the page's own padding). The look chosen in Settings (blur, aurora, gradient, vinyl) paints behind the
   top card, faded out on every side. **Clicking a song on Home or in an Explore shelf starts a radio from it** (`playPick` in
@@ -145,8 +161,8 @@ it was put until the player's position reaches it, and the time labels show wher
   Ink; OLED black; Deep blue; Graphite and gold) and five light ones (Daylight, the default: warm paper, vermilion `#a63d12`; Frost; Sky;
   Rose; Mint). A theme saved by an older version that is gone now moves to the nearest kept one of the same scheme (`RETIRED_THEMES`). The logo keeps its own red; the UI accent does
   not (a test keeps the defaults away from YouTube red). Covers have a small corner like a record sleeve; buttons and chips are pills.
-- **The player bar** has three parts: the transport, a display with the cover, the song over its artist, its like and the seek line
-  between its two times, then lyrics, queue, volume and expand. The Now playing panel's cover steps back while paused and springs
+- **The player bar** has three parts: the song (cover, title over artist, heart, +, lyrics, queue), the transport with a big round play
+  button over the seek line and its two times, then the output device, volume, full screen, the mini player and expand. The Now playing panel's cover steps back while paused and springs
   forward when the song goes on.
 
 ## Design tokens
@@ -390,6 +406,12 @@ ends by itself, moves only `transform` or `opacity`, does nothing while a song p
   **not** by a CSS scroll-driven animation (`animation-timeline`): such an animation is reported as running by
   `document.getAnimations()` for as long as the page exists, which would break `animations=0` while a song plays. It works on
   WebKitGTK too. Forced colours: not drawn (the header keeps its hairline).
+- **Shell motion** (`app.css`, *The 0.10 shell*). All of it one-shot, transform and opacity only: the banner's slides come in from the side
+  they were turned to (`slide-from-right`/`slide-from-left`), the panel's tabs with `face-in` (360 ms); a new playlist in the sidebar, a row arriving in the panel's Up next and the About
+  text rise in once (`rise-in`); buttons on the player bar, the sidebar's rows and the hero's buttons press in (70 ms) and spring back
+  (`--spring-pop`); cards lift under the pointer while their cover zooms slightly and the round play button grows in; the top bar's Settings cog (narrow windows)
+  turns a sixth on hover and Create playlist's plus a quarter. Nothing repeats: the playing marks are still bars (`PlayingMark`), so a
+  song that plays draws no frames of its own (`css-budget.test.ts`).
 - **Failure nudge** (`.fail-in`, on the failure line of the deck, the dock and Now Playing). When a song fails, its message arrives with a
   short shake that settles (360 ms, `transform` and `opacity`, no fill) instead of just swapping the text, so a failure is felt
   as well as read. It runs when the message appears, once. Reduced motion: the message simply appears.
@@ -460,4 +482,4 @@ Checked with `capture.mjs --layout` (see `docs/development.md`) at 720p, 1080p, 
 strip, and on ultrawides. Now Playing keeps its cover and queue together in the middle from a 2400 px window (at most
 2600 px across), and from 2200 x 1300 its cover grows to 54rem / 58 % of the height. A window 720 to 1023 px wide and at
 most 760 px tall (a quarter snap) puts the queue beside the cover instead of below it. A window at most 700 px tall
-tightens the sidebar's rows so Your playlists keeps room above Settings.
+tightens the sidebar's rows so Playlists keeps room above Offline songs, Settings and About.
