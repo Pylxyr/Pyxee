@@ -792,11 +792,11 @@ describe('search', () => {
     await waitFor(() => expect(player.state.queue).toHaveLength(3));
   });
 
-  it('a name with no artist on YouTube Music falls back to searching that name\'s songs', async () => {
+  it('a name with no artist on YouTube Music falls back to the artists a search finds for it, not to songs', async () => {
     mock.artistFound = null;
     await goToLowtide();
     await waitFor(() => expect(search.query).toBe('Lowtide'));
-    expect(search.filter).toBe('songs');
+    expect(search.filter).toBe('artists');
     expect(nav.route).toBe('search');
     expect(mock.artistCalls).toEqual([]);
   });
@@ -818,11 +818,30 @@ describe('search', () => {
     await screen.findByTestId('artist-page');
   });
 
-  it('a failed artist page can show the artist\'s songs in a search instead', async () => {
+  it('a failed artist page can search for the artist instead', async () => {
     mock.artistFailure = { kind: 'offline', message: 'You are offline' };
     await goToLowtide();
-    await fireEvent.click(await screen.findByRole('button', { name: 'Search their songs instead' }));
+    await fireEvent.click(await screen.findByRole('button', { name: 'Search for the artist instead' }));
     await waitFor(() => expect(search.query).toBe('Lowtide'));
+    expect(search.filter).toBe('artists');
+  });
+
+  it('Go to artist on a credit of several artists shows the artists found, and one opens its own page by its id', async () => {
+    await openApp();
+    await typeAndSubmit('parade');
+    await fireEvent.click(await screen.findByRole('button', { name: 'More options for Low Light Parade' }));
+    await fireEvent.click(await screen.findByRole('button', { name: 'Go to artist' }));
+    await waitFor(() => expect(search.query).toBe('Wren & Co.'));
+    expect(search.filter).toBe('artists');
+    expect(nav.route).toBe('search');
+    // No lookup of the whole credit as if it were one name.
+    expect(mock.artistFindCalls).toEqual([]);
+    const faces = await screen.findByRole('list', { name: 'Artists' });
+    await fireEvent.click(within(faces).getByRole('button', { name: 'Open Wren & Co.' }));
+    await screen.findByTestId('artist-page');
+    expect(nav.route).toBe('artist');
+    expect(mock.artistCalls).toEqual(['UC-wren-co-']);
+    expect(mock.artistFindCalls).toEqual([]);
   });
 
   it('an album result opens its page, with its songs, artist and year', async () => {
@@ -858,9 +877,9 @@ describe('search', () => {
     expect(videos.title).toMatch(/not available/i);
     expect((screen.getByRole('button', { name: 'Albums' }) as HTMLButtonElement).disabled).toBe(false);
     await fireEvent.click(screen.getByRole('button', { name: 'Artists' }));
-    // Artists come as faces: each one shows that artist's songs.
+    // Artists come as faces: each one opens that artist's page.
     const faces = await screen.findByRole('list', { name: 'Artists' });
-    expect(within(faces).getAllByRole('button', { name: /^Show songs by / }).length).toBeGreaterThan(0);
+    expect(within(faces).getAllByRole('button', { name: /^Open / }).length).toBeGreaterThan(0);
     expect(screen.getByRole('button', { name: 'Artists' }).getAttribute('aria-pressed')).toBe('true');
   });
 

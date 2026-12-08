@@ -22,6 +22,7 @@
   import { coverColorsOf } from '$lib/covercolors.svelte';
   import { heroTones } from '$lib/color';
   import { playWithRelated } from '$lib/radio';
+  import { openArtistResult } from '$lib/actions';
   import Icon from '../components/Icon.svelte';
 
   const labels: Record<SearchFilterDto, string> = {
@@ -166,10 +167,10 @@
             {#each search.items as item (item.type === 'artist' ? item.key : '')}
               {#if item.type === 'artist'}
                 <li use:reveal>
-                  <button class="portrait" aria-label="Show songs by {item.name}" onclick={() => search.run(item.name, 'songs')}>
+                  <button class="portrait" aria-label="Open {item.name}" onclick={() => openArtistResult(item)}>
                     <span class="portrait-face"><Thumb src={item.thumbnail} seed={item.key} size={160} fill rounded="r-full" /></span>
                     <span class="trow-title block" dir="auto">{@render marked(item.name)}</span>
-                    <span class="trow-artist block">Show songs</span>
+                    <span class="trow-artist block">Artist</span>
                   </button>
                 </li>
               {/if}
@@ -185,12 +186,12 @@
               <TrackRow track={t} index={i} {mark} onplay={() => (search.listLink ? player.playTracks(listTracks, i) : player.playTracks([t]))} />
             {:else if item.type === 'artist'}
               <li class="trow" use:reveal>
-                <button class="trow-main" onclick={() => search.run(item.name, 'songs')}>
+                <button class="trow-main" aria-label="Open {item.name}" onclick={() => openArtistResult(item)}>
                   <span class="trow-idx" aria-hidden="true"></span>
                   <Thumb src={item.thumbnail} seed={item.key} size={40} rounded="r-full" />
                   <span class="trow-text">
                     <span class="trow-title" dir="auto">{@render marked(item.name)}</span>
-                    <span class="trow-artist">Artist · show songs</span>
+                    <span class="trow-artist">Artist</span>
                   </span>
                   <span></span>
                 </button>

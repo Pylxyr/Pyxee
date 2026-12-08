@@ -1,6 +1,7 @@
 import type { WindowTint } from './color';
 import type { Backend } from './backend';
 import { MockLibrary } from './mock-library';
+import { artistNames } from './featured';
 import type { CommandDto } from './bindings/CommandDto';
 import type { EntryDto } from './bindings/EntryDto';
 import type { PlayerStateDto } from './bindings/PlayerStateDto';
@@ -612,7 +613,12 @@ export class MockBackend extends MockLibrary implements Backend {
     const hits = DEMO_TRACKS.filter((t) => `${t.title} ${t.artist}`.toLowerCase().includes(q));
     let items: SearchItemDto[];
     if (filter === 'artists') {
-      items = [...new Set(hits.map((t) => t.artist))].map((name) => ({ type: 'artist', key: `demo-artist:${name}`, name, thumbnail: null }));
+      // Like YouTube Music, a credit of several artists finds each of them.
+      const names = artistNames(q);
+      const found = DEMO_TRACKS.filter((t) => hits.includes(t) || artistNames(t.artist).some((a) => names.includes(a)));
+      items = [...new Set(found.map((t) => t.artist))].map((name) => ({
+        type: 'artist', key: `yt-channel:UC-${name.toLowerCase().replace(/\W+/g, '-')}`, name, thumbnail: null,
+      }));
     } else if (filter === 'albums') {
       items = [...new Set(hits.map((t) => t.artist))].map((artist, i) => ({
         type: 'album', key: `yt-album:OLAK5uy_demo${i}`, title: `${artist} essentials`, artist, subtitle: 'Album • 2024', thumbnail: null,

@@ -3,7 +3,7 @@
   import { nav } from '$lib/nav.svelte';
   import { player } from '$lib/player.svelte';
   import { snackbar } from '$lib/snackbar.svelte';
-  import { searchArtist } from '$lib/actions';
+  import { findArtists } from '$lib/actions';
   import { playStation, playWithRelated } from '$lib/radio';
   import { messageOf, toSearchError } from '$lib/backend';
   import { Loaded } from '$lib/loaded.svelte';
@@ -22,7 +22,8 @@
   import { usePageTint } from '$lib/pagetint.svelte';
 
   // The page is made for one artist (App draws it again, from scratch, when another is opened). When only the name is
-  // known the id is looked up first; a name YouTube Music has no artist for shows that name's songs in a search instead.
+  // known the id is looked up first; a name YouTube Music has no artist for shows the artists a search finds
+  // for it instead, never a search for songs (whose titles may only share the name).
   const target = nav.artist;
   const name = target?.name ?? '';
   const source = new Loaded<ArtistDto | null>();
@@ -53,10 +54,10 @@
     void load();
   });
 
-  // No artist of that name: the search the app used before artist pages is what is left.
+  // No artist of that name: the artists a search finds for it, each opening its own page.
   const noArtist = $derived(source.loaded && !page);
   $effect(() => {
-    if (noArtist && nav.route === 'artist') searchArtist(name);
+    if (noArtist && nav.route === 'artist') findArtists(name);
   });
 
   const top = $derived(page?.top ?? []);
@@ -127,7 +128,7 @@
       <p class="t-strong">{name}'s page could not be opened.</p>
       <p class="muted mt-1">{source.error}</p>
       <Button class="mt-3" variant="primary" onclick={() => void load()}>Try again</Button>
-      <Button class="mt-3 ml-2" onclick={() => searchArtist(name)}>Search their songs instead</Button>
+      <Button class="mt-3 ml-2" onclick={() => findArtists(name)}>Search for the artist instead</Button>
     </div>
   {:else if !page}
     <Skeleton rows={8} />

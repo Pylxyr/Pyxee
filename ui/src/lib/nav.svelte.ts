@@ -183,6 +183,12 @@ class NavStore {
   go(route: Route) {
     if (route !== this.route) this.#show(route);
   }
+  /** Goes to a page; from Now Playing (which covers the pages) it closes onto that page, so nothing opens behind it. */
+  goOut(route: Route) {
+    if (!this.nowPlayingOpen) return this.go(route);
+    this.#remember();
+    this.closeNowPlaying(route);
+  }
   search(query: string) {
     this.query = query.trim();
     if (this.query) this.#show('search');

@@ -1,6 +1,7 @@
 import type { EntryDto } from './bindings/EntryDto';
 import type { TrackDto } from './bindings/TrackDto';
 import { messageOf } from './backend';
+import { creditedArtists } from './featured';
 import { titleOf } from './format';
 import { library } from './library.svelte';
 import { nav, type MenuExtra } from './nav.svelte';
@@ -76,18 +77,30 @@ export async function removeFromRecent(t: TrackDto) {
 }
 
 /**
- * Opens the artist's page. The page looks the artist up and, when YouTube Music has no artist of that name, shows the
- * artist's songs in a search instead (`searchArtist`). From Now Playing (which covers the page) it closes Now Playing
- * onto the page, so the choice is never made behind it.
+ * Opens the artist's page. A credit that names several artists ("Robin, HOYO-MiX & Chevy") is no one artist's name, so
+ * it shows the artists a search finds for it instead (`findArtists`), each of which opens its own page. A single name is
+ * looked up by the page, which falls back to the same artist results when YouTube Music has no artist of that name. From
+ * Now Playing (which covers the page) it closes Now Playing onto the page, so the choice is never made behind it.
  */
-export function goToArtist(artist: string) {
-  nav.openArtist(artist);
+export function goToArtist(credit: string) {
+  if (creditedArtists(credit).length > 1) findArtists(credit);
+  else nav.openArtist(credit.trim());
 }
 
-/** Shows the songs found for an artist's name, in the search page. */
-export function searchArtist(artist: string) {
-  nav.go('search');
-  void search.run(artist, 'songs');
+/** Shows the artists a search finds for a name or a credit, in the search page: each one opens its page. */
+export function findArtists(name: string) {
+  nav.goOut('search');
+  void search.run(name, 'artists');
+}
+
+/** The artist id a search result carries (`yt-channel:<id>`), so its page opens with no lookup by name. */
+export function artistIdOf(key: string): string | null {
+  return key.startsWith('yt-channel:') ? key.slice('yt-channel:'.length) || null : null;
+}
+
+/** Opens the page of an artist from the search results. */
+export function openArtistResult(item: { key: string; name: string }) {
+  nav.openArtist(item.name, artistIdOf(item.key));
 }
 
 /** The line a Recently played card adds to the song menu. */

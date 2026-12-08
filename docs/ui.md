@@ -222,17 +222,20 @@ The artist page's *Mix* and the release page's *Radio* use it.
 
 ## Artist page
 
-**Go to artist** (a song's menu, Now Playing's too) opens `Artist.svelte`. A song carries its artist only as text, so the page first asks
+**Go to artist** (a song's menu, Now Playing's too) opens `Artist.svelte`. A credit that names several artists ("Robin, HOYO-MiX & Chevy",
+split by `creditedArtists`) is no one artist's name: it goes straight to the search with the Artists filter for that credit (`findArtists`),
+which lists each of them. A song carries its artist only as text, so for a single name the page first asks
 `artist_find` for the channel id: it runs the songs search for that name and takes the artist of that name (compared without regard to
-case) from the rows' linked artist columns. No match: the page hands over to the old behaviour, the songs search for the name
-(`searchArtist`). With the id, `artist_get` browses the channel and `parse_artist` reads it: the header (name, the banner as the picture itself: asked for by width only, since a height or crop option makes YouTube's image service cut it to 12:5 around the middle, "monthly audience"),
+case) from the rows' linked artist columns. No match: the page hands over to the same Artists search for the name, never to a songs search
+(whose results only share words with the name). An artist in the search results (a face with the Artists filter, a row in All) opens that
+artist's page with the channel id its key carries (`yt-channel:<id>`, `artistIdOf`), with no lookup by name. With the id, `artist_get` browses the channel and `parse_artist` reads it: the header (name, the banner as the picture itself: asked for by width only, since a height or crop option makes YouTube's image service cut it to 12:5 around the middle, "monthly audience"),
 the Top songs rows, and each carousel by what its cards are (music video cards: songs; album, single and EP cards: a shelf of releases that
 play through their own playlist id; playlist cards: playlists; artist cards: "Fans might also like"), and the About text. The page opens
 with the picture (whole, at most 480 x 280 px) and the About text beside it (four lines, Show more), the text under the picture when the row
 is too narrow; a picture that does not load is taken away rather than left as an empty box. The banner address keeps only its width and
 quality: a `dc` option (`-dcGXOQaq0G`) makes the image service answer 400. A shelf the page
 lacks is simply not drawn. Opening a similar artist uses its id and skips the lookup. The page shows what it could not open with Try again
-and "Search their songs instead". The parser is tested on trimmed real captures (`crates/sources/src/testdata`).
+and "Search for the artist instead" (the same Artists search). The parser is tested on trimmed real captures (`crates/sources/src/testdata`).
 An artist page is kept in memory (`PageCache` in `crates/sources/src/pagecache.rs`, 64 pages): for 30 minutes it is shown without
 asking again, and for 24 hours it is shown instead of an error when YouTube cannot be reached, is limiting requests or refuses.
 The charts are kept the same way (8 countries).
