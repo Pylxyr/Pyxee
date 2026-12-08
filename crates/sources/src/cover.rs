@@ -20,9 +20,36 @@ pub fn is_cover_host(url: &str) -> bool {
     plain && SUFFIXES.iter().any(|s| host.ends_with(s))
 }
 
+/// Whether `url` is one of `YouTube`'s stills of a video (`https://i.ytimg.com/vi/<id>/hqdefault.jpg`, also `vi_webp`
+/// and the numbered hosts) rather than a cover chosen for the song. The same test as `pyxee_core::track::is_video_still`
+/// (the app crate checks that they agree).
+#[must_use]
+pub fn is_video_still(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix("https://") else {
+        return false;
+    };
+    let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
+    let ytimg = host == "ytimg.com" || host.ends_with(".ytimg.com");
+    ytimg && (path.starts_with("vi/") || path.starts_with("vi_webp/"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_video_still_is_not_a_chosen_cover() {
+        assert!(is_video_still(
+            "https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg"
+        ));
+        assert!(is_video_still(
+            "https://i9.ytimg.com/vi_webp/abcdefghijk/x.webp"
+        ));
+        assert!(!is_video_still(
+            "https://lh3.googleusercontent.com/a=w544-h544"
+        ));
+        assert!(!is_video_still("https://evil.example/i.ytimg.com/vi/x"));
+    }
 
     #[test]
     fn only_https_on_a_known_image_host_is_a_cover() {

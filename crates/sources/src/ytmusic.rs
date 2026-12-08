@@ -482,6 +482,13 @@ pub fn fetch_radio(endpoint: &str, id: &str, count: usize) -> Result<Vec<TrackIn
     Ok(pick_radio(parse_radio(&body)?, id, count))
 }
 
+/// The raw answer of `YouTube` Music's radio for the video `id`.
+pub fn post_radio(endpoint: &str, id: &str) -> Result<String, SourceError> {
+    let id =
+        plain_video_id(id).ok_or_else(|| SourceError::Failed("that is not a video id".into()))?;
+    post(endpoint, &radio_body(id, SystemTime::now()), "radio")
+}
+
 /// The rows of a radio answer in the order it lists them (it starts with the seed), each with whether it is a song.
 pub fn parse_radio(body: &str) -> Result<Vec<(TrackInfo, bool)>, SourceError> {
     let v: Value = serde_json::from_str(body).map_err(|e| SourceError::Parse(e.to_string()))?;
@@ -546,6 +553,68 @@ fn radio_row(row: &Value) -> Option<(TrackInfo, bool)> {
         },
         song,
     ))
+}
+
+/// The cover `YouTube` Music shows for the video `id` in a radio answer (whose first row is the seed), when it is the
+/// song's own artwork and not a still of the video.
+#[must_use]
+pub fn seed_cover(rows: &[(TrackInfo, bool)], id: &str) -> Option<String> {
+    let seed = crate::key::youtube(id);
+    rows.iter()
+        .find(|(t, _)| t.key == seed)
+        .and_then(|(t, _)| t.thumbnail.clone())
+        .filter(|c| !crate::cover::is_video_still(c))
+}
+
+/// A title or name reduced to what tells songs apart: lower case, letters and digits, no bracketed additions
+/// ("(Official Video)", "[Lyrics]", "(feat. X)").
+fn plain_words(text: &str) -> String {
+    let mut out = String::new();
+    let mut depth = 0u32;
+    for c in text.chars() {
+        match c {
+            '(' | '[' => depth += 1,
+            ')' | ']' => depth = depth.saturating_sub(1),
+            _ if depth > 0 => {}
+            c if c.is_alphanumeric() => out.extend(c.to_lowercase()),
+            _ => {
+                if !out.ends_with(' ') && !out.is_empty() {
+                    out.push(' ');
+                }
+            }
+        }
+    }
+    out.trim_end().to_string()
+}
+
+/// The album art of the first song in `items` that is the song `title` by `artist`: the same title (an upload's
+/// "Artist - Title" counts, bracketed additions do not) and an artist that names the same person or band. A cover
+/// is taken only from a song whose artwork is its own, never a video still.
+#[must_use]
+pub fn matching_cover(items: &[SearchItem], title: &str, artist: &str) -> Option<String> {
+    let artist = plain_words(artist);
+    if artist.is_empty() || artist == plain_words(UNKNOWN_ARTIST) {
+        return None;
+    }
+    let mut title = plain_words(title);
+    if let Some(rest) = title.strip_prefix(&format!("{artist} ")) {
+        title = rest.to_string();
+    }
+    if title.is_empty() {
+        return None;
+    }
+    items.iter().find_map(|item| {
+        let SearchItem::Track(t) = item else {
+            return None;
+        };
+        let theirs = plain_words(&t.artist);
+        let same_artist =
+            !theirs.is_empty() && (theirs.contains(&artist) || artist.contains(&theirs));
+        (plain_words(&t.title) == title && same_artist)
+            .then(|| t.thumbnail.clone())
+            .flatten()
+            .filter(|c| !crate::cover::is_video_still(c))
+    })
 }
 
 /// What a radio gives the queue: not the seed, each song once, songs only when the seed is one or the radio has
@@ -3495,5 +3564,120 @@ mod tests {
             .map(|t| t.title)
             .collect();
         assert_eq!(songs, ["s1", "s2", "s3"]);
+    }
+
+    mod cover_tests {
+        use super::*;
+
+        fn song(title: &str, artist: &str, cover: Option<&str>) -> SearchItem {
+            SearchItem::Track(TrackInfo {
+                key: crate::key::youtube("song0000001"),
+                title: title.into(),
+                artist: artist.into(),
+                duration_ms: None,
+                thumbnail: cover.map(str::to_string),
+            })
+        }
+
+        const ART: &str = "https://lh3.googleusercontent.com/art=w544-h544";
+        const STILL: &str = "https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg";
+
+        #[test]
+        fn titles_are_compared_without_case_punctuation_or_bracketed_additions() {
+            assert_eq!(
+                plain_words("A Thousand Miles (Official Video)"),
+                "a thousand miles"
+            );
+            assert_eq!(
+                plain_words("  A  Thousand-Miles! [Lyrics] "),
+                "a thousand miles"
+            );
+            assert_eq!(
+                plain_words("Stereo Hearts (feat. Adam Levine)"),
+                "stereo hearts"
+            );
+            assert_eq!(plain_words("Beyoncé"), "beyoncé");
+            assert_eq!(plain_words("((odd)"), "");
+        }
+
+        #[test]
+        fn the_cover_of_the_same_song_by_the_same_artist_is_taken() {
+            let items = [
+                song("A Thousand Years", "Christina Perri", Some(ART)),
+                song("A Thousand Miles", "Vanessa Carlton", Some(ART)),
+            ];
+            assert_eq!(
+                matching_cover(&items, "A Thousand Miles (Lyrics)", "Vanessa Carlton"),
+                Some(ART.into())
+            );
+            // An upload titled "Artist - Title" names the same song.
+            assert_eq!(
+                matching_cover(
+                    &items,
+                    "Vanessa Carlton - A Thousand Miles",
+                    "Vanessa Carlton"
+                ),
+                Some(ART.into())
+            );
+            // A duet listed with both artists is still that artist's song.
+            let duet = [song(
+                "A Thousand Miles",
+                "Vanessa Carlton & Friend",
+                Some(ART),
+            )];
+            assert_eq!(
+                matching_cover(&duet, "A Thousand Miles", "Vanessa Carlton"),
+                Some(ART.into())
+            );
+        }
+
+        #[test]
+        fn nothing_is_taken_from_another_song_another_artist_a_still_or_an_unknown_artist() {
+            let other_artist = [song("A Thousand Miles", "Someone Else", Some(ART))];
+            assert_eq!(
+                matching_cover(&other_artist, "A Thousand Miles", "Vanessa Carlton"),
+                None
+            );
+            let other_song = [song("A Thousand Miles Away", "Vanessa Carlton", Some(ART))];
+            assert_eq!(
+                matching_cover(&other_song, "A Thousand Miles", "Vanessa Carlton"),
+                None
+            );
+            let still = [song("A Thousand Miles", "Vanessa Carlton", Some(STILL))];
+            assert_eq!(
+                matching_cover(&still, "A Thousand Miles", "Vanessa Carlton"),
+                None
+            );
+            let none = [song("A Thousand Miles", "Vanessa Carlton", None)];
+            assert_eq!(
+                matching_cover(&none, "A Thousand Miles", "Vanessa Carlton"),
+                None
+            );
+            let any = [song("A Thousand Miles", UNKNOWN_ARTIST, Some(ART))];
+            assert_eq!(
+                matching_cover(&any, "A Thousand Miles", UNKNOWN_ARTIST),
+                None
+            );
+            assert_eq!(matching_cover(&any, "(Lyrics)", "Vanessa Carlton"), None);
+        }
+
+        #[test]
+        fn the_seed_row_gives_its_cover_only_when_it_is_artwork() {
+            let row = |cover: &str| {
+                (
+                    TrackInfo {
+                        key: crate::key::youtube("abcdefghijk"),
+                        title: "T".into(),
+                        artist: "A".into(),
+                        duration_ms: None,
+                        thumbnail: Some(cover.into()),
+                    },
+                    true,
+                )
+            };
+            assert_eq!(seed_cover(&[row(ART)], "abcdefghijk"), Some(ART.into()));
+            assert_eq!(seed_cover(&[row(STILL)], "abcdefghijk"), None);
+            assert_eq!(seed_cover(&[row(ART)], "zzzzzzzzzzz"), None);
+        }
     }
 }

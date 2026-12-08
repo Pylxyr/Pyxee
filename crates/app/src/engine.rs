@@ -241,6 +241,8 @@ pub struct Engine {
     current: Option<(EntryId, Track)>,
     /// Every track the engine was told about in this session (for titles and lengths in logs and notices).
     known: HashMap<EntryId, Track>,
+    /// Songs whose album art was looked up this session (see `look_up_album_cover`): each is asked once.
+    covers_asked: HashSet<String>,
     /// Last heard position of each track, in ms from its start (including a seek offset).
     last_heard_ms: HashMap<EntryId, u64>,
     prefetch_req: Option<(EntryId, String)>,
@@ -322,6 +324,7 @@ impl Engine {
             prefetched: None,
             current: None,
             known: HashMap::new(),
+            covers_asked: HashSet::new(),
             last_heard_ms: HashMap::new(),
             prefetch_req: None,
             offsets: HashMap::new(),
@@ -781,6 +784,41 @@ impl Engine {
             .store(self.generation, Ordering::SeqCst);
     }
 
+    /// A `YouTube` song whose only picture is a still of its video (an upload's thumbnail is whatever its uploader drew)
+    /// or none: ask the source once for the album art. What it finds comes back as details, so the queue, the window
+    /// and a saved copy in the library all take it the way they take the rest (`Track::fill` lets artwork replace a
+    /// still, never the other way round).
+    fn look_up_album_cover(&mut self, id: EntryId) {
+        let Some(t) = self.known.get(&id) else {
+            return;
+        };
+        let has_artwork = t
+            .thumbnail
+            .as_deref()
+            .is_some_and(|c| !c.is_empty() && !pyxee_core::is_video_still(c));
+        let youtube = matches!(
+            pyxee_sources::key::parse(&t.key),
+            Some(pyxee_sources::key::TrackKey::Youtube(_))
+        );
+        if has_artwork || !youtube || !self.covers_asked.insert(t.key.clone()) {
+            return;
+        }
+        let (source, tx) = (Arc::clone(&self.source), self.work_tx.clone());
+        let (key, title, artist) = (t.key.clone(), t.title.clone(), t.artist.clone());
+        thread::spawn(move || match source.album_cover(&key, &title, &artist) {
+            Ok(Some(cover)) => {
+                log::info!("album art found for {key}");
+                let meta = StreamMeta {
+                    thumbnail: Some(cover),
+                    ..StreamMeta::default()
+                };
+                let _ = tx.send(Work::Details { id, meta });
+            }
+            Ok(None) => log::info!("no album art found for {key}; its own picture stays"),
+            Err(e) => log::info!("album art for {key} could not be looked up: {e}"),
+        });
+    }
+
     fn spawn_prefetch(&mut self, id: EntryId, key: String) {
         self.prefetch_token += 1;
         self.prefetched = None;
@@ -880,19 +918,26 @@ impl Engine {
                     duration_ms: meta.duration_secs.map(|s| (s * 1000.0).round() as u64),
                     thumbnail: meta.thumbnail,
                 };
-                if let Some(t) = self.known.get_mut(&id) {
-                    if !t.fill(&details) {
-                        return; // nothing new
+                let news = match self.known.get_mut(&id) {
+                    Some(t) => {
+                        let filled = t.fill(&details);
+                        if filled {
+                            log::info!(
+                                "details for {}: artist={:?} duration_ms={:?}",
+                                t.key,
+                                t.artist,
+                                t.duration_ms
+                            );
+                        }
+                        filled // false: nothing new
                     }
-                    log::info!(
-                        "details for {}: artist={:?} duration_ms={:?}",
-                        t.key,
-                        t.artist,
-                        t.duration_ms
-                    );
+                    None => true,
+                };
+                if news {
+                    self.host
+                        .engine_event(EngineEvent::TrackDetails { id, details });
                 }
-                self.host
-                    .engine_event(EngineEvent::TrackDetails { id, details });
+                self.look_up_album_cover(id);
             }
             Work::Prepared {
                 generation,

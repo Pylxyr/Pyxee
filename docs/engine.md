@@ -335,8 +335,16 @@ offline or rate limited is not announced (the player bar already shows it with a
   `Library::refresh_track` updates a saved copy. An "Unknown artist" never erases a stored artist. The resolver's cover
   is the video's thumbnail, so it replaces only a still of the same video (`i.ytimg.com/vi/...`, made sharper); the album
   art a song was listed with is kept (`Track::fill`). An upload's thumbnail is whatever its uploader drew, a playlist's
-  artwork for example, and it used to replace the song's cover once the song started. A song saved with such a cover gets
-  its album art back the next time it is played or saved from a list that shows the album art.
+  artwork for example, and it used to replace the song's cover once the song started.
+- **Album art lookup.** A YouTube song whose only picture is a video still (or none) has its album art looked up once per
+  session when its details arrive (`Engine::look_up_album_cover`, `MusicSource::album_cover`): first YouTube Music's own
+  row for that video (the first row of its radio), then one songs search for "title artist", taking the first song with
+  the same title (bracketed additions such as "(Official Video)" and an "Artist - " prefix ignored) by an artist that
+  names the same person or band. Only artwork is taken, never another still. What is found travels as track details, so
+  the queue, the window and a saved copy in the library take it; songs saved with a wrong cover are mended this way when
+  played. This follows what players built on a catalogue do: Spotube takes artwork from Spotify's metadata and only the
+  audio from YouTube, and InnerTune and its successors take it from YouTube Music's catalogue rows. Without a match the
+  song keeps its picture.
 - **Logs** use Taipei time (fixed UTC+8, written `2026-10-12 21:30:00.123+08:00`).
 - **Queue.** `Command::MoveUpcoming` reorders Up next in play order (under shuffle the list the user arranged is left alone).
 

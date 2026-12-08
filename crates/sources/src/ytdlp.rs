@@ -847,6 +847,8 @@ fn song_keys(stdout: &str) -> HashSet<String> {
 }
 
 /// The most entries asked of a mix, and how many songs it needs for the rest to be dropped.
+/// Songs a cover search looks through for the same title by the same artist.
+const COVER_CANDIDATES: usize = 5;
 const RELATED_FETCH_MAX: usize = 50;
 const RELATED_MIN_SONGS: usize = 3;
 
@@ -1189,6 +1191,51 @@ impl MusicSource for YtDlpSource {
             .filter(|t| !only_songs || songs.contains(&t.key))
             .take(count)
             .collect())
+    }
+
+    /// Two questions to `YouTube` Music at most, no yt-dlp run: the radio of the video (its first row is the video as
+    /// `YouTube` Music lists it, with the album's artwork when it knows the song), then a song search for the title and
+    /// artist. A rate limit or no network ends the search; any other failure of the first just moves on to the second.
+    fn album_cover(
+        &self,
+        key: &str,
+        title: &str,
+        artist: &str,
+    ) -> Result<Option<String>, SourceError> {
+        let id = video_id(key)?;
+        if let Some(endpoint) = &self.next_endpoint {
+            let answer = self.gate.direct("cover", || {
+                let body = ytmusic::post_radio(endpoint, id)?;
+                ytmusic::parse_radio(&body)
+            });
+            match answer {
+                Ok(rows) => {
+                    if let Some(cover) = ytmusic::seed_cover(&rows, id) {
+                        log::info!("cover: the album art from YouTube Music's row for the video");
+                        return Ok(Some(cover));
+                    }
+                }
+                Err(e @ (SourceError::RateLimited | SourceError::Offline)) => return Err(e),
+                Err(e) => log::info!("cover: no row for the video ({})", scrub(&e.to_string())),
+            }
+        }
+        let Some(endpoint) = &self.music_endpoint else {
+            return Ok(None);
+        };
+        let query = format!("{} {}", title.trim(), artist.trim());
+        let songs = self.gate.direct("cover", || {
+            ytmusic::fetch_songs(endpoint, query.trim(), COVER_CANDIDATES)
+        })?;
+        let cover = ytmusic::matching_cover(&songs, title, artist);
+        log::info!(
+            "cover: {} by a song search",
+            if cover.is_some() {
+                "album art found"
+            } else {
+                "nothing found"
+            }
+        );
+        Ok(cover)
     }
 
     fn suggest(&self, prefix: &str) -> Result<Vec<String>, SourceError> {
@@ -1925,6 +1972,123 @@ mod tests {
                 ]
             } } ] } } ] })
             .to_string()
+        }
+
+        /// A radio answer whose first row is the seed `abc12345678` with the given cover.
+        fn radio_with_seed_cover(cover: &str) -> String {
+            json!({ "contents": { "playlistPanelRenderer": { "contents": [
+                { "playlistPanelVideoRenderer": {
+                    "videoId": "abc12345678",
+                    "title": { "runs": [ { "text": "A Thousand Miles" } ] },
+                    "longBylineText": { "runs": [ { "text": "Vanessa Carlton" } ] },
+                    "thumbnail": { "thumbnails": [ { "url": cover, "width": 544, "height": 544 } ] }
+                } }
+            ] } } })
+            .to_string()
+        }
+
+        /// A songs answer with one row: `title` by `artist`, with `cover`.
+        fn song_with_cover(title: &str, artist: &str, cover: &str) -> String {
+            json!({ "contents": [ { "musicShelfRenderer": { "contents": [ { "musicResponsiveListItemRenderer": {
+                "playlistItemData": { "videoId": "song0000001" },
+                "thumbnail": { "musicThumbnailRenderer": { "thumbnail": { "thumbnails": [
+                    { "url": cover, "width": 544, "height": 544 }
+                ] } } },
+                "flexColumns": [
+                    { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [ { "text": title } ] } } },
+                    { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [
+                        { "text": artist, "navigationEndpoint": {} }, { "text": " \u{2022} " },
+                        { "text": "Be Not Nobody", "navigationEndpoint": {} }, { "text": " \u{2022} " },
+                        { "text": "3:58" }
+                    ] } } }
+                ]
+            } } ] } } ] })
+            .to_string()
+        }
+
+        const ALBUM_ART: &str = "https://lh3.googleusercontent.com/benotnobody=w544-h544-l90-rj";
+        const UPLOAD_STILL: &str = "https://i.ytimg.com/vi/abc12345678/hqdefault.jpg";
+
+        fn cover_source(next: &str, music: &str) -> YtDlpSource {
+            YtDlpSource::new("yt-dlp-that-is-never-started")
+                .with_gate(GateConfig::NONE)
+                .with_next_endpoint(next)
+                .with_music_endpoint(music)
+        }
+
+        #[test]
+        fn the_album_art_comes_from_youtube_musics_row_for_the_video_when_it_has_one() {
+            let (next, _) = testserver::once(200, &radio_with_seed_cover(ALBUM_ART));
+            // The search is never asked: nothing listens there.
+            let s = cover_source(&next, "http://127.0.0.1:9/never");
+            assert_eq!(
+                s.album_cover("yt:abc12345678", "A Thousand Miles", "Vanessa Carlton"),
+                Ok(Some(ALBUM_ART.to_string()))
+            );
+        }
+
+        #[test]
+        fn an_upload_with_only_its_own_thumbnail_gets_the_songs_album_art_from_a_search() {
+            let (next, _) = testserver::once(200, &radio_with_seed_cover(UPLOAD_STILL));
+            let (music, asked) = testserver::once(
+                200,
+                &song_with_cover("A Thousand Miles", "Vanessa Carlton", ALBUM_ART),
+            );
+            let s = cover_source(&next, &music);
+            assert_eq!(
+                s.album_cover("yt:abc12345678", "A Thousand Miles", "Vanessa Carlton"),
+                Ok(Some(ALBUM_ART.to_string()))
+            );
+            let request = asked.recv().unwrap();
+            assert!(
+                request.contains("A Thousand Miles Vanessa Carlton"),
+                "{request}"
+            );
+        }
+
+        #[test]
+        fn a_search_that_finds_another_song_or_artist_gives_no_cover() {
+            for (title, artist) in [
+                ("A Thousand Years", "Vanessa Carlton"),
+                ("A Thousand Miles", "Someone Else"),
+            ] {
+                let (next, _) = testserver::once(200, &radio_with_seed_cover(UPLOAD_STILL));
+                let (music, _) = testserver::once(200, &song_with_cover(title, artist, ALBUM_ART));
+                let s = cover_source(&next, &music);
+                assert_eq!(
+                    s.album_cover("yt:abc12345678", "A Thousand Miles", "Vanessa Carlton"),
+                    Ok(None),
+                    "{title} by {artist}"
+                );
+            }
+        }
+
+        #[test]
+        fn a_rate_limit_or_no_network_ends_the_cover_search_and_a_broken_answer_moves_on() {
+            let (next, _) = testserver::once(429, "{}");
+            let s = cover_source(&next, "http://127.0.0.1:9/never");
+            assert_eq!(
+                s.album_cover("yt:abc12345678", "A Thousand Miles", "Vanessa Carlton"),
+                Err(SourceError::RateLimited)
+            );
+            let (next, _) = testserver::once(200, "not json");
+            let (music, _) = testserver::once(
+                200,
+                &song_with_cover("A Thousand Miles", "Vanessa Carlton", ALBUM_ART),
+            );
+            assert_eq!(
+                cover_source(&next, &music).album_cover(
+                    "yt:abc12345678",
+                    "A Thousand Miles",
+                    "Vanessa Carlton"
+                ),
+                Ok(Some(ALBUM_ART.to_string()))
+            );
+            assert!(
+                cover_source(&next, &music)
+                    .album_cover("file:/x.mp3", "T", "A")
+                    .is_err()
+            );
         }
 
         /// A source whose yt-dlp can never start, so reaching it shows as `ToolMissing`.

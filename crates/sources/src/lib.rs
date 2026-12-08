@@ -1,7 +1,7 @@
 //! Music sources. Everything the app needs from "where music comes from" goes through
 //! `MusicSource`, so yt-dlp can be swapped or supplemented without touching the player.
 
-mod cover;
+pub mod cover;
 pub mod gate;
 pub mod innertube;
 pub mod jsruntime;
@@ -260,6 +260,18 @@ pub trait MusicSource: Send + Sync {
     /// Similar songs (a `YouTube` "mix"), used by autoplay radio. Excludes the seed itself. Songs only: no videos or
     /// other media, whatever the seed is (a music video seed gets songs too), unless the mix holds hardly any songs.
     fn related(&self, key: &str, count: usize) -> Result<Vec<TrackInfo>, SourceError>;
+    /// The album art of the song `key` (called `title`, by `artist`) when all there is for it is a still of its video
+    /// or nothing: `YouTube` Music's own row for that video first, then a song of the same title by the same artist.
+    /// `None` when neither has one. Sources without a catalogue have none.
+    fn album_cover(
+        &self,
+        key: &str,
+        title: &str,
+        artist: &str,
+    ) -> Result<Option<String>, SourceError> {
+        let _ = (key, title, artist);
+        Ok(None)
+    }
     /// Live search suggestions for a partial query.
     fn suggest(&self, prefix: &str) -> Result<Vec<String>, SourceError>;
     /// Filters this source can really serve (the UI disables the rest).
@@ -342,6 +354,18 @@ impl MusicSource for CompositeSource {
     }
     fn suggest(&self, prefix: &str) -> Result<Vec<String>, SourceError> {
         self.remote.suggest(prefix)
+    }
+    fn album_cover(
+        &self,
+        key: &str,
+        title: &str,
+        artist: &str,
+    ) -> Result<Option<String>, SourceError> {
+        if key::is_file(key) {
+            Ok(None)
+        } else {
+            self.remote.album_cover(key, title, artist)
+        }
     }
     fn supported_filters(&self) -> Vec<SearchFilter> {
         self.remote.supported_filters()

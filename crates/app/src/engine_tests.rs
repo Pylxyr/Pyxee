@@ -146,7 +146,7 @@ struct Rig {
 }
 
 impl Rig {
-    fn new(source: TestSource) -> Self {
+    fn new(source: impl MusicSource + 'static) -> Self {
         let volume = Volume::default();
         let shared = Arc::new(Shared {
             notices: Mutex::new(Vec::new()),
@@ -1092,6 +1092,135 @@ fn the_streams_own_metadata_fills_in_artist_length_and_cover_in_the_queue() {
     assert_eq!(entry.artist, "Lowtide");
     assert_eq!(entry.duration_ms, Some(2_000));
     assert_eq!(entry.thumbnail.as_deref(), Some("https://big/cover.jpg"));
+}
+
+/// A source that also knows a song's album art, and counts how often it is asked.
+struct CoverSource {
+    inner: TestSource,
+    cover: Option<String>,
+    asked: Arc<AtomicUsize>,
+}
+
+impl MusicSource for CoverSource {
+    fn search(&self, q: &str, f: SearchFilter) -> Result<Vec<SearchItem>, SourceError> {
+        self.inner.search(q, f)
+    }
+    fn resolve_stream(&self, key: &str) -> Result<StreamInfo, SourceError> {
+        self.inner.resolve_stream(key)
+    }
+    fn related(&self, key: &str, count: usize) -> Result<Vec<TrackInfo>, SourceError> {
+        self.inner.related(key, count)
+    }
+    fn suggest(&self, p: &str) -> Result<Vec<String>, SourceError> {
+        self.inner.suggest(p)
+    }
+    fn supported_filters(&self) -> Vec<SearchFilter> {
+        Vec::new()
+    }
+    fn album_cover(
+        &self,
+        _key: &str,
+        _title: &str,
+        _artist: &str,
+    ) -> Result<Option<String>, SourceError> {
+        self.asked.fetch_add(1, Ordering::SeqCst);
+        Ok(self.cover.clone())
+    }
+}
+
+const ALBUM_ART: &str = "https://lh3.googleusercontent.com/benotnobody=w544-h544";
+const UPLOAD_STILL: &str = "https://i.ytimg.com/vi/abcdefghijk/maxresdefault.jpg";
+
+/// The case from a screenshot: a song saved (in the queue of the last session) with its upload's thumbnail, which the
+/// stream repeats. While it plays, the album art is looked up once and replaces the still in the queue entry.
+fn cover_rig(own: Option<&str>, found: Option<&str>) -> (Rig, Arc<AtomicUsize>) {
+    let url = working_server();
+    let asked = Arc::new(AtomicUsize::new(0));
+    let inner = TestSource {
+        related: Vec::new(),
+        resolve: Box::new(move |_| {
+            Ok(StreamInfo {
+                url: url.clone(),
+                ext: "wav".into(),
+                meta: pyxee_sources::StreamMeta {
+                    thumbnail: Some(UPLOAD_STILL.into()),
+                    ..Default::default()
+                },
+                ..Default::default()
+            })
+        }),
+    };
+    let mut r = Rig::new(CoverSource {
+        inner,
+        cover: found.map(str::to_string),
+        asked: Arc::clone(&asked),
+    });
+    r.cmd(Command::SetAutoplay(false));
+    let mut t = Track::new("yt:abcdefghijk", "A Thousand Miles", "Vanessa Carlton");
+    t.thumbnail = own.map(str::to_string);
+    r.cmd(Command::PlayTracks {
+        tracks: vec![t],
+        start: 0,
+    });
+    assert!(
+        r.run_until(20, |r| r.snapshot().transport == Transport::Idle
+            && r.samples.len() >= 180_000)
+    );
+    (r, asked)
+}
+
+fn cover_now(r: &Rig) -> Option<String> {
+    let player = r.shared.player.lock().unwrap();
+    player.queue().entries()[0].track.thumbnail.clone()
+}
+
+#[test]
+fn a_song_showing_its_uploads_thumbnail_gets_its_album_art_back_while_it_plays() {
+    let (r, asked) = cover_rig(Some(UPLOAD_STILL), Some(ALBUM_ART));
+    assert_eq!(cover_now(&r).as_deref(), Some(ALBUM_ART));
+    assert_eq!(
+        asked.load(Ordering::SeqCst),
+        1,
+        "asked once, not on every report"
+    );
+}
+
+#[test]
+fn a_song_with_no_cover_gets_album_art_and_one_with_album_art_is_not_looked_up() {
+    let (r, asked) = cover_rig(None, Some(ALBUM_ART));
+    assert_eq!(cover_now(&r).as_deref(), Some(ALBUM_ART));
+    assert_eq!(asked.load(Ordering::SeqCst), 1);
+
+    let own = "https://lh3.googleusercontent.com/listed=w544-h544";
+    let (r, asked) = cover_rig(Some(own), Some(ALBUM_ART));
+    assert_eq!(cover_now(&r).as_deref(), Some(own));
+    assert_eq!(asked.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn when_no_album_art_is_found_the_song_keeps_the_picture_it_has() {
+    let (r, asked) = cover_rig(Some(UPLOAD_STILL), None);
+    assert_eq!(cover_now(&r).as_deref(), Some(UPLOAD_STILL));
+    assert_eq!(asked.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn core_and_sources_agree_on_what_a_video_still_is() {
+    for url in [
+        ALBUM_ART,
+        UPLOAD_STILL,
+        "https://i9.ytimg.com/vi_webp/x/y.webp",
+        "https://i.ytimg.com/an_webp/x/y.webp",
+        "http://i.ytimg.com/vi/x/y.jpg",
+        "https://evil.example/i.ytimg.com/vi/x",
+        "",
+    ] {
+        assert_eq!(
+            pyxee_core::is_video_still(url),
+            pyxee_sources::cover::is_video_still(url),
+            "{url}"
+        );
+    }
 }
 
 #[test]

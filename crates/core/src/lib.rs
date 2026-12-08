@@ -14,4 +14,4 @@ pub use player::{
     Revival, Snapshot, Transport,
 };
 pub use queue::{Entry, EntryId, Origin, Queue, Repeat, UndoKind};
-pub use track::{Track, TrackDetails, UNKNOWN_ARTIST};
+pub use track::{Track, TrackDetails, UNKNOWN_ARTIST, is_video_still};
