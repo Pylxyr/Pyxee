@@ -20,18 +20,18 @@ A gapless music player for Windows and Linux that plays music found online and t
 
 <a href="docs/screenshots/real/home-1280-light.webp"><picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/real/home-1280-dark.webp" />
-  <img src="docs/screenshots/real/home-1280-light.webp" alt="Pyxee's Home page: the last song over its cover colours, Recently played below, and the player along the bottom" width="1280" />
+  <img src="docs/screenshots/real/home-1280-light.webp" alt="Pyxee's Home page: the sidebar with playlists, a banner carousel led by the last song, Your mixes made from your own listening, and the player along the bottom" width="1280" />
 </picture></a>
 
 <a href="docs/screenshots/real/now-playing-1280-light.webp"><picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/real/now-playing-1280-dark.webp" />
-  <img src="docs/screenshots/real/now-playing-1280-light.webp" alt="Pyxee's Now Playing: the cover, the controls, and Up next beside them" width="1280" />
+  <img src="docs/screenshots/real/now-playing-1280-light.webp" alt="Pyxee's Now Playing: the cover and the controls, with Up next, Lyrics and Related beside them" width="1280" />
 </picture></a>
 
 <p>
 <a href="docs/screenshots/real/explore-1280-light.webp"><picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/real/explore-1280-dark.webp" />
-  <img src="docs/screenshots/real/explore-1280-light.webp" alt="Explore: mood and genre chips, radio stations, and picks based on what you played" width="32%" />
+  <img src="docs/screenshots/real/explore-1280-light.webp" alt="Explore: mood and genre chips, radio stations from the artists you play, and picks based on a song you liked" width="32%" />
 </picture></a>
 <a href="docs/screenshots/real/lyrics-1280-light.webp"><picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/real/lyrics-1280-dark.webp" />
@@ -39,7 +39,7 @@ A gapless music player for Windows and Linux that plays music found online and t
 </picture></a>
 <a href="docs/screenshots/real/settings-1280-light.webp"><picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/real/settings-1280-dark.webp" />
-  <img src="docs/screenshots/real/settings-1280-light.webp" alt="Settings, Appearance: dark and light themes to pick from" width="32%" />
+  <img src="docs/screenshots/real/settings-1280-light.webp" alt="Settings, Appearance: five dark and five light themes, with colours from the album art" width="32%" />
 </picture></a>
 </p>
 
