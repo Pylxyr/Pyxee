@@ -126,7 +126,7 @@ it was put until the player's position reaches it, and the time labels show wher
   `--canvas-tint`, set by `App.svelte`; Home sets `--page-tint` from its own top card while nothing plays) and the chrome floats on it as
   three raised pieces with big corners and no page box between them: the **sidebar** on the left (`Navigation layout="rail"`: the name, the
   search box (`/` focuses it), Home, Explore, Library and Queue as rows, your playlists and Settings; a pill behind the chosen row slides with one
-  transform), the **player bar** along the bottom (see below) and, from 1440 px, the **Now playing panel** on the right. The page's content is one centred column (max 1220 px; 1560 px from a 2200 px window) straight on the canvas. In a
+  transform), the **player bar** along the bottom (see below) and, from 1440 px, the **Now playing panel** on the right. The page's content is one centred column (max 1220 px; 1560 px from a 2200 px window, 1880 px from 3000 px and 2200 px from 4000 px, so an ultrawide or a 4K screen at 100 % is not a strip in the middle) straight on the canvas. In a
   narrow window the navigation island holds the four places, Settings sits beside Search and the mini player is a floating strip at the foot.
 - **Home** leads with the song as a poster (`.hero`): a large cover and, beside its foot, the title set large (up to 116 px, two
   lines, scaled by the width and height of the window), the artist, whether it plays, and the ways in: Resume/Pause, Liked songs (with
@@ -441,3 +441,11 @@ stream was on is remembered (`ComeBack` in `audiodev.rs`) when it is no longer c
 output goes back to it as soon as it is connected again, even when Windows does not make it the default again. It lets go once the system
 default changes after the way back (the listener picked another default) or when a device is chosen in Settings. When a device is listed
 but cannot be opened yet (earbuds still connecting), the next try waits three seconds instead of rebuilding the stream twice a second.
+
+## Window sizes
+
+Checked with `capture.mjs --layout` (see `docs/development.md`) at 720p, 1080p, 1440p and 4K, full, snapped and as a
+strip, and on ultrawides. Now Playing keeps its cover and queue together in the middle from a 2400 px window (at most
+2600 px across), and from 2200 x 1300 its cover grows to 54rem / 58 % of the height. A window 720 to 1023 px wide and at
+most 760 px tall (a quarter snap) puts the queue beside the cover instead of below it. A window at most 700 px tall
+tightens the sidebar's rows so Your playlists keeps room above Settings.

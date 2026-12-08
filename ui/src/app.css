@@ -5169,6 +5169,63 @@ mark.hit {
     font-size: clamp(72px, min(9cqw, 11vh), 148px);
   }
 }
+/* Ultrawide and 4K at 100 %: the column keeps growing, so the page is not a strip in the middle of the screen. Lists of
+   songs stay readable at these widths (title, artist and time are columns of their own). */
+@media (min-width: 3000px) {
+  :root {
+    --page-max: 1880px;
+  }
+}
+@media (min-width: 4000px) {
+  :root {
+    --page-max: 2200px;
+  }
+}
+
+/* Now Playing on a very wide window: the cover and the queue stay together in the middle instead of the queue sitting
+   at the far edge of an ultrawide. On a tall one (4K, 1440p ultrawide) the cover grows with the height. */
+@media (min-width: 2400px) {
+  .np-root .np-grid {
+    max-width: 2600px;
+    margin-inline: auto;
+  }
+}
+@media (min-width: 2200px) and (min-height: 1300px) {
+  .np-root .np-grid {
+    grid-template-columns: minmax(0, 1fr) 48rem;
+  }
+  .np-root .stage-art {
+    width: min(54rem, 58vh);
+  }
+  .np-root .np-w {
+    width: min(80vw, 54rem);
+  }
+}
+/* A window that is wide but short (snapped to a quarter, a laptop with the window not maximised): cover and queue side
+   by side, as on a large window, instead of the queue being pushed below the fold under the cover. */
+@media (min-width: 720px) and (max-width: 1023px) and (max-height: 760px) and (min-aspect-ratio: 5/4) {
+  .np-root .np-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(20rem, 28rem);
+    grid-template-rows: minmax(0, 1fr);
+    column-gap: 24px;
+  }
+  .np-root .stage-art {
+    width: min(32vw, calc(100vh - 360px));
+    min-width: 140px;
+  }
+  .np-root .np-w {
+    width: min(100%, 22rem);
+  }
+}
+/* A short window: the sidebar's rows tighten so Your playlists keeps room for a few of them above Settings. */
+@media (min-width: 900px) and (max-height: 700px) {
+  .side .rail-item {
+    height: 36px;
+  }
+  .side .side-lib {
+    padding-top: 6px;
+  }
+}
 
 /* The player sheet (sheet.ts): the bar at the bottom is pulled up into Now Playing, and Now Playing is pulled down by its
    top and its cover. The browser must not take those vertical drags for a pan; everything else in them keeps its own touch. */

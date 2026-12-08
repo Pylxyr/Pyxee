@@ -81,7 +81,7 @@
       <span class="t-strong muted">Now playing</span>
     </div>
 
-    <div class="grid min-h-0 w-full flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)] gap-4 px-6 pb-4 lg:grid-cols-[minmax(0,1fr)_28rem] lg:grid-rows-1 lg:gap-10 lg:pb-8 xl:grid-cols-[minmax(0,1fr)_34rem] 2xl:grid-cols-[minmax(0,1fr)_44rem] 2xl:gap-16 2xl:px-10">
+    <div class="np-grid grid min-h-0 w-full flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)] gap-4 px-6 pb-4 lg:grid-cols-[minmax(0,1fr)_28rem] lg:grid-rows-1 lg:gap-10 lg:pb-8 xl:grid-cols-[minmax(0,1fr)_34rem] 2xl:grid-cols-[minmax(0,1fr)_44rem] 2xl:gap-16 2xl:px-10">
       <!-- Centred with auto margins on the first and last child, not `justify-center`: when the window is too short for
            everything, a centred column overflows at both ends and the top (the cover, the title) is cut off and cannot be
            scrolled to. With auto margins it centres while there is room and starts at the top when there is not. -->
@@ -89,7 +89,7 @@
         <div data-sheet-grab role="presentation" oncontextmenu={(ev) => openTrackMenu(entry.track, { event: ev, extras: queueMenu(entry), queue: true })} class="stage-art aspect-square w-[min(56vw,26vh)] shrink-0 lg:w-[min(22rem,48vh)] xl:w-[min(30rem,50vh)] 2xl:w-[min(40rem,56vh)]" data-testid="np-art" data-paused={!player.isPlaying}>
           <Thumb src={entry.track.thumbnail} seed={entry.track.key} size={352} fill rounded="r-lg" />
         </div>
-        <div class="flex w-[min(80vw,22rem)] items-center justify-between gap-3 xl:w-[min(80vw,30rem)] 2xl:w-[min(80vw,40rem)]">
+        <div class="np-w flex w-[min(80vw,22rem)] items-center justify-between gap-3 xl:w-[min(80vw,30rem)] 2xl:w-[min(80vw,40rem)]">
           <div class="min-w-0" role="presentation" oncontextmenu={(ev) => openTrackMenu(entry.track, { event: ev, extras: queueMenu(entry), queue: true })}>
             <h1 class="t-title truncate" dir="auto">{titleOf(entry.track)}</h1>
             <p class="np-artist truncate" dir="auto">{artistOf(entry.track)}</p>
@@ -101,7 +101,7 @@
             <LikeButton track={entry.track} />
           </div>
         </div>
-        <div class="w-[min(80vw,22rem)] xl:w-[min(80vw,30rem)] 2xl:w-[min(80vw,40rem)]">
+        <div class="np-w w-[min(80vw,22rem)] xl:w-[min(80vw,30rem)] 2xl:w-[min(80vw,40rem)]">
           <Seek positionMs={player.positionMs} durationMs={player.durationMs} onseek={player.seek} accent label="Seek" shape={player.shape} bind:scrub />
           <div class="np-times nums flex justify-between">
             <span>{formatTime(scrub ?? player.positionMs)}</span>

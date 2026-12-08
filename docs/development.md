@@ -107,6 +107,15 @@ at 1000, 1280, 1600 and 2560 px wide, in both colour schemes, with a demo song p
 backend itself and drives Edge or Chrome without a window over the DevTools protocol (Node 22 or newer, nothing to
 install; `--browser PATH` if neither is found). `--frames` runs the frame check in `docs/performance.md`.
 
+`--layout [DIR]` opens nine views (Home, Explore, Library, Queue, an artist, a search, Settings, Now Playing, Lyrics) at
+26 window sizes: 720p, 1080p, 1440p and 4K screens full, snapped to a half or a third and as a tall strip at the edge,
+their ultrawide versions, 32:9 and the app's minimum (360 x 560), in CSS pixels after Windows' scaling and without the
+taskbar. For each it prints what looks wrong: the page scrolling sideways, a control cut at the window's edge, a target
+under 24 px, text cut without an ellipsis, the sidebar, page, player bar or queue overlapping, a page under 300 x 260 px,
+text lines over 100 characters, cover tiles over 320 px. With DIR it also writes a screenshot of each. `--sizes` and
+`--views` (comma-separated names) take a subset. The floating navigation bar on narrow windows and the Queue page's own
+Now Playing card are reported as overlaps by design.
+
 ## Dependency checks
 CI has a `deny` job (cargo-deny: advisories, licences and sources) and an `npm audit --omit=dev` step. Run them locally with `cargo deny --locked check advisories licenses sources` and `npm audit --omit=dev --prefix ui`.
 

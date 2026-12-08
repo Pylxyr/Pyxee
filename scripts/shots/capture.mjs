@@ -229,6 +229,107 @@ async function frames(port, base, seconds) {
   return rows;
 }
 
+/**
+ * Window sizes people use, in CSS pixels (Windows' scaling divides the screen's pixels; the taskbar takes 48): each screen
+ * full, snapped to a half or a third, and as a tall strip at the edge; ultrawides too. The app's minimum is 360 x 560.
+ */
+const LAYOUT_SIZES = [
+  ['720p', 1280, 672], ['720p half', 640, 672], ['720p strip', 400, 672],
+  ['1080p', 1920, 1032], ['1080p half', 960, 1032], ['1080p third', 640, 1032], ['1080p strip', 400, 1032], ['1080p quarter', 960, 560],
+  ['1080p uw', 2560, 1032], ['1080p uw half', 1280, 1032], ['1080p uw third', 853, 1032],
+  ['1440p', 2560, 1392], ['1440p half', 1280, 1392], ['1440p strip', 420, 1392], ['1440p 125%', 2048, 1104],
+  ['1440p uw', 3440, 1392], ['1440p uw half', 1720, 1392], ['1440p uw third', 1146, 1392],
+  ['4k 150%', 2560, 1408], ['4k', 3840, 2112], ['4k half', 1920, 2112], ['4k strip', 480, 2112],
+  ['4k uw 150%', 3413, 1408], ['5k uw', 5120, 2112], ['32:9', 5120, 1392], ['minimum', 360, 560],
+];
+const LAYOUT_VIEWS = ['home', 'explore', 'library', 'queue', 'artist', 'search', 'settings', 'now-playing', 'lyrics'];
+
+/** What looks wrong on the page as it is now, as short notes (see `--layout`). */
+const AUDIT = `(() => {
+  const vw = innerWidth, vh = innerHeight, notes = [];
+  const shown = (e) => { const r = e.getBoundingClientRect(); const s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none' && Number(s.opacity) > 0.05 ? r : null; };
+  const scrollsX = (e) => { for (let a = e.parentElement; a; a = a.parentElement) { const o = getComputedStyle(a).overflowX; if (o !== 'visible') return true; } return false; };
+  const label = (e) => (e.getAttribute('aria-label') || e.textContent || e.className || e.tagName).toString().trim().replace(/\\s+/g, ' ').slice(0, 28);
+  const se = document.scrollingElement;
+  if (se.scrollWidth > vw + 1) notes.push('page scrolls sideways by ' + (se.scrollWidth - vw) + 'px');
+  if (se.scrollHeight > vh + 1 && getComputedStyle(document.body).overflowY !== 'visible') notes.push('page taller than the window by ' + (se.scrollHeight - vh) + 'px');
+  const cut = [], small = [], spill = [];
+  for (const e of document.querySelectorAll('button, a[href], input, select, [role=tab], h1, h2, h3')) {
+    const r = shown(e); if (!r) continue;
+    if ((r.right > vw + 1 || r.left < -1) && !scrollsX(e)) cut.push(label(e));
+    // What is clicked is the control's label when it has one (a switch in its settings row), the search box for its field.
+    const hit = e.matches('input') ? (e.closest('label') ?? (e.type === 'search' ? e.parentElement : e)) : e;
+    const hr = hit.getBoundingClientRect();
+    if (e.matches('button, a[href], input:not([type=range]), [role=tab]') && (hr.width < 24 || hr.height < 24) && !e.closest('[aria-hidden=true]')) small.push(label(e) + ' ' + Math.round(hr.width) + 'x' + Math.round(hr.height));
+    const s = getComputedStyle(e);
+    if (e.matches('h1,h2,h3,button') && e.scrollWidth > e.clientWidth + 2 && s.textOverflow !== 'ellipsis' && s.overflow !== 'visible' && !e.querySelector('.truncate, [class*=truncate]')) spill.push(label(e));
+  }
+  if (cut.length) notes.push('cut at the window edge: ' + cut.slice(0, 4).join(' | ') + (cut.length > 4 ? ' +' + (cut.length - 4) : ''));
+  if (small.length) notes.push('targets under 24px: ' + small.slice(0, 3).join(' | ') + (small.length > 3 ? ' +' + (small.length - 3) : ''));
+  if (spill.length) notes.push('text cut without an ellipsis: ' + spill.slice(0, 3).join(' | '));
+  const parts = [['nav', document.querySelector('nav')], ['main', document.querySelector('main')], ['player', document.querySelector('[aria-label=Player]')], ['queue', document.querySelector('.lane, aside')]].filter(([, e]) => e && shown(e)).map(([n, e]) => [n, e.getBoundingClientRect()]);
+  const npOpen = !!document.querySelector('.np-root');
+  if (!npOpen) for (let i = 0; i < parts.length; i++) for (let j = i + 1; j < parts.length; j++) {
+    const [a, ra] = parts[i], [b, rb] = parts[j];
+    const w = Math.min(ra.right, rb.right) - Math.max(ra.left, rb.left), h = Math.min(ra.bottom, rb.bottom) - Math.max(ra.top, rb.top);
+    if (w > 2 && h > 2) notes.push(a + ' overlaps ' + b + ' ' + Math.round(w) + 'x' + Math.round(h));
+  }
+  const main = document.querySelector('main'); const mr = main && shown(main);
+  const size = mr ? Math.round(mr.width) + 'x' + Math.round(mr.height) : '-';
+  if (mr && !npOpen && mr.width < 300) notes.push('main only ' + Math.round(mr.width) + 'px wide');
+  if (mr && !npOpen && mr.height < 260) notes.push('main only ' + Math.round(mr.height) + 'px tall');
+  let widest = 0;
+  for (const p of document.querySelectorAll('main p, .np-root p')) { const r = shown(p); if (!r || p.textContent.length < 120) continue; const ch = r.width / (parseFloat(getComputedStyle(p).fontSize) * 0.5); widest = Math.max(widest, ch); }
+  if (widest > 100) notes.push('text lines about ' + Math.round(widest) + ' characters long');
+  const tiles = [...document.querySelectorAll('.cover-tile, .cover-art')].map(shown).filter(Boolean).map((r) => r.width);
+  const tile = tiles.length ? Math.round(Math.max(...tiles)) : 0;
+  if (tile > 320) notes.push('cover tiles ' + tile + 'px wide');
+  return { size, tile, notes };
+})()`;
+
+async function layout(port, base, dir) {
+  if (dir) mkdirSync(dir, { recursive: true });
+  const page = await connect(port);
+  await page.send('Page.enable');
+  await page.send('Page.bringToFront');
+  await page.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+  await watchErrors(page);
+  const only = arg('sizes', null);
+  const sizes = only ? LAYOUT_SIZES.filter(([n]) => only.split(',').includes(n)) : LAYOUT_SIZES;
+  const views = arg('views', null) ? LAYOUT_VIEWS.filter((v) => arg('views').split(',').includes(v)) : LAYOUT_VIEWS;
+  let problems = 0;
+  for (const [name, w, h] of sizes) {
+    for (const view of views) {
+      await open(page, `${base}/?home=many`, w, h, arg('scheme', 'light') === 'dark' ? 'dark' : 'light');
+      if (view === 'artist') {
+        // The row's menu: its More button, or (narrow windows show none) a right click on the row.
+        await evaluate(page, `(() => { const more = document.querySelector('[aria-label^="More options for"]'); if (more && more.getClientRects().length) return more.click(); const row = document.querySelector('main .trow, main [class*=trow], main li button'); row?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 40, clientY: 200 })); })()`);
+        await sleep(300);
+        await evaluate(page, `[...document.querySelectorAll('[role=menuitem], [role=dialog] button, .sheet button')].find((m) => m.textContent.trim() === 'Go to artist')?.click()`);
+        await sleep(1500);
+      } else if (view === 'search') {
+        await evaluate(page, `(() => { const s = document.querySelector('input[type=search]'); s.focus(); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(s, 'demo'); s.dispatchEvent(new Event('input', { bubbles: true })); s.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); })()`);
+        await sleep(1500);
+      } else if (view === 'settings') {
+        await click(page, 'Settings');
+        await sleep(1000);
+      } else if (view === 'lyrics') {
+        await go(page, 'now-playing');
+        await go(page, 'lyrics');
+      } else if (view !== 'home') await go(page, view);
+      const r = await evaluate(page, AUDIT);
+      problems += r.notes.length;
+      console.log(`${name.padEnd(15)} ${String(w + 'x' + h).padEnd(10)} ${view.padEnd(12)} main ${r.size.padEnd(10)} ${r.notes.join('; ')}`);
+      if (dir) {
+        const { data } = await page.send('Page.captureScreenshot', { format: 'webp', quality: 50 });
+        writeFileSync(join(dir, `${name.replace(/[ :%]/g, '_')}-${view}.webp`), Buffer.from(data, 'base64'));
+      }
+    }
+  }
+  await page.close();
+  console.log(`${problems} notes`);
+}
+
 const server = await serve();
 const base = `http://127.0.0.1:${server.address().port}`;
 const browser = await launch();
@@ -236,7 +337,9 @@ try {
   const dir = arg('shots', null);
   if (dir) await shots(browser.port, base, resolve(ROOT, dir === true ? 'docs/screenshots' : dir));
   if (arg('frames', false)) await frames(browser.port, base, Number(arg('seconds', 10)));
-  if (!dir && !arg('frames', false)) console.log('Nothing to do: pass --shots [DIR] and/or --frames');
+  const layoutDir = arg('layout', null);
+  if (layoutDir) await layout(browser.port, base, layoutDir === true ? null : resolve(ROOT, layoutDir));
+  if (!dir && !arg('frames', false) && !layoutDir) console.log('Nothing to do: pass --shots [DIR], --frames and/or --layout [DIR]');
 } finally {
   const quit = new Promise((ok) => browser.proc.once('exit', ok));
   browser.proc.kill();
