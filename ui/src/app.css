@@ -6339,109 +6339,139 @@ mark.hit {
   }
 }
 
-/* ---- Made for you: today's playlists as picture cards, the name over the picture, a round play button at the corner -- */
+/* ---- Your mixes: a card per mix, your own covers four to a square, the mix's name on a band of the theme's accent -- */
 @container home (min-width: 461px) {
-  .shelves .cover-grid.made-grid {
-    grid-auto-columns: clamp(160px, calc((100% - 4 * 16px) / 5), 260px);
+  .shelves .cover-grid.daily-grid {
+    grid-auto-columns: clamp(160px, calc((100% - 4 * 16px) / 5), 250px);
   }
 }
 @container home (max-width: 460px) {
-  .shelves .cover-grid.made-grid {
+  .shelves .cover-grid.daily-grid {
     grid-template-columns: none;
     grid-auto-flow: column;
     grid-auto-columns: 46%;
     overflow-x: auto;
   }
 }
-.made-card {
-  position: relative;
-  display: block;
+.daily-tile {
+  display: flex;
   width: 100%;
-  aspect-ratio: 1 / 1.08;
-  overflow: hidden;
+  height: 100%;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 10px 12px;
   border-radius: 14px;
-  box-shadow: 0 0 0 1px var(--rule);
+  background: color-mix(in srgb, var(--fg) 4%, transparent);
+  box-shadow: inset 0 0 0 1px var(--rule);
   text-align: left;
-  transition: transform 360ms var(--spring-pop), box-shadow var(--dur-base) var(--ease);
+  transition: transform 360ms var(--spring-pop), background var(--dur-base) var(--ease), box-shadow var(--dur-base) var(--ease);
 }
-.made-art {
-  position: absolute;
-  inset: 0;
+.daily-art {
+  position: relative;
+  display: grid;
+  overflow: hidden;
+  margin-bottom: 8px;
+  aspect-ratio: 1;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 18%, var(--surface));
 }
-.made-art :is(img, .thumb) {
+.daily-art[data-count='4'] {
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 1fr 1fr;
+}
+.daily-art :is(img, .thumb) {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
   transition: transform 600ms var(--ease-out);
 }
-.made-card::after {
-  content: '';
+/* The band: the theme's accent coming up from the foot of the covers, with the mix's number and name on it. */
+.daily-band {
   position: absolute;
-  inset: 40% 0 0;
-  background: linear-gradient(to bottom, transparent, rgb(0 0 0 / 0.78));
-  pointer-events: none;
-}
-.made-text {
-  position: absolute;
-  z-index: 1;
-  right: 56px;
-  bottom: 12px;
-  left: 12px;
+  inset: auto 0 0;
   display: flex;
+  min-width: 0;
   flex-direction: column;
-  color: #fff;
+  padding: 34px 12px 10px;
+  background: linear-gradient(to bottom, transparent, color-mix(in srgb, var(--accent) 72%, black) 62%);
+  color: var(--on-accent);
 }
-.made-title {
-  overflow: hidden;
-  font-size: 14.5px;
+.daily-num {
+  font-size: 11px;
   font-weight: 700;
+  letter-spacing: 0.08em;
+  opacity: 0.8;
+}
+.daily-name {
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 750;
   line-height: 19px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.made-why {
-  overflow: hidden;
-  color: rgb(255 255 255 / 0.78);
-  font-size: 12px;
-  line-height: 16px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.made-play {
+.daily-play {
   position: absolute;
-  z-index: 1;
   right: 10px;
   bottom: 10px;
   display: grid;
-  width: 36px;
-  height: 36px;
+  width: 38px;
+  height: 38px;
   place-items: center;
   border-radius: 50%;
-  background: rgb(255 255 255 / 0.16);
-  color: #fff;
-  box-shadow: inset 0 0 0 1.5px rgb(255 255 255 / 0.7);
-  -webkit-backdrop-filter: blur(6px);
-  backdrop-filter: blur(6px);
-  transition: transform 320ms var(--spring-pop), background var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
+  background: var(--accent);
+  color: var(--on-accent);
+  box-shadow: 0 8px 18px -8px rgb(0 0 0 / 0.6);
+  opacity: 0;
+  transform: translateY(6px) scale(0.8);
+  transition: opacity var(--dur-fast) var(--ease), transform 320ms var(--spring-pop);
+}
+.daily-artists {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--fg);
+  font-size: 13px;
+  line-height: 17px;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.daily-count {
+  color: var(--muted);
+  font-size: 12px;
+}
+.daily-tile:focus-visible .daily-play {
+  opacity: 1;
+  transform: none;
 }
 @media (hover: hover) {
-  .made-card:not(:disabled):hover {
-    transform: translateY(-4px);
-    box-shadow: 0 0 0 1px var(--rule), 0 24px 38px -24px rgb(0 0 0 / 0.8);
+  .daily-tile:hover {
+    background: color-mix(in srgb, var(--accent) 10%, transparent);
+    transform: translateY(-3px);
   }
-  .made-card:not(:disabled):hover .made-art :is(img, .thumb) {
-    transform: scale(1.06);
+  .daily-tile:hover .daily-art :is(img, .thumb) {
+    transform: scale(1.05);
   }
-  .made-card:not(:disabled):hover .made-play {
-    background: var(--accent);
-    color: var(--on-accent);
-    box-shadow: none;
-    transform: scale(1.12);
+  .daily-tile:hover .daily-play {
+    opacity: 1;
+    transform: none;
   }
 }
-.made-card:not(:disabled):active {
+@media (hover: none) {
+  .daily-play {
+    opacity: 1;
+    transform: none;
+  }
+}
+.daily-tile:active {
   transform: scale(0.97);
   transition-duration: 80ms;
 }
-.made-card[aria-busy='true'] .made-play {
-  background: var(--accent);
+@media (prefers-reduced-motion: reduce) {
+  .daily-tile,
+  .daily-art :is(img, .thumb),
+  .daily-play {
+    transition: none;
+  }
 }
 
 /* ---- Recently played as a table (no column names: the rows say it) ---------------------------------------------- */

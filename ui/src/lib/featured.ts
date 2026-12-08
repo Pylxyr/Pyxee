@@ -23,13 +23,20 @@ export interface Featured {
   genre: string;
   /** Why it is here, in a few words ("Because you play J-Pop"). */
   reason: string;
+  /** Whether its genre matches what you play (or what plays now); one that does not is only today's pick of a genre. */
+  matched: boolean;
 }
 
 /** The artists named in a credit: "A, B & C feat. D" is four. Lower case, so they can be compared. */
 export function artistNames(credit: string): string[] {
+  return creditedArtists(credit).map((s) => s.toLowerCase());
+}
+
+/** The same artists as the credit writes them, for showing ("Sān-Z, HOYO-MiX & Reol" is three). */
+export function creditedArtists(credit: string): string[] {
   return credit
     .split(/\s*(?:,|&|\band\b|\bx\b|\bfeat\.?|\bft\.?|\bwith\b|\/|・|、)\s*/i)
-    .map((s) => s.trim().toLowerCase())
+    .map((s) => s.trim())
     .filter((s) => s.length > 1);
 }
 
@@ -145,7 +152,7 @@ export function pickFeatured(pages: GenrePage[], scores: Map<string, number>, cu
       seen.add(p.id);
       const page = order[g]!;
       const why = page.title === current ? `Like what's playing: ${page.title}` : (scores.get(page.title) ?? 0) > 0 ? `Because you play ${page.title}` : `Today in ${page.title}`;
-      out.push({ playlist: p, genre: page.title, reason: why });
+      out.push({ playlist: p, genre: page.title, reason: why, matched: page.title === current || (scores.get(page.title) ?? 0) > 0 });
     }
   }
   return out;

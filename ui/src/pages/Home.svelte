@@ -28,7 +28,8 @@
   import Wash from '../components/Wash.svelte';
   import TrackList from '../components/TrackList.svelte';
   import { featured } from '$lib/featured.svelte';
-  import type { Featured } from '$lib/featured';
+  import { dayKey, type Featured } from '$lib/featured';
+  import { artistLine, buildMixes, type Mix } from '$lib/mixes';
   import type { PlaylistCoverDto } from '$lib/bindings/PlaylistCoverDto';
   import { network } from '$lib/network.svelte';
   import { snackbar } from '$lib/snackbar.svelte';
@@ -122,13 +123,18 @@
     void library.revision;
     const b = library.backend;
     // Only once you have listened to something: before that there is nothing to match and the demo songs show instead.
-    if (b && network.online && hasLibrary) void featured.refresh(b);
+    if (!b || !hasLibrary) return;
+    if (network.online) void featured.refresh(b);
+    else featured.readListening(b);
   });
+  // Only playlists of a genre you play: a genre that matches nothing of yours is not featured.
   const picks = $derived.by(() => {
     void featured.pages;
     void featured.history;
-    return featured.picks(player.shown?.track.artist ?? null);
+    return featured.picks(player.shown?.track.artist ?? null).filter((f) => f.matched);
   });
+  // "Your mixes": the artists you play, each with those you play alongside them, from the history on this PC (lib/mixes.ts).
+  const mixes = $derived(buildMixes(featured.history, featured.liked, Date.now(), dayKey(new Date())));
 
   // The banner: what plays (or the last song), your mix, then the first few of today's playlists. It turns only when you
   // turn it (the arrows, the dots, or the arrow keys on them): nothing rotates by itself.
@@ -157,8 +163,10 @@
     queueMicrotask(() => (e.currentTarget as HTMLElement | null)?.parentElement?.querySelector<HTMLElement>('[aria-current="true"]')?.focus());
   }
 
-  // "Made for you": today's playlists after the banner's (all of them when there are only a few).
-  const made = $derived(picks.length > BANNER_PLAYLISTS + 2 ? picks.slice(BANNER_PLAYLISTS) : picks);
+  function playOwnMix(m: Mix) {
+    if (player.state.shuffle) player.toggleShuffle(); // the mix is already in today's order
+    void player.playTracks(m.tracks, 0);
+  }
   // A playlist plays once its songs are read (one request).
   let opening = $state<string | null>(null);
   async function playPlaylist(p: PlaylistCoverDto, shuffle = false) {
@@ -296,19 +304,26 @@
         {/if}
       </section>
     {/if}
-    {#if made.length > 0}
+    {#if mixes.length > 0}
       <section class="min-w-0">
-        <SectionHead>Made for you</SectionHead>
-        <ul class="cover-grid made-grid" aria-label="Made for you">
-          {#each made as f (f.playlist.id)}
+        <SectionHead>Your mixes</SectionHead>
+        <ul class="cover-grid daily-grid" aria-label="Your mixes">
+          {#each mixes as m, i (m.id)}
+            {@const covers = [...new Map(m.tracks.filter((x) => x.thumbnail).map((x) => [x.thumbnail, x])).values()].slice(0, 4)}
             <li>
-              <button class="made-card" aria-label="Play {f.playlist.title}" aria-busy={opening === f.playlist.id} disabled={opening !== null} onclick={() => playPlaylist(f.playlist)}>
-                <span class="made-art"><Thumb src={f.playlist.thumbnail} seed={f.playlist.id} size={220} fill rounded="r-md" /></span>
-                <span class="made-text">
-                  <span class="made-title" dir="auto">{f.playlist.title}</span>
-                  <span class="made-why">{f.reason}</span>
+              <button class="daily-tile" aria-label="Play {m.lead} Mix: {artistLine(m.artists)}" onclick={() => playOwnMix(m)} oncontextmenu={(e) => openTrackMenu(m.tracks[0]!, { event: e })}>
+                <span class="daily-art" data-count={covers.length >= 4 ? 4 : 1}>
+                  {#each covers.length >= 4 ? covers : m.tracks.slice(0, 1) as c (c.key)}
+                    <Thumb src={c.thumbnail} seed={c.key} size={160} rounded="" fill />
+                  {/each}
+                  <span class="daily-band" aria-hidden="true">
+                    <span class="daily-num nums">{String(i + 1).padStart(2, '0')}</span>
+                    <span class="daily-name" dir="auto">{m.lead} Mix</span>
+                  </span>
+                  <span class="daily-play" aria-hidden="true"><Icon name="play" size={18} fill /></span>
                 </span>
-                <span class="made-play" aria-hidden="true"><Icon name="play" size={16} fill /></span>
+                <span class="daily-artists" dir="auto">{artistLine(m.artists)}</span>
+                <span class="daily-count nums">{m.tracks.length} songs</span>
               </button>
             </li>
           {/each}

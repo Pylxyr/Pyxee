@@ -1,5 +1,6 @@
 import type { Backend } from './backend';
 import type { HistoryItemDto } from './bindings/HistoryItemDto';
+import type { TrackDto } from './bindings/TrackDto';
 import { orderGenres, GENRES_SHOWN } from './genres';
 import { dayKey, genreOf, listening, pageArtists, pagePlaylists, pickFeatured, scoreGenres, type Featured, type GenrePage } from './featured';
 import { persist } from './persist';
@@ -31,6 +32,8 @@ function read(storage: Storage | null): Saved | null {
 export class FeaturedStore {
   pages = $state.raw<GenrePage[]>([]);
   history = $state.raw<HistoryItemDto[]>([]);
+  /** The songs you like, for Home's mixes (on this PC too). */
+  liked = $state.raw<TrackDto[]>([]);
   status = $state<'idle' | 'loading' | 'ready' | 'error'>('idle');
   #day = '';
   #busy = false;
@@ -45,12 +48,21 @@ export class FeaturedStore {
     }
   }
 
-  /** Reads the genre pages if today's are not here yet, and the history again (it is on this PC). */
-  async refresh(backend: Backend, now = new Date()) {
+  /** Reads the history and the liked songs again: both are on this PC, so this works offline too. */
+  readListening(backend: Backend) {
     void backend
       .historyGet(300)
       .then((h) => (this.history = h))
       .catch(() => {});
+    void backend
+      .likedGet()
+      .then((l) => (this.liked = l))
+      .catch(() => {});
+  }
+
+  /** Reads the genre pages if today's are not here yet, and the history again (it is on this PC). */
+  async refresh(backend: Backend, now = new Date()) {
+    this.readListening(backend);
     const day = dayKey(now);
     if (this.#busy || (this.#day === day && this.pages.length > 0)) return;
     this.#busy = true;

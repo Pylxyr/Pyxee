@@ -44,6 +44,8 @@ describe('featured playlists (worked out on this PC)', () => {
     expect(today.map((f) => f.genre).slice(0, 3)).toEqual(['J-Pop', 'Rock', 'Jazz']);
     expect(today[0]!.reason).toBe('Because you play J-Pop');
     expect(today.find((f) => f.genre === 'Jazz')!.reason).toBe('Today in Jazz');
+    expect(today[0]!.matched).toBe(true);
+    expect(today.find((f) => f.genre === 'Jazz')!.matched).toBe(false);
     expect(new Set(today.map((f) => f.playlist.id)).size).toBe(today.length);
     // The same all day, another choice of playlists on another day.
     expect(pickFeatured(pages, scores, null, '2026-12-08', 6)).toEqual(today);

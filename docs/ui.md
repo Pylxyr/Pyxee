@@ -142,8 +142,13 @@ it was put until the player's position reaches it, and the time labels show wher
   turned to). Its first slide is the song (what plays, or the last one): the title set large, the artist, whether it plays, and the
   ways in: Resume/Pause, Save (likes the song), Liked songs (with the count), Surprise me (a radio from one of your songs at random)
   and More. With four or more songs you come back to, the next slide is **Your mix** (the covers as a mosaic, Play and Shuffle); then
-  up to four of **today's featured playlists**, each with why it is there and Play now. **Made for you** is a row of picture cards
-  with the rest of them (title and reason over the cover, a round play button). Featured playlists (`lib/featured.ts`,
+  up to four of **today's featured playlists**, each with why it is there and Play now. Only playlists of a genre you play are
+  featured: a genre that matches nothing of yours is left out rather than filled with a random pick. **Your mixes** is a row of
+  cards made from your own listening (`lib/mixes.ts`): the artists you play most (each one a song credits first), each with up to
+  three artists you play in the same sittings (plays less than 45 minutes apart), and the songs of theirs you played or like, the
+  one you play most first and the rest in an order of the day. A card is four of the mix's own covers with the theme's accent rising
+  from its foot under the mix's number and name ("Sān-Z Mix"), the artists and the count under it, and a round play button that
+  comes up under the pointer. Featured playlists (`lib/featured.ts`,
   `featured.svelte.ts`) are picked on this PC: once a day YouTube Music's genre list and the pages of its first 12 genres are read
   (as Explore reads them) and kept in `pyxee.featured`; your history, read from this PC, weighs each artist (a play counts half as
   much every two weeks), a genre scores by the artists of yours on its page, and the playlists are dealt from the genre of the song

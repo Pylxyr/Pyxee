@@ -8,6 +8,7 @@ function fakeBackend(failing: string[] = []) {
   const shelves = (params: string) => [{ kind: 'playlists', title: 'Playlists', playlists: [{ id: `pl-${params}`, title: `Best of ${params}`, subtitle: '', thumbnail: null }] }];
   return {
     historyGet: vi.fn(async () => []),
+    likedGet: vi.fn(async () => []),
     genresGet: vi.fn(async () => [
       { title: 'Pop', params: 'pop' },
       { title: 'Jazz', params: 'jazz' },

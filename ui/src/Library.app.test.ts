@@ -621,20 +621,30 @@ describe('history and Home', () => {
     await waitFor(() => expect(player.shown?.track.key).toBe(mixFirst.key));
   });
 
-  it("Home's banner and Made for you show today's playlists from the genre pages, and a card plays its playlist", async () => {
+  it("Home's mixes are made from the songs you played together, and the banner features playlists of the genres you play", async () => {
+    const sitting = [NEON, PAPER, ORBIT, DEMO_TRACKS[3]!];
     await openApp();
-    await player.playTracks([NEON]);
-    await listen(NEON, 31);
+    await player.playTracks(sitting);
+    for (const [i, t] of sitting.entries()) {
+      await listen(t, 31);
+      if (i < sitting.length - 1 && player.shown?.track.key === t.key) await player.next(); // a short song may have ended by itself
+    }
     await go(/Home/);
-    const made = within(await screen.findByRole('list', { name: 'Made for you' }));
-    const cards = made.getAllByRole('button', { name: /^Play / });
-    expect(cards.length).toBeGreaterThan(0);
-    // The banner turns to featured playlists too, each saying why it is there.
+    // One sitting of four artists: one mix, led by one of them, with the others alongside.
+    const mixes = within(await screen.findByRole('list', { name: 'Your mixes' }));
+    const card = mixes.getByRole('button', { name: / Mix: / });
+    for (const t of sitting) expect(card.getAttribute('aria-label')).toContain(t.artist);
+    expect(within(card).getByText('4 songs')).toBeTruthy();
+    await fireEvent.click(card);
+    await waitFor(() => expect([player.shown?.track.key, ...player.upNext.map((e) => e.track.key)].sort()).toEqual(sitting.map((t) => t.key).sort()));
+    // The banner turns to featured playlists of a genre you play, each saying why it is there; one that matches nothing
+    // of yours is not featured.
     const banner = within(screen.getByRole('region', { name: 'Featured' }));
-    await fireEvent.click(banner.getByRole('button', { name: 'Next feature' }));
-    expect(await banner.findByText(/^Featured playlist · /)).toBeTruthy();
+    await fireEvent.click(banner.getAllByRole('button', { name: /^Show / }).at(-1)!); // the playlists come after the song and your mix
+    expect(await banner.findByText(/^Featured playlist · (Because you play|Like what's playing)/)).toBeTruthy();
+    expect(banner.queryByText(/Today in /)).toBeNull();
     const tracks = vi.spyOn(mock, 'playlistTracksGet');
-    await fireEvent.click(cards[0]!);
+    await fireEvent.click(banner.getByRole('button', { name: /^Play (?!your mix)/ }));
     await waitFor(() => expect(tracks).toHaveBeenCalled());
     const first = (await tracks.mock.results[0]!.value)[0];
     await waitFor(() => expect(player.shown?.track.key).toBe(first.key));
