@@ -97,6 +97,7 @@ Pyxee is built with [Rust](https://www.rust-lang.org/), [Tauri](https://tauri.ap
 - [FFmpeg](https://ffmpeg.org) for decoding, [Signalsmith Stretch](https://github.com/Signalsmith-Audio/signalsmith-stretch) for tempo and pitch, and [ebur128](https://github.com/sdroege/ebur128) for loudness.
 - [LRCLIB](https://lrclib.net) for lyrics and [SponsorBlock](https://sponsor.ajay.app) for the skipped segments.
 - [yt-dlp](https://github.com/yt-dlp/yt-dlp), optional and not included.
+- [Figtree](https://github.com/erikdkennedy/figtree) (SIL OFL 1.1) for headings, song titles and lyrics.
 - Ideas from [YumaPlayer](https://github.com/MuwMx/YumaPlayer) and [ArchiveTune](https://github.com/rukamori/ArchiveTune) (no code from either).
 
 Everything else, with licences and the papers behind the audio and colour work: **[full credits](docs/credits.md)**.

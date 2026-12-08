@@ -11,7 +11,7 @@
     "preview:single": "SINGLE=1 vite build && node scripts/single-file.mjs"
   },
   "dependencies": {
-    "@fontsource-variable/google-sans-flex": "5.3.2",
+    "@fontsource-variable/figtree": "5.3.1",
     "@tauri-apps/api": "~2.13.0"
   },
   "devDependencies": {

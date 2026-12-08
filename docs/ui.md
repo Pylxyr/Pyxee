@@ -127,9 +127,9 @@ it was put until the player's position reaches it, and the time labels show wher
   *list* is wide enough (a container query), whatever the window does. Row buttons (like, menu) appear on hover or focus; a
   touch screen always shows them. Queue, Up next and playlists share `EditableRow`.
 - **The song that is playing is marked in every list** (accent title, bars), not only in the queue.
-- **Type**: Segoe UI Variable for everything read in quantity (rows, labels, buttons), **Google Sans Flex** for headings: bundled
-  with the app (`@fontsource-variable/google-sans-flex`, weight and width axes; nothing is fetched), set narrow
-  and heavy for the song title on Home and the rank numbers of On repeat. Sizes follow 12/16, 14/20, 18/24, 20/28, 30/36, 40/52 and
+- **Type**: Segoe UI Variable for everything read in quantity (rows, labels, buttons), **Figtree** for headings, song titles and lyrics:
+  bundled with the app (`@fontsource-variable/figtree`, a weight axis; nothing is fetched), kept to a medium weight
+  (`--w-display` 650 for titles, `--w-display-soft` 600), since at its heaviest it looks cartoonish. Sizes follow 12/16, 14/20, 18/24, 20/28, 30/36, 40/52 and
   larger display sizes that scale with the window. Everything is written in sentence case; there are no all-capital labels. Times use
   tabular figures. Scripts the face does not cover fall back to the system's.
 - **Stage** is the layout of a wide window: the window is a canvas (the theme's background with one soft pool of the playing cover's colour,

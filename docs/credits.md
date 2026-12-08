@@ -25,7 +25,7 @@ list. The full licence notices of everything bundled ship with the installer and
 
 | Project | What Pyxee takes from it |
 |---|---|
-| [Google Sans Flex](https://github.com/google/fonts) by Google (SIL OFL 1.1, from the Google Fonts catalogue), packaged by [Fontsource](https://fontsource.org) | The heading typeface, bundled with the app. |
+| [Figtree](https://github.com/erikdkennedy/figtree) by Erik Kennedy and the Figtree Project Authors (SIL OFL 1.1), packaged by [Fontsource](https://fontsource.org) | The typeface of headings, song titles and lyrics, bundled with the app. |
 
 ## Services and data
 

@@ -56,7 +56,10 @@
 
   /* Type: Segoe UI Variable (optical sizes switch on by themselves), one family, sentence case, regular and semibold. */
   --font-text: 'Segoe UI Variable Text', 'Segoe UI', system-ui, 'Inter', 'Noto Sans', 'Cantarell', 'Roboto', 'DejaVu Sans', sans-serif;
-  --font-display: 'Google Sans Flex Variable', 'Segoe UI Variable Display', 'Segoe UI', system-ui, 'Inter', 'Noto Sans', 'Cantarell', 'Roboto', 'DejaVu Sans', sans-serif;
+  /* Headings, titles and lyrics are set in Figtree, kept to a medium weight: at its heaviest it reads as a cartoon. */
+  --w-display: 650;
+  --w-display-soft: 600;
+  --font-display: 'Figtree Variable', 'Segoe UI Variable Display', 'Segoe UI', system-ui, 'Inter', 'Noto Sans', 'Cantarell', 'Roboto', 'DejaVu Sans', sans-serif;
 
   /* Geometry: 6 px for small controls and thumbnails, 10 px for buttons, cards and tiles, 16 px for the big cover and the hero panel. */
   --r-sm: 6px;
@@ -2516,7 +2519,7 @@ input[type='range'].slider:disabled {
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-  font-weight: 700;
+  font-weight: var(--w-display-soft);
 }
 .section-head > .flex-1 {
   background: linear-gradient(90deg, var(--rule), transparent);
@@ -2629,7 +2632,7 @@ input[type='range'].slider:disabled {
   overflow: hidden;
   font-family: var(--font-display);
   font-size: 20px;
-  font-weight: 700;
+  font-weight: var(--w-display-soft);
   line-height: 1.15;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -3891,7 +3894,7 @@ input[type='range'].eq-band:focus-visible::-webkit-slider-thumb {
   font-family: var(--font-display);
   font-size: clamp(22px, 2vw, 30px);
   line-height: 1.15;
-  font-weight: 700;
+  font-weight: var(--w-display-soft);
   letter-spacing: -0.015em;
 }
 .top-more {
@@ -4205,7 +4208,7 @@ mark.hit {
   -webkit-text-fill-color: currentColor;
   font-family: var(--font-display);
   font-size: clamp(32px, 3.8vw, 56px);
-  font-weight: 800;
+  font-weight: var(--w-display);
   line-height: 1.04;
   letter-spacing: -0.045em;
 }
@@ -4222,7 +4225,7 @@ mark.hit {
 .section-head .t-lead {
   font-family: var(--font-display);
   font-size: 24px;
-  font-weight: 800;
+  font-weight: var(--w-display);
   line-height: 30px;
   letter-spacing: -0.03em;
 }
@@ -4335,7 +4338,7 @@ mark.hit {
 .lane-head .t-lead {
   font-family: var(--font-display);
   font-size: 20px;
-  font-weight: 800;
+  font-weight: var(--w-display);
   letter-spacing: -0.03em;
 }
 .lane-now,
@@ -4582,7 +4585,7 @@ mark.hit {
 .side-word {
   font-family: var(--font-display);
   font-size: 20px;
-  font-weight: 800;
+  font-weight: var(--w-display);
   letter-spacing: -0.03em;
 }
 .side .rail-list {
@@ -4760,7 +4763,7 @@ mark.hit {
 .lane-title {
   font-family: var(--font-display);
   font-size: 20px;
-  font-weight: 800;
+  font-weight: var(--w-display);
   letter-spacing: -0.02em;
   line-height: 26px;
 }
@@ -4917,8 +4920,7 @@ mark.hit {
   -webkit-line-clamp: 2;
   font-family: var(--font-display);
   font-size: clamp(36px, min(9cqw, 12.5vh), 116px);
-  font-stretch: 80%;
-  font-weight: 800;
+  font-weight: var(--w-display);
   letter-spacing: -0.012em;
   line-height: 1;
   text-wrap: balance;
@@ -5010,8 +5012,7 @@ mark.hit {
   color: var(--muted);
   font-family: var(--font-display);
   font-size: 30px;
-  font-stretch: 75%;
-  font-weight: 700;
+  font-weight: var(--w-display-soft);
   line-height: 1;
   text-align: right;
 }
@@ -5121,11 +5122,10 @@ mark.hit {
 }
 
 /* =====================================================================================================================
-   Type. Headings are set in Google Sans Flex (bundled; its weight and width are variable), everything read in
+   Type. Headings are set in Figtree (bundled; its weight is variable, kept medium), everything read in
    quantity in the system's text face. Labels are written in sentence case.
    ===================================================================================================================== */
 .page-head .t-title {
-  font-stretch: 86%;
   letter-spacing: -0.015em;
 }
 .page-head[data-quiet] .t-title {
@@ -5134,11 +5134,11 @@ mark.hit {
   letter-spacing: -0.005em;
 }
 .section-head .t-lead {
-  font-weight: 700;
+  font-weight: var(--w-display-soft);
   letter-spacing: -0.01em;
 }
 .lane-title {
-  font-weight: 700;
+  font-weight: var(--w-display-soft);
   letter-spacing: -0.005em;
 }
 /* The room a shelf may reach into on each side: exactly the page's own padding, so nothing ever scrolls sideways. */
@@ -6228,7 +6228,7 @@ mark.hit {
 .home-body .banner .hero .hero-title {
   font-family: var(--font-display);
   font-size: clamp(30px, min(5.4cqw, 8vh), 68px);
-  font-weight: 800;
+  font-weight: var(--w-display);
   letter-spacing: -0.02em;
   line-height: 1.04;
 }
@@ -6404,8 +6404,9 @@ mark.hit {
 }
 .daily-name {
   overflow: hidden;
-  font-size: 15px;
-  font-weight: 750;
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: var(--w-display);
   line-height: 19px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -6568,7 +6569,7 @@ mark.hit {
   margin: 0 0 8px;
   font-family: var(--font-display);
   font-size: 20px;
-  font-weight: 800;
+  font-weight: var(--w-display);
   letter-spacing: -0.02em;
 }
 .lane .lane-about-text {

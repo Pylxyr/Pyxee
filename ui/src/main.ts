@@ -1,4 +1,4 @@
-import '@fontsource-variable/google-sans-flex/wdth.css';
+import '@fontsource-variable/figtree/wght.css';
 import './app.css';
 import { viewFromSearch } from './lib/windows';
 import { restoreSettings } from './lib/persist';

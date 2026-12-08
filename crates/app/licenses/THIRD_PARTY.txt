@@ -101,10 +101,10 @@ getrandom (the random values of the Spotify sign-in, compiled into Pyxee)
   ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 
-Google Sans Flex (heading typeface, bundled with Pyxee)
-  https://github.com/google/fonts (the Google Fonts catalogue), packaged by https://fontsource.org
+Figtree (typeface of headings, song titles and lyrics, bundled with Pyxee)
+  https://github.com/erikdkennedy/figtree, packaged by https://fontsource.org
 
-  Copyright 2015 Google LLC. All Rights Reserved.
+  Copyright 2022 The Figtree Project Authors (https://github.com/erikdkennedy/figtree)
 
   This Font Software is licensed under the SIL Open Font License, Version 1.1.
   This license is copied below, and is also available with a FAQ at:
