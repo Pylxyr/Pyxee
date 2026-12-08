@@ -28,6 +28,7 @@
   import LocalMusic from '../components/LocalMusic.svelte';
   import OfflineCache from '../components/OfflineCache.svelte';
   import SpotifyImportSheet from '../components/SpotifyImportSheet.svelte';
+  import LinkImportSheet from '../components/LinkImportSheet.svelte';
 
   const tabs: { id: LibraryTab; label: string }[] = [
     { id: 'liked', label: 'Liked songs' },
@@ -78,6 +79,7 @@
   }
 
   let spotifyOpen = $state(false);
+  let linkOpen = $state(false);
 
   /** How far the matching of an imported song list is; `null` when none is being matched. */
   let importing = $state<ImportProgressDto | null>(null);
@@ -166,8 +168,10 @@
     <div class="toolbar">
       <Button variant="primary" onclick={newPlaylist}><Icon name="plus" size={18} />New playlist</Button>
       <Button onclick={importPlaylist} disabled={importing !== null}>{importing ? `Matching ${importing.done} of ${importing.total}…` : 'Import playlist'}</Button>
+      <Button onclick={() => (linkOpen = true)} disabled={importing !== null}>From a link</Button>
       <Button onclick={() => (spotifyOpen = true)} disabled={importing !== null}>From Spotify</Button>
     </div>
+    <LinkImportSheet open={linkOpen} onclose={() => (linkOpen = false)} onspotify={() => (spotifyOpen = true)} />
     <SpotifyImportSheet open={spotifyOpen} onclose={() => (spotifyOpen = false)} />
     {#if library.playlists.length === 0}
       <EmptyState icon="library" title="No playlists yet" text="Create one here, or choose Add to playlist on any song. You can also save your queue." />

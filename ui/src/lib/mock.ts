@@ -322,6 +322,32 @@ export class MockBackend extends MockLibrary implements Backend {
   async playlistImport() {
     return this.importResult;
   }
+  /** Every link `playlistImportLink` was given. */
+  linkImports: string[] = [];
+  /**
+   * The demo's link import: a YouTube or YouTube Music playlist link saves three demo songs as they are, a Deezer one
+   * "finds" four (with progress, like the real matching); a Spotify link and anything else are refused as the app does.
+   */
+  async playlistImportLink(link: string): Promise<ImportedPlaylistDto> {
+    this.linkImports.push(link);
+    const text = link.trim().toLowerCase();
+    let name: string;
+    let songs: TrackDto[];
+    if (/(youtube\.com|youtu\.be)\/.*[?&]list=/.test(text)) {
+      name = 'Demo YouTube playlist';
+      songs = DEMO_TRACKS.slice(0, 3);
+    } else if (/deezer\.com\/([a-z]{2}\/)?playlist\/\d+/.test(text)) {
+      name = 'Demo Deezer playlist';
+      songs = DEMO_TRACKS.slice(0, 4);
+      songs.forEach((_, i) => this.emitImportProgress({ done: i + 1, total: songs.length }));
+    } else if (text.includes('spotify.')) {
+      throw "Spotify does not share a playlist's songs without an account. Use From Spotify (with your own Spotify app), or export the playlist as a CSV and use Import playlist.";
+    } else {
+      throw 'That is not a playlist link Pyxee can read. Paste the link of a public YouTube, YouTube Music or Deezer playlist.';
+    }
+    const id = await this.playlistCreate(name, songs);
+    return { id, name, songs: songs.length, skipped: 0, stopped: null };
+  }
   /** The video behind Now Playing; `pickVideo` is what the demo's "dialog" answers. */
   backdropVideo: BackdropVideoDto | null = null;
   pickVideo: BackdropVideoDto | null = { name: 'loop.mp4', url: 'data:video/mp4;base64,' };

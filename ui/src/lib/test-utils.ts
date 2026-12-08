@@ -98,6 +98,9 @@ export const noShell = {
   linkTrack: async (key: string) => ({ key, title: 'Song from a link', artist: 'Someone', durationMs: 1000, thumbnail: null }),
   playlistExport: async () => null,
   playlistImport: async () => null,
+  playlistImportLink: async (): Promise<never> => {
+    throw 'Importing from a link is not available here.';
+  },
   audioDevicesGet: async () => ({ devices: [], selected: null }),
   audioDeviceSet: async () => ({ devices: [], selected: null }),
   flyoutHide: async () => {},

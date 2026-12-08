@@ -100,7 +100,7 @@ const AUTOMIX: &str = "AMVM";
 /// Shelves longer than this are cut: a row on a page, not a catalogue.
 const SHELF_MAX: usize = 20;
 /// A playlist's first page holds about this many songs; that is what is played.
-const PLAYLIST_MAX: usize = 100;
+pub const PLAYLIST_MAX: usize = 100;
 
 /// The website's own filter value for its "Songs" tab.
 const SONGS_PARAMS: &str = "EgWKAQIIAWoMEA4QChADEAQQCRAF";
@@ -370,10 +370,40 @@ pub fn fetch_genre(endpoint: &str, params: &str) -> Result<Vec<ExploreShelf>, So
 
 /// Asks `YouTube` Music for the songs of a playlist.
 pub fn fetch_playlist(endpoint: &str, id: &str) -> Result<Vec<TrackInfo>, SourceError> {
+    fetch_named_playlist(endpoint, id).map(|(_, songs)| songs)
+}
+
+/// Asks `YouTube` Music for a playlist's name (when its page gives one) and its songs, in one request.
+pub fn fetch_named_playlist(
+    endpoint: &str,
+    id: &str,
+) -> Result<(Option<String>, Vec<TrackInfo>), SourceError> {
     let id = plain_video_id(id)
         .ok_or_else(|| SourceError::Failed("that is not a playlist id".into()))?;
     let body = post(endpoint, &playlist_body(id, SystemTime::now()), "playlist")?;
-    parse_playlist(&body)
+    let songs = parse_playlist(&body)?;
+    Ok((parse_playlist_title(&body), songs))
+}
+
+/// The name a playlist page shows in its header, if it has one.
+#[must_use]
+pub fn parse_playlist_title(body: &str) -> Option<String> {
+    let v: Value = serde_json::from_str(body).ok()?;
+    let mut headers = Vec::new();
+    collect_keys(
+        &v,
+        &[
+            "musicResponsiveHeaderRenderer",
+            "musicDetailHeaderRenderer",
+            "musicEditablePlaylistDetailHeaderRenderer",
+        ],
+        &mut headers,
+    );
+    headers.iter().find_map(|h| {
+        h.pointer("/title/runs")
+            .and_then(Value::as_array)
+            .and_then(|runs| text_of(runs))
+    })
 }
 
 /// Asks `YouTube` Music for the page of the artist `id`. The page's top songs come without their lengths, so the playlist
@@ -2446,6 +2476,21 @@ mod tests {
                 ]
             );
         }
+    }
+
+    #[test]
+    fn a_playlist_page_names_itself_in_its_header() {
+        let body = json!({ "contents": { "twoColumnBrowseResultsRenderer": {
+            "tabs": [ { "tabRenderer": { "content": { "sectionListRenderer": { "contents": [
+                { "musicResponsiveHeaderRenderer": { "title": { "runs": [ text_run("Top 100 Songs Global") ] } } }
+            ] } } } } ]
+        } } })
+        .to_string();
+        assert_eq!(
+            parse_playlist_title(&body).as_deref(),
+            Some("Top 100 Songs Global")
+        );
+        assert_eq!(parse_playlist_title("{}"), None);
     }
 
     #[test]

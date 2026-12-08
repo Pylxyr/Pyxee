@@ -383,6 +383,62 @@ describe('playlists', () => {
     });
   });
 
+  describe('Import from a link', () => {
+    async function openSheet() {
+      await go(/Library/);
+      await fireEvent.click(await screen.findByRole('tab', { name: 'Playlists' }));
+      await fireEvent.click(await screen.findByRole('button', { name: 'From a link' }));
+      return screen.findByRole('dialog', { name: 'Import from a link' });
+    }
+
+    async function paste(sheet: HTMLElement, link: string) {
+      const box = within(sheet).getByRole('textbox', { name: /Playlist link/ }) as HTMLInputElement;
+      await fireEvent.input(box, { target: { value: link } });
+      await fireEvent.click(within(sheet).getByRole('button', { name: 'Import' }));
+    }
+
+    it('a YouTube Music playlist link makes a playlist of it and opens it, with no account', async () => {
+      await openApp();
+      const sheet = await openSheet();
+      expect((within(sheet).getByRole('button', { name: 'Import' }) as HTMLButtonElement).disabled).toBe(true);
+      await paste(sheet, '  https://music.youtube.com/playlist?list=PLabcdefghij123  ');
+      expect(await screen.findByRole('heading', { name: 'Demo YouTube playlist' })).toBeTruthy();
+      expect(mock.linkImports).toEqual(['https://music.youtube.com/playlist?list=PLabcdefghij123']);
+      expect(snackbar.items.at(-1)?.message).toBe('Imported “Demo YouTube playlist” with 3 songs.');
+      expect(screen.queryByRole('dialog', { name: 'Import from a link' })).toBeNull();
+    });
+
+    it('a Deezer playlist shows how far the matching on YouTube Music is', async () => {
+      const id = await mock.playlistCreate('Road trip', [NEON]);
+      let finish: (r: ImportedPlaylistDto) => void = () => {};
+      mock.playlistImportLink = () => new Promise<ImportedPlaylistDto>((resolve) => (finish = resolve));
+      await openApp();
+      const sheet = await openSheet();
+      await paste(sheet, 'https://www.deezer.com/en/playlist/3155776842');
+      expect((await within(sheet).findByRole('status')).textContent).toBe('Reading the playlist…');
+      mock.emitImportProgress({ done: 2, total: 9 });
+      await waitFor(() => expect(within(sheet).getByRole('status').textContent).toBe('Finding 2 of 9 on YouTube Music…'));
+      expect((within(sheet).getByRole('button', { name: 'Import' }) as HTMLButtonElement).disabled).toBe(true);
+      finish({ id, name: 'Road trip', songs: 8, skipped: 1, stopped: null });
+      expect(await screen.findByRole('heading', { name: 'Road trip' })).toBeTruthy();
+      expect(snackbar.items.at(-1)?.message).toBe('Imported “Road trip” with 8 songs. 1 could not be found on YouTube Music.');
+    });
+
+    it('a link Pyxee cannot read says why and keeps the sheet open; a Spotify link leads to From Spotify', async () => {
+      await openApp();
+      const sheet = await openSheet();
+      await paste(sheet, 'https://example.com/whatever');
+      expect((await within(sheet).findByRole('alert')).textContent).toContain('Paste the link of a public YouTube, YouTube Music or Deezer playlist');
+      expect(within(sheet).queryByRole('button', { name: 'From Spotify' })).toBeNull();
+      await paste(sheet, 'https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M?si=abc');
+      await waitFor(() => expect(within(sheet).getByRole('alert').textContent).toContain('without an account'));
+      await fireEvent.click(within(sheet).getByRole('button', { name: 'From Spotify' }));
+      expect(await screen.findByRole('dialog', { name: 'Import from Spotify' })).toBeTruthy();
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Import from a link' })).toBeNull());
+      expect(mock.playlistCalls).toEqual([]);
+    });
+  });
+
   it('closing the Import dialog changes nothing', async () => {
     await openApp();
     await go(/Library/);

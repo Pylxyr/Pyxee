@@ -281,6 +281,10 @@ pub trait MusicSource: Send + Sync {
     fn playlist_tracks(&self, _id: &str) -> Result<Vec<TrackInfo>, SourceError> {
         Err(SourceError::Unsupported("Playlists".into()))
     }
+    /// The same songs with the playlist's name, when its page gives one (for an import, which names the new playlist).
+    fn named_playlist(&self, id: &str) -> Result<(Option<String>, Vec<TrackInfo>), SourceError> {
+        self.playlist_tracks(id).map(|songs| (None, songs))
+    }
     /// The page of the artist `id` (a `UC...` channel id, as `find_artist` or an artist tile gives it).
     fn artist(&self, _id: &str) -> Result<ArtistInfo, SourceError> {
         Err(SourceError::Unsupported("Artists".into()))
@@ -353,6 +357,9 @@ impl MusicSource for CompositeSource {
     }
     fn playlist_tracks(&self, id: &str) -> Result<Vec<TrackInfo>, SourceError> {
         self.remote.playlist_tracks(id)
+    }
+    fn named_playlist(&self, id: &str) -> Result<(Option<String>, Vec<TrackInfo>), SourceError> {
+        self.remote.named_playlist(id)
     }
     fn artist(&self, id: &str) -> Result<ArtistInfo, SourceError> {
         self.remote.artist(id)

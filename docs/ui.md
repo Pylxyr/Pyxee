@@ -220,6 +220,17 @@ yt-dlp fallback, which has no album search). An album row (`MUSIC_PAGE_TYPE_ALBU
 cover's play button) and a playlist row open the release page (`Release.svelte`), which lists the songs through
 `playlist_tracks_get` and offers Play, Shuffle and Radio.
 
+## Import from a link
+**Library** -> **Playlists** -> **From a link** (`LinkImportSheet.svelte`) takes the link of a public playlist, with no
+account and no developer setup (`playlist_import_link` in `crates/app/src/link_import.rs`). Only services that hand out a
+public playlist's songs in the open are read: a YouTube or YouTube Music `list=` link is read from YouTube Music itself
+(its name from the page's header, its first 100 songs, saved as they are, nothing matched), and a Deezer playlist link
+(`deezer.com/<lang>/playlist/<n>`, or a `link.deezer.com` share link, whose one redirect is followed only to a Deezer
+playlist) through Deezer's public API, 100 songs a request, at most 500, then each song is found on YouTube Music like a
+song list (`import_song_list`, with the same progress). Spotify, Apple Music, SoundCloud and Tidal links are recognised to
+say what works instead: their playlists cannot be read without an account (or without scraping pages, which Pyxee does
+not do); a Spotify link offers **From Spotify**.
+
 ## Spotify import
 Only the listener's own playlists, through Spotify's official Web API and the listener's own Spotify app; no Spotify audio
 and no cookie login. **Settings** -> **Connections** takes the app's client id (32 hex digits, saved in `shell.json`) and

@@ -26,7 +26,7 @@ const VERSION: u32 = 1;
 const MAX_FILE_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_SONGS: usize = 5_000;
 const MAX_TEXT_CHARS: usize = 300;
-const MAX_NAME_CHARS: usize = pyxee_library::MAX_NAME_LEN;
+pub(crate) const MAX_NAME_CHARS: usize = pyxee_library::MAX_NAME_LEN;
 /// No song is longer than a day.
 const MAX_DURATION_MS: u64 = 24 * 60 * 60 * 1000;
 
@@ -79,7 +79,7 @@ fn is_youtube(key_text: &str) -> bool {
 }
 
 /// Text without control characters, trimmed and at most `max` characters.
-fn plain(text: &str, max: usize) -> String {
+pub(crate) fn plain(text: &str, max: usize) -> String {
     let cleaned: String = text.chars().filter(|c| !c.is_control()).collect();
     cleaned.trim().chars().take(max).collect()
 }

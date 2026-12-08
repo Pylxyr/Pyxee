@@ -15,6 +15,7 @@ mod engine;
 mod engine_tests;
 mod leveling;
 mod library_service;
+mod link_import;
 mod list_import;
 mod local_cover;
 mod local_library;
@@ -352,6 +353,7 @@ fn main() {
             commands::link_track,
             playlist_file::playlist_export,
             playlist_file::playlist_import,
+            link_import::playlist_import_link,
             backdrop_video::backdrop_video_get,
             backdrop_video::backdrop_video_pick,
             backdrop_video::backdrop_video_clear,

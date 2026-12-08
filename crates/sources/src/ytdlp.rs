@@ -1258,6 +1258,18 @@ impl MusicSource for YtDlpSource {
         Ok(tracks)
     }
 
+    fn named_playlist(&self, id: &str) -> Result<(Option<String>, Vec<TrackInfo>), SourceError> {
+        let Some(endpoint) = &self.browse_endpoint else {
+            return Err(SourceError::Unsupported("Playlists".into()));
+        };
+        ytmusic::check_playlist_id(id)?;
+        let named = self
+            .gate
+            .direct("playlist", || ytmusic::fetch_named_playlist(endpoint, id))?;
+        log::info!("playlist: {} songs from YouTube Music", named.1.len());
+        Ok(named)
+    }
+
     fn artist(&self, id: &str) -> Result<ArtistInfo, SourceError> {
         let Some(endpoint) = &self.browse_endpoint else {
             return Err(SourceError::Unsupported("Artists".into()));

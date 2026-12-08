@@ -34,6 +34,7 @@ list. The full licence notices of everything bundled ship with the installer and
 | [yt-dlp](https://github.com/yt-dlp/yt-dlp) (Unlicense; Windows build GPLv3+) | Optional and not included; if installed, it runs as a separate program for what YouTube's own endpoint does not answer (video, artist and playlist search, and songs it refuses). The player-client identities in `innertube.rs` follow its `INNERTUBE_CLIENTS` table. |
 | [LRCLIB](https://lrclib.net) (server MIT) | Synced and plain lyrics. |
 | [SponsorBlock](https://sponsor.ajay.app) (data CC BY-NC-SA 4.0) | The marked ranges that **SponsorBlock** in **Settings** -> **Playback** steps over. Pyxee only reads them. |
+| [Deezer API](https://developers.deezer.com/api) | The name and the song names of a public playlist whose link you paste in **From a link** (`/playlist/{id}`, `/playlist/{id}/tracks`), read without an account or key. |
 | [Spotify Web API](https://developer.spotify.com/documentation/web-api) | The names and songs of your own playlists and Liked Songs, read with your own Spotify app (`/me/playlists`, `/playlists/{id}/items`, `/me/tracks`), following the [February 2026 changes](https://developer.spotify.com/documentation/web-api/tutorials/february-2026-migration-guide) and the [redirect URI rules](https://developer.spotify.com/documentation/web-api/concepts/redirect_uri) (a loopback `http://127.0.0.1` with any port). Nothing is played from Spotify. |
 
 ## Ideas and references (no code)

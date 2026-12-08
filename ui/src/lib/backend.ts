@@ -188,6 +188,8 @@ export interface Backend extends LibraryBackend {
   playlistExport(id: number): Promise<string | null>;
   /** Asks for a playlist file in the system's dialog and makes a new playlist of it. `null` when the dialog was closed. */
   playlistImport(): Promise<ImportedPlaylistDto | null>;
+  /** Makes a new playlist of the public YouTube, YouTube Music or Deezer playlist a pasted link names (a Deezer one is matched song by song on YouTube Music, reported like a song list's import). */
+  playlistImportLink(link: string): Promise<ImportedPlaylistDto>;
   /** The video file chosen for behind Now Playing, if any (Settings > Layout). */
   backdropVideoGet(): Promise<BackdropVideoDto | null>;
   /** Asks for a video file in the system's dialog; `null` when it was closed without a choice. */
@@ -373,6 +375,7 @@ export async function tauriBackend(): Promise<Backend> {
     linkTrack: (key) => invoke<TrackDto>('link_track', { key }),
     playlistExport: (id) => invoke<string | null>('playlist_export', { id }),
     playlistImport: () => invoke<ImportedPlaylistDto | null>('playlist_import'),
+    playlistImportLink: (link) => invoke<ImportedPlaylistDto>('playlist_import_link', { link }),
     backdropVideoGet: () => invoke<BackdropVideoDto | null>('backdrop_video_get'),
     backdropVideoPick: () => invoke<BackdropVideoDto | null>('backdrop_video_pick'),
     backdropVideoClear: () => invoke<void>('backdrop_video_clear'),
