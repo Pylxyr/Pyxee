@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { choose, chosen } from './test-select';
+import { goToArtist } from '$lib/actions';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { DEMO_TRACKS, MockBackend } from '$lib/mock';
 import { nav } from '$lib/nav.svelte';
@@ -829,18 +830,29 @@ describe('search', () => {
 
   it('Go to artist on a credit of several artists shows the artists found, and one opens its own page by its id', async () => {
     await openApp();
-    await typeAndSubmit('parade');
-    await fireEvent.click(await screen.findByRole('button', { name: 'More options for Low Light Parade' }));
-    await fireEvent.click(await screen.findByRole('button', { name: 'Go to artist' }));
-    await waitFor(() => expect(search.query).toBe('Wren & Co.'));
+    await goToArtist('Lowtide & Marlow');
+    expect(search.query).toBe('Lowtide & Marlow');
     expect(search.filter).toBe('artists');
     expect(nav.route).toBe('search');
     // No lookup of the whole credit as if it were one name.
     expect(mock.artistFindCalls).toEqual([]);
     const faces = await screen.findByRole('list', { name: 'Artists' });
-    await fireEvent.click(within(faces).getByRole('button', { name: 'Open Wren & Co.' }));
+    expect(within(faces).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Open Lowtide', 'Open Marlow']);
+    await fireEvent.click(within(faces).getByRole('button', { name: 'Open Marlow' }));
     await screen.findByTestId('artist-page');
     expect(nav.route).toBe('artist');
+    expect(mock.artistCalls).toEqual(['UC-marlow']);
+    expect(mock.artistFindCalls).toEqual([]);
+  });
+
+  it('Go to artist on one artist whose name reads like several ("Wren & Co.") opens that artist at once', async () => {
+    await openApp();
+    await typeAndSubmit('parade');
+    await fireEvent.click(await screen.findByRole('button', { name: 'More options for Low Light Parade' }));
+    await fireEvent.click(await screen.findByRole('button', { name: 'Go to artist' }));
+    await screen.findByTestId('artist-page');
+    expect(nav.route).toBe('artist');
+    // Found among the artists of the search, by the id the result carries: no lookup by name.
     expect(mock.artistCalls).toEqual(['UC-wren-co-']);
     expect(mock.artistFindCalls).toEqual([]);
   });

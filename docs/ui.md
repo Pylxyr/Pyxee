@@ -231,7 +231,8 @@ The artist page's *Mix* and the release page's *Radio* use it.
 
 **Go to artist** (a song's menu, Now Playing's too) opens `Artist.svelte`. A credit that names several artists ("Robin, HOYO-MiX & Chevy",
 split by `creditedArtists`) is no one artist's name: it goes straight to the search with the Artists filter for that credit (`findArtists`),
-which lists each of them. A song carries its artist only as text, so for a single name the page first asks
+which lists each of them. When one of those artists has the whole credit as its name (a duo such as "Simon & Garfunkel", or "Wren &
+Co."), that artist's page opens at once. A song carries its artist only as text, so for a single name the page first asks
 `artist_find` for the channel id: it runs the songs search for that name and takes the artist of that name (compared without regard to
 case) from the rows' linked artist columns. No match: the page hands over to the same Artists search for the name, never to a songs search
 (whose results only share words with the name). An artist in the search results (a face with the Artists filter, a row in All) opens that

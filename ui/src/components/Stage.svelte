@@ -79,7 +79,7 @@
     if (!entry) return;
     nav.queueDrawer = false;
     if (aboutNow?.id) nav.openArtist(aboutNow.name, aboutNow.id);
-    else goToArtist(entry.track.artist);
+    else void goToArtist(entry.track.artist);
   }
 
   // The output devices, for the switch on the deck: asked for when the deck appears and again when the list is opened

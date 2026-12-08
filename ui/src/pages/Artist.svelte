@@ -57,7 +57,7 @@
   // No artist of that name: the artists a search finds for it, each opening its own page.
   const noArtist = $derived(source.loaded && !page);
   $effect(() => {
-    if (noArtist && nav.route === 'artist') findArtists(name);
+    if (noArtist && nav.route === 'artist') void findArtists(name);
   });
 
   const top = $derived(page?.top ?? []);
@@ -128,7 +128,7 @@
       <p class="t-strong">{name}'s page could not be opened.</p>
       <p class="muted mt-1">{source.error}</p>
       <Button class="mt-3" variant="primary" onclick={() => void load()}>Try again</Button>
-      <Button class="mt-3 ml-2" onclick={() => findArtists(name)}>Search for the artist instead</Button>
+      <Button class="mt-3 ml-2" onclick={() => void findArtists(name)}>Search for the artist instead</Button>
     </div>
   {:else if !page}
     <Skeleton rows={8} />
