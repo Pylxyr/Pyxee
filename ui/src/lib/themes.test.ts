@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { contrast } from './color';
 import {
-  BUILTIN_THEMES, contrastChecks, exportTheme, parseThemeText, sanitizeTheme, themeVars, type ThemeDef,
+  BUILTIN_THEMES, RETIRED_THEMES, contrastChecks, keptThemeId, exportTheme, parseThemeText, sanitizeTheme, themeVars, type ThemeDef,
 } from './themes';
 
 const lum = (hex: string) => contrast(hex, '#000000');
@@ -11,17 +11,30 @@ describe('built-in themes', () => {
     const ids = BUILTIN_THEMES.map((x) => x.id);
     expect(ids).toEqual(expect.arrayContaining(['dark', 'light', 'ink', 'frost', 'oled']));
     expect(new Set(ids).size).toBe(ids.length);
-    expect(BUILTIN_THEMES.length).toBeGreaterThanOrEqual(8);
   });
 
-  it('offer a good choice of both light and dark skins', () => {
-    const count = (s: string) => BUILTIN_THEMES.filter((x) => x.scheme === s).length;
-    expect(count('dark')).toBeGreaterThanOrEqual(12);
-    expect(count('light')).toBeGreaterThanOrEqual(8);
-    expect(BUILTIN_THEMES.map((x) => x.id)).toEqual(expect.arrayContaining(['amethyst', 'forest', 'mint', 'lavender']));
+  it('are exactly five dark and five light skins', () => {
+    const ids = (s: string) => BUILTIN_THEMES.filter((x) => x.scheme === s).map((x) => x.id);
+    expect(ids('dark')).toEqual(['dark', 'ink', 'oled', 'deepblue', 'graphitegold']);
+    expect(ids('light')).toEqual(['light', 'frost', 'sky', 'rose', 'mint']);
     // Every skin has its own look: no two share the same background and accent.
     const looks = BUILTIN_THEMES.map((x) => `${x.colors.bg}/${x.colors.accent}`);
     expect(new Set(looks).size).toBe(looks.length);
+  });
+
+  it('send every retired theme to a kept one of the same scheme, and leave kept and custom ids alone', () => {
+    const scheme = (id: string) => BUILTIN_THEMES.find((x) => x.id === id)?.scheme;
+    const was: Record<string, 'dark' | 'light'> = {
+      turquoise: 'dark', forest: 'dark', abyss: 'dark', steel: 'dark', midnightsun: 'dark', amethyst: 'dark', synthwave: 'dark', crimson: 'dark', ember: 'dark',
+      paper: 'light', sandstone: 'light', lemonade: 'light', silver: 'light', lavender: 'light',
+    };
+    expect(Object.keys(RETIRED_THEMES).sort()).toEqual(Object.keys(was).sort());
+    for (const [old, s] of Object.entries(was)) {
+      expect(scheme(old), old).toBeUndefined();
+      expect(scheme(keptThemeId(old)), old).toBe(s);
+    }
+    for (const def of BUILTIN_THEMES) expect(keptThemeId(def.id)).toBe(def.id);
+    expect(keptThemeId('custom-3')).toBe('custom-3');
   });
 
   for (const def of BUILTIN_THEMES) {

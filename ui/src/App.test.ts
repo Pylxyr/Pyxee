@@ -541,8 +541,8 @@ describe('appearance', () => {
 
   it('while matching the system, one theme is used for light and another for dark', async () => {
     await openAppearance();
-    await fireEvent.change(screen.getByRole('combobox', { name: 'Dark theme' }), { target: { value: 'ember' } });
-    await waitFor(() => expect(theme.settings.darkId).toBe('ember'));
+    await fireEvent.change(screen.getByRole('combobox', { name: 'Dark theme' }), { target: { value: 'graphitegold' } });
+    await waitFor(() => expect(theme.settings.darkId).toBe('graphitegold'));
   });
 
   it('customizing: edits show live, Cancel throws them away, Save keeps them as a new theme', async () => {

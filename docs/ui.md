@@ -141,8 +141,9 @@ it was put until the player's position reaches it, and the time labels show wher
   (`TuneIn.svelte`, a row of `MixCard`s, one per song you come back to; the song playing now is left out, an artist is shown once)
   starts a radio too.
 - **Look**: the app takes its colour from the cover of the playing song (see *Colour from the cover*). With that off, or before a
-  cover is known, the chosen theme shows: Studio (dark: violet-black, coral accent `#ff6b5e`) by default, Daylight (light: warm paper,
-  vermilion `#a63d12`) as the default light one; Ink and Frost are the 0.7 palettes. The logo keeps its own red; the UI accent does
+  cover is known, the chosen theme shows. There are five dark themes (Studio, the default: violet-black with a coral accent `#ff6b5e`;
+  Ink; OLED black; Deep blue; Graphite and gold) and five light ones (Daylight, the default: warm paper, vermilion `#a63d12`; Frost; Sky;
+  Rose; Mint). A theme saved by an older version that is gone now moves to the nearest kept one of the same scheme (`RETIRED_THEMES`). The logo keeps its own red; the UI accent does
   not (a test keeps the defaults away from YouTube red). Covers have a small corner like a record sleeve; buttons and chips are pills.
 - **The player bar** has three parts: the transport, a display with the cover, the song over its artist, its like and the seek line
   between its two times, then lyrics, queue, volume and expand. The Now playing panel's cover steps back while paused and springs

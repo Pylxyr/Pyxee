@@ -68,6 +68,14 @@ describe('ThemeStore', () => {
     expect(new ThemeStore(memory({ 'pyxee.theme': '{"mode":"system"}' }), fakeMq(true).mq).settings.followSystem).toBe(true);
   });
 
+  it('moves a saved built-in theme that this version no longer has to the nearest kept one of the same scheme', () => {
+    const saved = '{"followSystem":true,"themeId":"amethyst","darkId":"ember","lightId":"lavender"}';
+    const t = new ThemeStore(memory({ 'pyxee.theme': saved }), fakeMq(true).mq);
+    expect(t.settings).toMatchObject({ themeId: 'dark', darkId: 'graphitegold', lightId: 'sky' });
+    expect(t.active.id).toBe('graphitegold');
+    expect(new ThemeStore(memory({ 'pyxee.theme': '{"followSystem":false,"themeId":"paper"}' }), fakeMq(true).mq).active.id).toBe('light');
+  });
+
   it('ignores corrupt or hostile stored settings', () => {
     expect(new ThemeStore(memory({ 'pyxee.theme': 'not json' }), null).settings.followSystem).toBe(true);
     const bad = JSON.stringify({

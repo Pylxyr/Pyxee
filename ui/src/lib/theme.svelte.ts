@@ -3,7 +3,7 @@ import type { Backend } from './backend';
 import { coverRolesFromImage, paletteFromArt, paletteFromRoles, windowTint, type CoverRoles, type RolePalette, type WindowTint } from './color';
 import { crossfadeTheme } from './motion';
 import {
-  BUILTIN_THEMES, DEFAULT_DARK_ID, DEFAULT_LIGHT_ID, MAX_CUSTOM_THEMES, sanitizeTheme, themeVars,
+  BUILTIN_THEMES, DEFAULT_DARK_ID, DEFAULT_LIGHT_ID, keptThemeId, MAX_CUSTOM_THEMES, sanitizeTheme, themeVars,
   type ThemeColors, type ThemeDef,
 } from './themes';
 
@@ -51,7 +51,7 @@ function load(storage: Store | null): ThemeSettings {
     }
     const all = [...BUILTIN_THEMES, ...custom];
     const pick = (id: unknown, scheme: 'dark' | 'light' | null, other: string) => {
-      const found = typeof id === 'string' ? all.find((t) => t.id === id) : undefined;
+      const found = typeof id === 'string' ? all.find((t) => t.id === keptThemeId(id)) : undefined;
       return found && (scheme === null || found.scheme === scheme) ? found.id : other;
     };
     // Settings from before themes existed: { mode: 'system' | 'dark' | 'light' }.

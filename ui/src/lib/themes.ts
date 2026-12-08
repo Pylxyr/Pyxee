@@ -54,38 +54,50 @@ const t = (id: string, name: string, scheme: Scheme, description: string, c: str
 };
 
 /**
- * Built in. The last few are original palettes in the spirit of the colour schemes the MusicBee skin community
- * makes (blue with violet highlights, grey with gold, a dark base with a bright "player colour"); they are not
- * copies of any particular skin.
+ * Built in: five dark and five light, each with its own background and accent so no two read alike. Graphite and gold
+ * is an original palette in the spirit of the colour schemes the MusicBee skin community makes (grey with gold), not a
+ * copy of any particular skin.
  */
 export const BUILTIN_THEMES: ThemeDef[] = [
+  // Dark
   t('dark', 'Studio', 'dark', 'Violet-black with a warm coral accent (the default)', '#0e0c15 #171421 #221e2e #2f2a3d #f5f2fa #a09bb0 #ff6b5e'),
-  t('light', 'Daylight', 'light', 'Warm paper with a deep vermilion accent (the default light one)', '#f5f2ec #ece7df #e0dacf #cfc8bb #1a1720 #5a5560 #a63d12'),
   t('ink', 'Ink', 'dark', 'Blue-black ink with a signal-lime accent (the look of 0.7)', '#0c1017 #141a22 #1e2631 #28313e #e9eef5 #92a0b3 #c6f135'),
-  t('frost', 'Frost', 'light', 'Soft grey-white with a deep olive-lime accent (the look of 0.7)', '#f2f3f0 #e8eae5 #dcdfd8 #c9cdc3 #12140f #565b50 #4d7c0f'),
   t('oled', 'OLED black', 'dark', 'Pure black, easy on OLED screens', '#000000 #0a0a0a #1a1a1a #262626 #f2f2f2 #9a9a9a #ff5c6a'),
   t('deepblue', 'Deep blue', 'dark', 'Blue with violet highlights', '#0b1426 #111d36 #1b2a4a #243558 #e8eefc #9fb0d3 #8b7bff'),
-  t('sky', 'Sky', 'light', 'Light blue with violet highlights', '#f3f8ff #e6f0fc #d5e5f8 #c3d7ee #14233b #50627f #6b4fd8'),
   t('graphitegold', 'Graphite and gold', 'dark', 'Warm grey with cream text and gold', '#1c1c1a #252522 #33332e #3d3d37 #f1e7c6 #aaa58d #d4a72c'),
-  t('turquoise', 'Turquoise', 'dark', 'Dark slate with a turquoise player colour', '#101416 #181e21 #232b2f #2c363b #eef6f7 #9db1b6 #1fd1c1'),
-  t('ember', 'Ember', 'dark', 'Dark brown with an orange glow', '#17110e #211813 #30221a #3b2a20 #fbeee6 #bfa392 #ff7a2f'),
-  t('paper', 'Paper', 'light', 'Warm off-white with a burnt-orange accent', '#fffaf5 #f6ede4 #ebddd0 #e2d2c3 #2b1d14 #6b5648 #c2410c'),
-  // Dark
-  t('amethyst', 'Amethyst', 'dark', 'Deep purple-black with a soft violet accent', '#120d1f #1a1429 #271e3d #33284d #f1ecfb #b0a3cc #b388ff'),
-  t('forest', 'Forest', 'dark', 'Dark green-black with a fresh green accent', '#0d1410 #141d17 #1e2b22 #283a2d #e9f3ec #9bb4a3 #4ade80'),
-  t('crimson', 'Crimson', 'dark', 'Dark wine with a crimson-pink accent', '#170c10 #211217 #301a22 #3d222c #fbeaee #c0a0a9 #ff4d6d'),
-  t('synthwave', 'Synthwave', 'dark', 'Night purple with a hot pink accent', '#130a24 #1c1133 #2a1b4a #37245d #f6eefe #b9a2d6 #ff3ea5'),
-  t('steel', 'Steel', 'dark', 'Cool blue-grey with a sky-blue accent', '#161a20 #1e242c #2a323d #343e4b #e8edf3 #9aa7b8 #5eb8ff'),
-  t('midnightsun', 'Midnight sun', 'dark', 'Navy with a golden-yellow accent', '#0c1320 #131d2f #1d2a42 #26364f #eaf0fa #9aaccb #ffcf4a'),
-  t('abyss', 'Abyss', 'dark', 'Deep sea green with a bright teal accent', '#071a1c #0d2427 #153238 #1d4046 #e6f6f6 #8fb6b9 #2dd4bf'),
   // Light
-  t('mint', 'Mint', 'light', 'Pale green with a deep teal accent', '#f1faf5 #e3f3ea #d2e9dc #bfdcca #10241a #4a6556 #0f766e'),
-  t('lavender', 'Lavender', 'light', 'Soft lilac with a rich purple accent', '#f7f4fd #ede7f9 #e0d6f3 #d0c3e8 #1d1530 #5d5177 #6d28d9'),
+  t('light', 'Daylight', 'light', 'Warm paper with a deep vermilion accent (the default light one)', '#f5f2ec #ece7df #e0dacf #cfc8bb #1a1720 #5a5560 #a63d12'),
+  t('frost', 'Frost', 'light', 'Soft grey-white with a deep olive-lime accent (the look of 0.7)', '#f2f3f0 #e8eae5 #dcdfd8 #c9cdc3 #12140f #565b50 #4d7c0f'),
+  t('sky', 'Sky', 'light', 'Light blue with violet highlights', '#f3f8ff #e6f0fc #d5e5f8 #c3d7ee #14233b #50627f #6b4fd8'),
   t('rose', 'Rose', 'light', 'Blush pink with a raspberry accent', '#fff5f7 #fde8ed #f9d6df #efc3cf #2a1018 #6e4a56 #be185d'),
-  t('sandstone', 'Sandstone', 'light', 'Warm sand with a bronze accent', '#f8f4ec #efe8da #e3d9c5 #d6cab2 #2a2417 #645a44 #8a5a00'),
-  t('silver', 'Silver', 'light', 'Neutral light grey with a clear blue accent', '#f4f5f7 #e9ebee #dcdfe4 #cbd0d7 #16181d #565c68 #2563eb'),
-  t('lemonade', 'Lemonade', 'light', 'Pale lemon with a dark gold accent', '#fffdf0 #f7f3d9 #ede7bf #e0d9a6 #26230d #615c33 #926200'),
+  t('mint', 'Mint', 'light', 'Pale green with a deep teal accent', '#f1faf5 #e3f3ea #d2e9dc #bfdcca #10241a #4a6556 #0f766e'),
 ];
+
+/**
+ * Built-in themes that earlier versions had and this one does not, each with the kept theme of the same scheme that is
+ * closest to it (by background first, then accent). A saved choice of one of them moves to that theme.
+ */
+export const RETIRED_THEMES: Readonly<Record<string, string>> = {
+  turquoise: 'ink',
+  forest: 'ink',
+  abyss: 'ink',
+  steel: 'deepblue',
+  midnightsun: 'deepblue',
+  amethyst: 'dark',
+  synthwave: 'dark',
+  crimson: 'oled',
+  ember: 'graphitegold',
+  paper: 'light',
+  sandstone: 'light',
+  lemonade: 'light',
+  silver: 'frost',
+  lavender: 'sky',
+};
+
+/** A saved theme id as this version knows it: a retired built-in becomes the kept theme nearest to it. */
+export function keptThemeId(id: string): string {
+  return RETIRED_THEMES[id] ?? id;
+}
 
 export const DEFAULT_DARK_ID = 'dark';
 export const DEFAULT_LIGHT_ID = 'light';
