@@ -2,8 +2,9 @@ name: Cut release
 
 # One-click release from the GitHub website:
 #   Actions > Cut release > Run workflow > pick patch / minor / major > Run.
-# It runs the full CI on main first, then bumps the version, commits and tags it on main, then builds and
-# publishes the installer by calling release.yml. If CI fails, nothing is bumped or tagged.
+# It works out the next version, then calls release.yml, which runs the full CI on main and builds the installers with
+# that version side by side. Only when both pass is the version committed and tagged on main, and the release
+# published. If CI or the build fails, nothing is bumped or tagged.
 
 on:
   workflow_dispatch:
@@ -36,21 +37,15 @@ jobs:
           echo "::error::Cut release only runs on main, but it was started on ${GITHUB_REF_NAME}. Choose 'main' in the Branch menu of the Run workflow box."
           exit 1
 
-  ci:
+  # Works out the version only: nothing is committed or pushed here (release.yml does that once CI and the build pass).
+  next:
     if: github.ref == 'refs/heads/main'
-    uses: ./.github/workflows/ci.yml
-
-  prepare:
-    needs: ci
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    permissions:
-      contents: write
     outputs:
       tag: ${{ steps.next.outputs.tag }}
+      version: ${{ steps.next.outputs.version }}
     steps:
-      # The commit CI just passed on (not whatever main is by now). If main has moved since, the push below is
-      # rejected as a non-fast-forward and nothing is released.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
@@ -80,25 +75,9 @@ jobs:
           echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "Releasing $VERSION"
-      - name: Bump, commit and tag
-        env:
-          VERSION: ${{ steps.next.outputs.version }}
-          TAG: ${{ steps.next.outputs.tag }}
-        run: |
-          python scripts/bump_version.py "$VERSION"
-          python scripts/bump_version.py --check "$TAG" > /dev/null
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          # The files may already carry this version (the very first release).
-          if ! git diff --quiet; then
-            git commit -am "Release $VERSION"
-          fi
-          git tag "$TAG"
-          # One atomic push: if main moved since this run started, nothing is pushed.
-          git push --atomic origin HEAD:refs/heads/main "refs/tags/$TAG"
 
   release:
-    needs: prepare
+    needs: next
     # A called workflow can only use permissions the calling job grants it.
     permissions:
       contents: write
@@ -107,8 +86,7 @@ jobs:
       models: read
     uses: ./.github/workflows/release.yml
     with:
-      tag: ${{ needs.prepare.outputs.tag }}
-      skip_checks: true # CI just passed above
+      release_version: ${{ needs.next.outputs.version }}
     # Exactly the secrets release.yml declares under on.workflow_call.secrets, nothing else.
     secrets:
       PYXEE_DISCORD_CLIENT_ID: ${{ secrets.PYXEE_DISCORD_CLIENT_ID }}
@@ -123,14 +101,14 @@ jobs:
   # The last word on whether this worked. A skipped or failed release job must never look like success: this job
   # checks that a published (non-draft) release exists for the tag, and says what to do when it does not.
   verify:
-    needs: [prepare, release]
-    if: ${{ !cancelled() && needs.prepare.result == 'success' }}
+    needs: [next, release]
+    if: ${{ !cancelled() && needs.next.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
     env:
-      TAG: ${{ needs.prepare.outputs.tag }}
+      TAG: ${{ needs.next.outputs.tag }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - run: |
@@ -140,6 +118,16 @@ jobs:
             echo "$url" >> "$GITHUB_STEP_SUMMARY"
             echo "Released: $url"
             exit 0
+          fi
+          if ! gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" >/dev/null 2>&1; then
+            echo "::error title=Not released::$TAG was not released, and nothing was committed or tagged."
+            {
+              echo "### $TAG was NOT released, and nothing was committed or tagged"
+              echo
+              echo "CI or the build failed (see the failed job). Fix it on main and run **Cut release** again, or for a"
+              echo "flaky step (download, runner, network) choose **Re-run failed jobs**."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
           fi
           echo "::error title=No published release::$TAG was tagged, but no published release exists for it."
           {

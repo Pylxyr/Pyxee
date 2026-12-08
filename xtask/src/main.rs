@@ -693,7 +693,8 @@ struct Prepared {
 
 /// `PYXEE_UI_READY=1` says the UI is already installed and built (the release workflow has just done both before it
 /// calls `cargo xtask portable`), so `prepare` does not repeat `npm ci` and `npm run build`. Unset, empty or `0`: it
-/// always does them, as it does on a developer's machine.
+/// always does them, as it does on a developer's machine. `PYXEE_APP_BUILT` is read the same way: the program in
+/// `target/release` is already built (by the installer build just before), so `cargo xtask portable` packs it as it is.
 fn ui_ready(value: Option<std::ffi::OsString>) -> bool {
     value.is_some_and(|v| !v.is_empty() && v != "0")
 }
@@ -779,14 +780,31 @@ fn portable() -> Res<()> {
         return Err("the portable build can only be made on Windows".into());
     }
     let p = prepare()?;
-    let conf = bundle_config(&p.root, p.signing.as_ref())?;
-    run(
-        Command::new(&p.cli)
-            .args(["build", "--no-bundle", "--config"])
-            .arg(&conf)
-            .current_dir(p.root.join("crates/app")),
-        "tauri build --no-bundle (the program, no installer)",
-    )?;
+    if ui_ready(std::env::var_os("PYXEE_APP_BUILT")) {
+        // The release workflow has just built the installer, and with it this very program: building it again would
+        // repeat the whole optimised build (minutes) for the same file. The workflow then checks that the zip and the
+        // installer carry the same program.
+        let exe = p.root.join("target/release/pyxee-app.exe");
+        if !exe.is_file() {
+            return Err(format!(
+                "PYXEE_APP_BUILT is set, but {} is missing (build the installer first)",
+                exe.display()
+            ));
+        }
+        println!(
+            "Program: already built (PYXEE_APP_BUILT), using {}.",
+            exe.display()
+        );
+    } else {
+        let conf = bundle_config(&p.root, p.signing.as_ref())?;
+        run(
+            Command::new(&p.cli)
+                .args(["build", "--no-bundle", "--config"])
+                .arg(&conf)
+                .current_dir(p.root.join("crates/app")),
+            "tauri build --no-bundle (the program, no installer)",
+        )?;
+    }
     let version = env!("CARGO_PKG_VERSION");
     let top = portable_folder_name(version);
     let out_dir = p.root.join("target/portable");
@@ -817,7 +835,11 @@ fn portable() -> Res<()> {
     // Only Pyxee.exe is signed (there is no other program in the zip).
     let exe = stage.join("Pyxee.exe");
     if p.signing.is_some() {
-        sign_file(&[exe.to_string_lossy().into_owned()])?;
+        // Tauri signs the program when it builds the installer: a program that is already validly signed is kept as it
+        // is, so the zip and the installer carry the same file.
+        if signature_status(&exe)? != "Valid" {
+            sign_file(&[exe.to_string_lossy().into_owned()])?;
+        }
         verify_signed(&[exe])?;
     } else {
         println!(

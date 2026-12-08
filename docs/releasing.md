@@ -7,10 +7,12 @@
 
 That is all. The workflow then:
 
-1. runs the full CI on `main` (UI check/tests/build, `cargo fmt`, clippy, tests, generated bindings, the release scripts' own tests). If anything fails, nothing is bumped or tagged;
-2. works out the next version, writes it into every file that carries it, commits `Release X.Y.Z` and pushes the commit and the tag `vX.Y.Z` in one atomic push (if `main` moved in the meantime the push is refused and nothing is released);
-3. builds on Windows: builds the minimal static FFmpeg libraries the audio decoder links (cached; there is no ffmpeg program, audio is decoded in-app), builds the UI, builds the installer, **installs it silently, checks that no ffmpeg program or libav DLL slipped in that the FFmpeg LGPL text is installed and that no yt-dlp is in it**;
+1. works out the next version;
+2. runs two things side by side: the full CI on `main` (UI check/tests/build, `cargo fmt`, clippy, tests, generated bindings, the release scripts' own tests, `cargo deny`), and the Windows build of `main` with the new version written into every file that carries it. The build makes the minimal static FFmpeg libraries the audio decoder links (cached; there is no ffmpeg program, audio is decoded in-app), the UI, the installer and the portable zip (which packs the program the installer build made, not a second build of it), then **installs the installer silently and checks that no ffmpeg program or libav DLL slipped in, that the FFmpeg LGPL text is installed, that no yt-dlp is in it, and that the installed program is byte for byte the `Pyxee.exe` in the portable zip**;
+3. only when both pass: commits `Release X.Y.Z` on `main` and pushes the commit and the tag `vX.Y.Z` in one atomic push. The commit must hold exactly the files the build used (their git tree is compared), and if `main` moved in the meantime the push is refused. If CI or the build fails, nothing is bumped or tagged;
 4. writes the release notes (below), creates the release as a draft, uploads the installers, `SHA256SUMS.txt`, the third-party notices and the FFmpeg LGPL text, then publishes it. A signed build-provenance attestation is added when the repository allows it.
+
+Side by side, a release takes about as long as the Windows build alone, instead of CI plus the build plus a second build of the program for the zip.
 
 The first release ever (no `v*.*.*` tag yet) publishes the version already in the files as it is.
 
@@ -44,7 +46,7 @@ Preview the notes for any two tags on your own machine: `python scripts/release_
 
 ## If a release fails
 
-The run summary says what to do. Short version: a flaky step (network, runner) -> **Re-run failed jobs**, which is safe to repeat. A real problem -> fix it on `main`, `git push --delete origin vX.Y.Z`, and cut the release again.
+The run summary says what to do. Short version: a flaky step (network, runner) -> **Re-run failed jobs**, which is safe to repeat. A failed check or build leaves nothing behind: fix it on `main` and cut the release again. Only a failure after tagging (publishing) leaves a tag: fix it on `main`, `git push --delete origin vX.Y.Z`, and cut the release again.
 
 ## Repository settings it relies on
 
@@ -59,7 +61,7 @@ The run summary says what to do. Short version: a flaky step (network, runner) -
 ## Portable build
 `cargo xtask portable` (Windows) builds the program without an installer and writes `target/portable/Pyxee_<version>_x64-portable.zip`. The zip holds one folder: `Pyxee.exe`, `THIRD_PARTY_NOTICES.txt`, `FFmpeg-LGPL-2.1.txt`, `README.txt` and `portable.txt`. `portable.txt` next to the program is what turns portable mode on: the library, settings, logs and the web view's own files live in `data\` beside `Pyxee.exe` (nothing in the user's profile, no Roaming-to-Local move); deleting `portable.txt` gives the normal per-user folder. The zip never contains a `data` folder, an ffmpeg program or a libav DLL (libav is linked in statically); the packer refuses to finish if one slips in, and `scripts\check-windows.cmd -Installer` opens the finished zip again to prove it. It needs the WebView2 runtime (part of Windows 11 and current Windows 10), which the installer would otherwise download.
 
-The release workflow builds the zip after the installers, unpacks it, checks the marker and that no `yt-dlp.exe` is in it, and attaches it to the release; it is covered by `SHA256SUMS.txt` like the installers. A portable copy never runs an installer: Settings > Updates tells it to download the new zip and unpack it over the folder (`data\` is not in the zip, so it stays). yt-dlp, if the user installs it, goes into `data\tools`.
+The release workflow builds the zip after the installers with `PYXEE_APP_BUILT=1`, so it packs the program the installer build has just made (and signed, with a certificate) instead of building it again; it then unpacks it, checks the marker and that no `yt-dlp.exe` is in it, and attaches it to the release; it is covered by `SHA256SUMS.txt` like the installers. A portable copy never runs an installer: Settings > Updates tells it to download the new zip and unpack it over the folder (`data\` is not in the zip, so it stays). yt-dlp, if the user installs it, goes into `data\tools`.
 
 ## Notices
 `crates/app/licenses/` holds the licence texts and notices that ship with the app (the FFmpeg LGPL text and the notices); the release uploads them next to the installers. They are plain committed files: nothing generates or checks them, so update them by hand when the FFmpeg version changes.
