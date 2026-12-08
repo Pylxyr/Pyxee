@@ -75,6 +75,24 @@ class PkgverRegex(unittest.TestCase):
         self.assertEqual("packaging/arch/PKGBUILD pkgver" in versions, "-" not in workspace)
 
 
+class ReadmeInstallerRegex(unittest.TestCase):
+    README = "Download `Pyxee_0.9.1_x64-setup.exe` from the latest release, or Pyxee_0.9.1_x64-portable.zip.\n"
+
+    def test_only_the_installer_name_changes(self):
+        out = bv.README_INSTALLER.sub(lambda m: f"{m.group(1)}1.0.0{m.group(3)}", self.README)
+        self.assertIn("`Pyxee_1.0.0_x64-setup.exe`", out)
+        self.assertIn("Pyxee_0.9.1_x64-portable.zip", out)
+
+    def test_a_placeholder_is_not_a_version(self):
+        self.assertIsNone(bv.README_INSTALLER.search("Pyxee_x.y.z_x64-setup.exe"))
+
+    def test_the_readme_names_the_released_installer(self):
+        versions = bv.read_versions()
+        workspace = versions["Cargo.toml [workspace.package]"]
+        if "-" not in workspace:
+            self.assertEqual(versions["README.md installer name"], workspace)
+
+
 class LockfileRegex(unittest.TestCase):
     LOCK = 'name = "pyxee-core"\nversion = "0.0.1"\n\nname = "serde"\nversion = "1.0.0"\n\nname = "xtask"\nversion = "0.0.1"\n'
 

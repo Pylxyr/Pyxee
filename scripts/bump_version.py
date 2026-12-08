@@ -9,7 +9,8 @@ python scripts/bump_version.py --current      print the current version
 Files: Cargo.toml ([workspace.package]), Cargo.lock (the pyxee-* and xtask entries),
 ui/package.json, ui/package-lock.json, crates/app/tauri.conf.json and, for final releases only,
 packaging/arch/PKGBUILD (its pkgver; a pre-release such as 0.5.2-rc1 leaves it on the last final release,
-because pkgver cannot contain a hyphen and the Arch package builds from a release tag).
+because pkgver cannot contain a hyphen and the Arch package builds from a release tag) and README.md (the installer's
+file name, `Pyxee_<version>_x64-setup.exe`, in the install line: it points to the latest release, a final one).
 Standard library only.
 """
 
@@ -27,6 +28,7 @@ PACKAGE = ROOT / "ui" / "package.json"
 PACKAGE_LOCK = ROOT / "ui" / "package-lock.json"
 TAURI_CONF = ROOT / "crates" / "app" / "tauri.conf.json"
 PKGBUILD = ROOT / "packaging" / "arch" / "PKGBUILD"
+README = ROOT / "README.md"
 
 # How big a release each bump kind is, so a pre-release can tell whether a requested bump is already covered.
 _LEVEL = {"patch": 0, "minor": 1, "major": 2}
@@ -35,6 +37,8 @@ SEMVER = re.compile(r"^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$")
 WORKSPACE_VERSION = re.compile(r'(\[workspace\.package\][^\[]*?^version = ")([^"]*)(")', re.MULTILINE | re.DOTALL)
 # The Arch package's `pkgver=...` line (the release tag it builds from).
 PKGVER = re.compile(r"(^pkgver=)([^\s#]*)", re.MULTILINE)
+# The installer's file name in README.md's install line.
+README_INSTALLER = re.compile(r"(Pyxee_)(\d+\.\d+\.\d+)(_x64-setup\.exe)")
 # Cargo.lock entries for our own crates (pyxee-* and xtask); third-party crates are never touched.
 LOCK_ENTRY = re.compile(r'(^name = "(?:pyxee-[\w-]+|xtask)"\nversion = ")([^"]*)(")', re.MULTILINE)
 
@@ -66,6 +70,10 @@ def read_versions() -> dict[str, str | None]:
     if PKGBUILD.exists() and match and "-" not in match.group(2):
         pkgver = PKGVER.search(_read(PKGBUILD))
         found["packaging/arch/PKGBUILD pkgver"] = pkgver.group(2) if pkgver else None
+    if README.exists() and match and "-" not in match.group(2):
+        names = {m.group(2) for m in README_INSTALLER.finditer(_read(README))}
+        # Every installer name it gives must agree; none at all is a mistake too.
+        found["README.md installer name"] = names.pop() if len(names) == 1 else (", ".join(sorted(names)) or None)
     if CARGO_LOCK.exists():
         for entry in LOCK_ENTRY.finditer(_read(CARGO_LOCK)):
             name = entry.group(0).split('"')[1]
@@ -151,6 +159,13 @@ def bump(version: str) -> int:
             return 1
         _write(PKGBUILD, pkg)
         files = "Cargo.toml, Cargo.lock, ui/package.json, ui/package-lock.json, tauri.conf.json and packaging/arch/PKGBUILD"
+    if README.exists() and "-" not in version:
+        readme, readme_count = README_INSTALLER.subn(lambda m: f"{m.group(1)}{version}{m.group(3)}", _read(README))
+        if not readme_count:
+            print("the installer's name (Pyxee_<version>_x64-setup.exe) not found in README.md", file=sys.stderr)
+            return 1
+        _write(README, readme)
+        files = files.replace(" and packaging", ", packaging") + " and README.md"
     print(f"Version set to {version} in {files}.")
     return 0
 

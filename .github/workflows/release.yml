@@ -400,7 +400,8 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           {
-            cat .github/release-notes-header.md
+            # The header names the installer of this release: {VERSION} is this version.
+            sed "s/{VERSION}/${VERSION}/g" .github/release-notes-header.md
             echo
             python3 scripts/release_notes.py --ai --tag "$TAG" --repo "$GITHUB_REPOSITORY" || {
               echo "::warning::Could not build the changelog; publishing without it." >&2

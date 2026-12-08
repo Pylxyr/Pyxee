@@ -64,7 +64,7 @@ Discord, Last.fm, SponsorBlock, Spotify and the music video are off until you tu
 
 ### Windows
 
-Windows 10 (22H2) or 11. Download `Pyxee_x.y.z_x64-setup.exe` from the [latest release](https://github.com/Pylxyr/Pyxee/releases/latest) and run it, or use the portable zip from the same page (it keeps everything in a `data` folder beside it). Pyxee updates itself from **Settings** -> **Updates**.
+Windows 10 (22H2) or 11. Download `Pyxee_0.9.1_x64-setup.exe` from the [latest release](https://github.com/Pylxyr/Pyxee/releases/latest) and run it, or use the portable zip from the same page (it keeps everything in a `data` folder beside it). Pyxee updates itself from **Settings** -> **Updates**.
 
 > [!TIP]
 > The installer is not code-signed yet, so SmartScreen may warn you. Choose **More info**, then **Run anyway**.
