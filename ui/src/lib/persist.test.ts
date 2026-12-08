@@ -217,7 +217,7 @@ describe('restoreSettings', () => {
 describe('every setting the page saves is copied', () => {
   // A new place that writes `pyxee.*` to localStorage must call persist.touch() or its setting is lost in an update.
   const dir = __dirname;
-  const files = ['explore', 'look', 'prefs', 'seekmode', 'search', 'theme'].map((n) => `${n}.svelte.ts`);
+  const files = ['explore', 'featured', 'look', 'prefs', 'seekmode', 'search', 'theme'].map((n) => `${n}.svelte.ts`);
   it.each(files)('%s touches after each write', (name) => {
     const text = readFileSync(join(dir, name), 'utf8');
     const writes = text.match(/\.(setItem|removeItem)\(/g)?.length ?? 0;
