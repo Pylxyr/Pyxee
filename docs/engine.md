@@ -331,8 +331,12 @@ offline or rate limited is not announced (the player bar already shows it with a
   The message is "YouTube refused to send it (HTTP 403)" (`Failure::Expired(Option<u16>)`).
 - **Stream buffer.** `HttpRangeSource` downloads the whole song in the background (512 KiB range requests, retried with a short back-off), so the decoder reads from memory and a song that is fully downloaded finishes with no network. If the buffer runs dry the reader waits up to 45 s while the download keeps retrying; after that the song fails with a timeout. Files over 64 MiB are only buffered in a window around the playhead. A reply that is not a real range answer (not 206, or a `Content-Range` that does not start where asked) counts as a transient failure, so a server that ignores ranges cannot hand over the wrong bytes. A 4xx stops the download (the URL is expired or limited) and surfaces as before once the reader reaches the missing part. A read that is waiting for data gives up when the pipeline is flushed (`Pipeline::cancel_token`), so a stalled stream cannot freeze a skip or a seek; `push` and `clear_queued` only leave a note for the producer thread, so they never wait for it either.
 - **Track details.** Resolving also reports artist, length and the largest cover. `EngineEvent::TrackDetails` fills an
-  unknown artist, a missing length and the cover in the queue entry (a known artist/length is never overwritten) and
-  `Library::refresh_track` updates a saved copy. An "Unknown artist" never erases a stored artist.
+  unknown artist, a missing length and a missing cover in the queue entry (a known artist/length is never overwritten) and
+  `Library::refresh_track` updates a saved copy. An "Unknown artist" never erases a stored artist. The resolver's cover
+  is the video's thumbnail, so it replaces only a still of the same video (`i.ytimg.com/vi/...`, made sharper); the album
+  art a song was listed with is kept (`Track::fill`). An upload's thumbnail is whatever its uploader drew, a playlist's
+  artwork for example, and it used to replace the song's cover once the song started. A song saved with such a cover gets
+  its album art back the next time it is played or saved from a list that shows the album art.
 - **Logs** use Taipei time (fixed UTC+8, written `2026-10-12 21:30:00.123+08:00`).
 - **Queue.** `Command::MoveUpcoming` reorders Up next in play order (under shuffle the list the user arranged is left alone).
 

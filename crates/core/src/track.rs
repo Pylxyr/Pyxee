@@ -11,6 +11,18 @@ pub struct Track {
     pub thumbnail: Option<String>,
 }
 
+/// Whether `url` is one of `YouTube`'s stills of a video (`https://i.ytimg.com/vi/<id>/hqdefault.jpg`,
+/// also `vi_webp` and the numbered hosts `i9.ytimg.com`) rather than a cover chosen for the song.
+#[must_use]
+pub fn is_video_still(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix("https://") else {
+        return false;
+    };
+    let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
+    let ytimg = host == "ytimg.com" || host.ends_with(".ytimg.com");
+    ytimg && (path.starts_with("vi/") || path.starts_with("vi_webp/"))
+}
+
 /// What search shows when it does not know the artist.
 pub const UNKNOWN_ARTIST: &str = "Unknown artist";
 
@@ -31,7 +43,11 @@ impl Track {
 
     /// Fills in what is missing and returns whether anything changed. A known artist and a known
     /// duration are never overwritten (search results may be better curated than the stream's
-    /// metadata); the thumbnail is replaced by the resolver's, which is the largest one on offer.
+    /// metadata). The cover is the resolver's only where the song has none, or has a still of its
+    /// video (then the resolver's, the largest on offer, is a sharper copy): a cover the catalogue
+    /// chose (`YouTube` Music's album art) is kept, because the stream's picture is the video's
+    /// thumbnail, which for an upload is whatever its uploader drew (a playlist's artwork, a frame
+    /// of a music video), not the song's cover.
     pub fn fill(&mut self, d: &TrackDetails) -> bool {
         let before = self.clone();
         if let Some(a) = d.artist.as_deref().map(str::trim).filter(|a| !a.is_empty())
@@ -44,7 +60,12 @@ impl Track {
         {
             self.duration_ms = Some(ms);
         }
-        if let Some(t) = d.thumbnail.as_ref().filter(|t| !t.is_empty()) {
+        if let Some(t) = d.thumbnail.as_ref().filter(|t| !t.is_empty())
+            && self
+                .thumbnail
+                .as_deref()
+                .is_none_or(|own| own.is_empty() || is_video_still(own))
+        {
             self.thumbnail = Some(t.clone());
         }
         *self != before
@@ -59,5 +80,80 @@ impl Track {
             duration_ms: None,
             thumbnail: None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ALBUM: &str = "https://lh3.googleusercontent.com/album=w544-h544-l90-rj";
+    const STILL: &str = "https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg";
+    const BIG_STILL: &str = "https://i.ytimg.com/vi/abcdefghijk/maxresdefault.jpg";
+
+    fn cover(thumbnail: &str) -> TrackDetails {
+        TrackDetails {
+            thumbnail: Some(thumbnail.to_string()),
+            ..TrackDetails::default()
+        }
+    }
+
+    #[test]
+    fn video_stills_are_told_from_chosen_covers() {
+        for still in [
+            STILL,
+            BIG_STILL,
+            "https://i.ytimg.com/vi_webp/abcdefghijk/sddefault.webp",
+            "https://i9.ytimg.com/vi/abcdefghijk/mqdefault.jpg?sqp=x",
+        ] {
+            assert!(is_video_still(still), "{still}");
+        }
+        for chosen in [
+            ALBUM,
+            "https://yt3.googleusercontent.com/x=w544-h544",
+            "https://yt3.ggpht.com/a",
+            "https://i.ytimg.com/an_webp/abcdefghijk/x.webp",
+            "http://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg",
+            "https://evil.example/i.ytimg.com/vi/x",
+            "https://notytimg.com/vi/x",
+            "",
+        ] {
+            assert!(!is_video_still(chosen), "{chosen}");
+        }
+    }
+
+    #[test]
+    fn the_album_art_a_song_was_listed_with_is_not_replaced_by_its_video_thumbnail() {
+        // A YouTube Music row shows the album's cover; the stream of an upload brings the uploader's picture.
+        let mut t = Track::new("yt:abcdefghijk", "A Thousand Miles", "Vanessa Carlton");
+        t.thumbnail = Some(ALBUM.into());
+        assert!(!t.fill(&cover(BIG_STILL)));
+        assert_eq!(t.thumbnail.as_deref(), Some(ALBUM));
+    }
+
+    #[test]
+    fn a_missing_cover_or_a_small_still_takes_the_resolvers_picture() {
+        let mut none = Track::new("yt:abcdefghijk", "S", "A");
+        assert!(none.fill(&cover(BIG_STILL)));
+        assert_eq!(none.thumbnail.as_deref(), Some(BIG_STILL));
+
+        let mut empty = Track::new("yt:abcdefghijk", "S", "A");
+        empty.thumbnail = Some(String::new());
+        assert!(empty.fill(&cover(BIG_STILL)));
+        assert_eq!(empty.thumbnail.as_deref(), Some(BIG_STILL));
+
+        let mut small = Track::new("yt:abcdefghijk", "S", "A");
+        small.thumbnail = Some(STILL.into());
+        assert!(small.fill(&cover(BIG_STILL)));
+        assert_eq!(small.thumbnail.as_deref(), Some(BIG_STILL));
+    }
+
+    #[test]
+    fn an_empty_cover_from_the_resolver_changes_nothing() {
+        let mut t = Track::new("yt:abcdefghijk", "S", "A");
+        t.thumbnail = Some(STILL.into());
+        assert!(!t.fill(&cover("")));
+        assert!(!t.fill(&TrackDetails::default()));
+        assert_eq!(t.thumbnail.as_deref(), Some(STILL));
     }
 }

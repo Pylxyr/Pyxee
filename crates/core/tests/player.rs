@@ -626,6 +626,33 @@ fn resolver_details_fill_an_unknown_artist_and_a_missing_length_in_the_queue_ent
 }
 
 #[test]
+fn resolver_details_keep_the_album_cover_a_song_was_listed_with() {
+    let mut p = Player::new(7);
+    let mut t = Track::new("yt:abcdefghijk", "A Thousand Miles", "Vanessa Carlton");
+    t.thumbnail = Some("https://lh3.googleusercontent.com/album=w544-h544".into());
+    p.command(Command::PlayTracks {
+        tracks: vec![t],
+        start: 0,
+    });
+    let id = p.queue().entries()[0].id;
+    p.engine(E::TrackDetails {
+        id,
+        details: details(
+            None,
+            Some(238_000),
+            Some("https://i.ytimg.com/vi/abcdefghijk/maxresdefault.jpg"),
+        ),
+    });
+    let t = &p.queue().get(id).unwrap().track;
+    assert_eq!(
+        t.thumbnail.as_deref(),
+        Some("https://lh3.googleusercontent.com/album=w544-h544"),
+        "the video's thumbnail replaced the album art"
+    );
+    assert_eq!(t.duration_ms, Some(238_000), "the rest is still filled in");
+}
+
+#[test]
 fn resolver_details_never_overwrite_a_known_artist_or_length() {
     let mut t = Track::new("yt:x", "S", "Curated Artist");
     t.duration_ms = Some(200_000);
