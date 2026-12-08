@@ -1115,7 +1115,9 @@ fn banner_of(thumbnails: Option<&Value>) -> Option<String> {
 
 /// The same picture without the crop `YouTube` asks for: its addresses end in size options (`=w1440-h600-p-l90-rj`), and a
 /// height (`h600`) or the crop mode (`p`, `c`) makes the image service cut the picture to 12:5 around the middle, often
-/// through the artist's face. Only the width stays, so the picture keeps its own shape.
+/// through the artist's face. Only the width stays, so the picture keeps its own shape. A `dc` option (`-dcGXOQaq0G`,
+/// seen on some artists' banners) is dropped too: the image service answers 400 to any address that carries it, with or
+/// without the crop, and the page then had an empty box where the picture should be.
 fn uncropped(url: &str) -> String {
     let Some((base, options)) = url.rsplit_once('=') else {
         return url.to_string();
@@ -1130,7 +1132,7 @@ fn uncropped(url: &str) -> String {
     };
     let kept: Vec<&str> = options
         .split('-')
-        .filter(|o| !is_height(o) && !matches!(*o, "p" | "c"))
+        .filter(|o| !is_height(o) && !matches!(*o, "p" | "c") && !o.starts_with("dc"))
         .collect();
     format!("{base}={}", kept.join("-"))
 }
@@ -2850,6 +2852,11 @@ mod tests {
             format!("{base}=w540-k-no")
         );
         assert_eq!(uncropped(&format!("{base}=w1440")), format!("{base}=w1440"));
+        // Hiiragi Magnetite's banner: with `dc…` the image service refuses the address (400).
+        assert_eq!(
+            uncropped(&format!("{base}=w1200-h500-p-l90-rj-dcGXOQaq0G")),
+            format!("{base}=w1200-l90-rj")
+        );
         // Not a size option list: left alone. A name that merely starts with h is kept.
         assert_eq!(uncropped(&format!("{base}=s900")), format!("{base}=s900"));
         assert_eq!(

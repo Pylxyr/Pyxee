@@ -688,10 +688,18 @@ describe('search', () => {
     expect(within(chart).getByRole('button', { name: `Play ${DEMO_TRACKS[1]!.title}` })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Open First Album' })).toBeTruthy();
     expect(screen.getByTestId('artist-about').textContent).toContain('A demo artist.');
-    // The banner shows the whole picture (contained, never cropped) over a blurred copy of itself.
-    const banner = screen.getByTestId('artist-banner');
-    expect(banner.querySelectorAll('img').length).toBe(2);
-    expect(banner.querySelector('.artist-banner-art')).toBeTruthy();
+    // The picture (whole, never cropped) sits beside the About text, at the top of the page.
+    const intro = screen.getByRole('region', { name: 'About Demo Artist' });
+    expect(within(intro).getByTestId('artist-banner').querySelectorAll('img').length).toBe(1);
+    expect(within(intro).getByTestId('artist-about')).toBeTruthy();
+  });
+
+  it('a picture the image service refuses leaves no empty box: the About text stays', async () => {
+    await goToLowtide();
+    await screen.findByTestId('artist-page');
+    await fireEvent.error(screen.getByTestId('artist-banner').querySelector('img')!);
+    await waitFor(() => expect(screen.queryByTestId('artist-banner')).toBeNull());
+    expect(screen.getByTestId('artist-about').textContent).toContain('A demo artist.');
   });
 
   it('Play on an artist page plays their top songs', async () => {

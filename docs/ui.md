@@ -204,7 +204,10 @@ The artist page's *Mix* and the release page's *Radio* use it.
 case) from the rows' linked artist columns. No match: the page hands over to the old behaviour, the songs search for the name
 (`searchArtist`). With the id, `artist_get` browses the channel and `parse_artist` reads it: the header (name, the banner as the picture itself: asked for by width only, since a height or crop option makes YouTube's image service cut it to 12:5 around the middle, "monthly audience"),
 the Top songs rows, and each carousel by what its cards are (music video cards: songs; album, single and EP cards: a shelf of releases that
-play through their own playlist id; playlist cards: playlists; artist cards: "Fans might also like"), then the About text. A shelf the page
+play through their own playlist id; playlist cards: playlists; artist cards: "Fans might also like"), and the About text. The page opens
+with the picture (whole, at most 480 x 280 px) and the About text beside it (four lines, Show more), the text under the picture when the row
+is too narrow; a picture that does not load is taken away rather than left as an empty box. The banner address keeps only its width and
+quality: a `dc` option (`-dcGXOQaq0G`) makes the image service answer 400. A shelf the page
 lacks is simply not drawn. Opening a similar artist uses its id and skips the lookup. The page shows what it could not open with Try again
 and "Search their songs instead". The parser is tested on trimmed real captures (`crates/sources/src/testdata`).
 An artist page is kept in memory (`PageCache` in `crates/sources/src/pagecache.rs`, 64 pages): for 30 minutes it is shown without

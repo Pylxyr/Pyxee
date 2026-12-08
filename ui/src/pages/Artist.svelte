@@ -101,6 +101,10 @@
   }
 
   let aboutOpen = $state(false);
+  // A picture the image service refuses is not left as an empty box: the About text takes the row by itself.
+  let bannerFailed = $state(false);
+  const banner = $derived(page?.banner && !bannerFailed ? page.banner : null);
+  const longAbout = $derived(!!page?.about && (page.about.length > 280 || page.about.split('\n').length > 4));
 </script>
 
 <ScrollPage>
@@ -127,12 +131,24 @@
     <Skeleton rows={8} />
   {:else}
     <div class="shelves" data-testid="artist-page">
-      {#if page.banner}
-        <!-- The whole picture, never cropped: its own blurred copy fills the sides when the page is wider than the picture. -->
-        <div class="artist-banner" data-testid="artist-banner">
-          <img class="artist-banner-fill" src={page.banner} alt="" aria-hidden="true" loading="lazy" decoding="async" referrerpolicy="no-referrer" />
-          <img class="artist-banner-art" src={page.banner} alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" />
-        </div>
+      {#if banner || page.about}
+        <!-- The artist's picture (whole, never cropped, at a bounded size) with their About text beside it. -->
+        <section class="artist-intro" aria-label="About {page.name}">
+          {#if banner}
+            <figure class="artist-banner" data-testid="artist-banner">
+              <img class="artist-banner-art" src={banner} alt="" decoding="async" referrerpolicy="no-referrer" onerror={() => (bannerFailed = true)} />
+            </figure>
+          {/if}
+          {#if page.about}
+            <div class="artist-intro-text">
+              <h2 class="t-strong">About</h2>
+              <p class="artist-about mt-2" data-open={aboutOpen} data-testid="artist-about">{page.about}</p>
+              {#if longAbout}
+                <button class="btn-link mt-2" aria-expanded={aboutOpen} onclick={() => (aboutOpen = !aboutOpen)}>{aboutOpen ? 'Show less' : 'Show more'}</button>
+              {/if}
+            </div>
+          {/if}
+        </section>
       {/if}
 
       {#if top.length > 0}
@@ -167,45 +183,35 @@
         </ul>
       {/if}
 
-      {#if page.about}
-        <SectionHead>About</SectionHead>
-        <p class="artist-about" data-open={aboutOpen} data-testid="artist-about">{page.about}</p>
-        {#if page.about.length > 280 || page.about.split('\n').length > 4}
-        <button class="btn-link mt-2" aria-expanded={aboutOpen} onclick={() => (aboutOpen = !aboutOpen)}>{aboutOpen ? 'Show less' : 'Show more'}</button>
-        {/if}
-      {/if}
     </div>
   {/if}
 </ScrollPage>
 
 <style>
-  .artist-banner {
-    position: relative;
+  /* Picture and About side by side; when the row is too narrow for both, the text goes under the picture. */
+  .artist-intro {
     display: flex;
-    min-height: 200px;
-    align-items: center;
-    justify-content: center;
-    overflow: hidden;
-    border-radius: var(--r-md);
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 16px 28px;
     margin-bottom: 8px;
   }
-  .artist-banner-fill {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    filter: blur(28px) saturate(1.2);
-    transform: scale(1.25);
-    opacity: 0.85;
+  .artist-banner {
+    flex: 0 1 auto;
+    margin: 0;
+    max-width: min(100%, 480px);
   }
   .artist-banner-art {
-    position: relative;
     display: block;
     width: auto;
     height: auto;
     max-width: 100%;
-    max-height: 420px;
+    max-height: 280px;
+    border-radius: var(--r-md);
+  }
+  .artist-intro-text {
+    flex: 1 1 280px;
+    min-width: 0;
   }
   .artist-about {
     white-space: pre-line;
