@@ -5359,28 +5359,6 @@ mark.hit {
   font-size: 17px;
   line-height: 20px;
 }
-.side-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--muted);
-  font: 500 11.5px/14px var(--font-text);
-}
-.side-status i {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--muted);
-  transition: background var(--dur-slow) var(--ease), transform 420ms var(--spring-pop);
-}
-.side-status[data-state='playing'] i {
-  background: var(--accent);
-  transform: scale(1.15);
-}
-.side-status[data-state='offline'] i {
-  background: transparent;
-  box-shadow: inset 0 0 0 1.5px var(--muted);
-}
 .side-scroll {
   display: flex;
   flex: 1 1 0;

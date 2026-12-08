@@ -17,8 +17,8 @@ handover, prefetch, radio) so the real state machine drives the UI. Demo tracks 
 
 ## Layout
 The **sidebar** on the left, the **page** in the middle, the **panel** on the right and the **player bar** along the bottom.
-- **Wide (>= 900 px)**: the sidebar is 268 px: the name with what the player is doing under it (Ready, Playing, Paused, or Offline
-  when the PC has no connection), the four places as rows (icon and name), **Playlists** with a + to make one (Liked songs with its count, Recently played and On
+- **Wide (>= 900 px)**: the sidebar is 268 px: the logo and name (no status under it: the player bar shows what plays,
+  and the offline entry says when the PC has no connection), the four places as rows (icon and name), **Playlists** with a + to make one (Liked songs with its count, Recently played and On
   this device, each opening Library on that tab; then your playlists with their covers and **Create playlist**) and, at the foot,
   **Offline songs** (how many songs are kept and how much room they take, with a meter of the limit; it opens Library > Offline),
   **Settings** and **About** (the version, the licence and what Pyxee keeps to itself: `AboutSheet.svelte`).

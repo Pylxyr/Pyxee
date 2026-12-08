@@ -34,11 +34,6 @@
   const onShelf = (tab: LibraryTab) => nav.route === 'library' && nav.libraryTab === tab;
   const likedCount = $derived(library.snapshot.likedKeys.length);
 
-  // Under the name: whether something plays, and whether the PC is online.
-  const status = $derived(
-    !network.online ? 'Offline' : player.isPlaying ? 'Playing' : player.shown ? 'Paused' : 'Ready',
-  );
-
   // What is kept to play offline. Read at start and again when the song changes (a played song may have been kept).
   let cache = $state<AudioCacheDto | null>(null);
   $effect(() => {
@@ -81,7 +76,6 @@
         <span class="side-logo"><Logo size={28} /></span>
         <span class="side-id">
           <span class="side-word">Pyxee</span>
-          <span class="side-status" data-state={status.toLowerCase()} aria-hidden="true"><i></i>{status}</span>
         </span>
       </button>
       <IconButton icon="panel" iconSize={18} label={folded ? 'Unfold the sidebar' : 'Fold the sidebar'} pressed={folded} onclick={() => prefs.setSideCollapsed(!folded)} />
