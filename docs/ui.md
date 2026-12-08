@@ -31,12 +31,13 @@ The **sidebar** on the left, the **page** in the middle, the **panel** on the ri
   open, never for a file on this PC); before 1440 px the queue button opens the same panel as a drawer. The player bar has
   three parts: on the left the cover, the song over its artist, the heart, + (add it to a playlist), Lyrics and the queue; in the middle the transport (shuffle,
   previous, a big round play, next, repeat) over the seek line between its two times; on the right the output device (a pill with its
-  name, the same choice as Settings > Playback), volume, full screen, the mini player (in the app) and Expand. The device's name goes
+  name that opens a menu of the devices drawn in the theme, the chosen one checked; arrows, Home/End and Escape work in it;
+  `DevicePicker.svelte`, the same choice as Settings > Playback), volume, full screen, the mini player (in the app) and Expand. The device's name goes
   under 1400 px and the device under 1200 px, Lyrics under 1100 px, the whole right group under 980 px. Before anything plays the bar
   says so and keeps its height.
 - **Narrow**: page, with the navigation island floating over it, then the dock (a one-line player with the seek line along
   its top edge). The search box and Settings are at the top of the page.
-- **Home**: the featured banner (what plays, a mix of your songs, today's playlists), **Made for you**, **Recently played** and **On repeat** (see *Identity* below).
+- **Home**: the featured banner (what plays, a mix of your songs, today's playlists), **Your mixes**, **Recently played** and **On repeat** (see *Identity* below).
 Page margins grow at 1600 and 1920 px, and Now Playing has no width cap (a bigger cover and a wider queue column at 1280 and 1536 px).
 Click the cover (deck or dock) to open Now Playing (Up next / Lyrics / Related). The Lyrics tab follows the song line by line; a line whose lyrics carry word timing (enhanced LRC, `<mm:ss.xx>` before each word) lights up word by word (`lyrics.words`, one timer for the next word or line, whichever is first). LRCLIB only gives line timing, so word timing comes from a lyrics file beside a song on this PC (`Song.lrc` next to `Song.flac`, UTF-8, at most 512 KiB, read before the network is asked). Under its seek bar a small chip names the codec and bitrate of the stream that is playing (`Opus · 139 kbps`); the app reports it once the stream has opened (`stream-quality`, from what the source resolved), and no chip is shown until then. The same four destinations (`lib/destinations.ts`)
 feed the sidebar (`Navigation.svelte`) and the navigation island (`Island.svelte`).

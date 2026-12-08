@@ -5734,13 +5734,6 @@ mark.hit {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.deck-device select {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  opacity: 0;
-  cursor: pointer;
-}
 @media (hover: hover) {
   .deck-device:hover {
     background: var(--hover);
@@ -5750,9 +5743,103 @@ mark.hit {
 .deck-device:active {
   transform: scale(0.96);
 }
-.deck-device:focus-within {
+.deck-device:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+.deck-device[aria-expanded='true'] {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--fg);
+}
+/* The device menu: opens above the pill, in the theme's colours, like the song menu. */
+.device-pick {
+  position: relative;
+  display: flex;
+  min-width: 0;
+}
+.device-menu {
+  position: absolute;
+  z-index: 40;
+  right: 0;
+  bottom: calc(100% + 10px);
+  display: flex;
+  width: max-content;
+  min-width: 260px;
+  max-width: min(380px, calc(100vw - 24px));
+  max-height: min(420px, 70dvh);
+  flex-direction: column;
+  padding: 6px;
+  overflow-y: auto;
+  transform-origin: bottom right;
+  animation: device-in 160ms var(--ease-out) both;
+}
+@keyframes device-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+}
+.device-menu-head {
+  padding: 6px 10px 4px;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.device-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 40px;
+  padding: 6px 10px;
+  border-radius: var(--r-sm);
+  color: var(--fg);
+  font-size: 13.5px;
+  text-align: left;
+  transition: background var(--dur-fast) var(--ease);
+}
+.device-item > svg {
+  flex: none;
+  color: var(--muted);
+}
+.device-item[aria-checked='true'] {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.device-item[aria-checked='true'] > svg {
+  color: var(--accent);
+}
+.device-item:hover:not(:disabled),
+.device-item:focus-visible {
+  background: var(--hover);
+  outline: none;
+}
+.device-item:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.device-item:disabled {
+  opacity: 0.6;
+}
+.device-item-text {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+}
+.device-item-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.device-item-sub {
+  color: var(--muted);
+  font-size: 12px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .device-menu {
+    animation: none;
+  }
 }
 .deck .icon-btn {
   transition: transform 280ms var(--spring-pop), background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);

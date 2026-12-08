@@ -19,6 +19,7 @@
   import SeekWake from './SeekWake.svelte';
   import Thumb from './Thumb.svelte';
   import VolumeSlider from './VolumeSlider.svelte';
+  import DevicePicker from './DevicePicker.svelte';
   import Icon from './Icon.svelte';
   import PlayingMark from './PlayingMark.svelte';
   import LyricsPanel from './LyricsPanel.svelte';
@@ -87,10 +88,6 @@
     if (entry) void shellSettings.loadDevices();
   });
   const devices = $derived(shellSettings.devices);
-  const deviceMissing = $derived(!!devices?.selected && !devices.devices.some((d) => d.id === devices.selected));
-  const deviceName = $derived(
-    !devices ? '' : (devices.devices.find((d) => d.id === devices.selected) ?? devices.devices.find((d) => d.isDefault))?.name ?? 'System default',
-  );
   // Where the seek bar's thumb is held (dragged, or released and waiting for the player): the time shows it too.
   let scrub = $state<number | null>(null);
 
@@ -272,20 +269,7 @@
     <!-- Where it plays and how loud, and the bigger and smaller ways to see it. -->
     <div class="deck-extra">
       {#if devices && devices.devices.length > 0}
-        <label class="deck-device" title="Output device: {deviceName}">
-          <Icon name="speaker" size={16} />
-          <span class="deck-device-name">{deviceName}</span>
-          <select
-            aria-label="Output device"
-            value={devices.selected ?? ''}
-            onpointerdown={() => void shellSettings.loadDevices()}
-            onchange={(e) => void shellSettings.chooseDevice(e.currentTarget.value || null)}
-          >
-            <option value="">Follow the system default</option>
-            {#each devices.devices as d (d.id)}<option value={d.id}>{d.name}{d.isDefault ? ' (system default)' : ''}</option>{/each}
-            {#if deviceMissing}<option value={devices.selected ?? ''} disabled>The chosen device (not connected)</option>{/if}
-          </select>
-        </label>
+        <DevicePicker />
       {/if}
       <div class="deck-volume"><VolumeSlider /></div>
       {#if onfullscreen}<IconButton icon="fullscreen" iconSize={18} label={fullscreen ? 'Leave full screen' : 'Full screen'} pressed={fullscreen} onclick={onfullscreen} />{/if}
