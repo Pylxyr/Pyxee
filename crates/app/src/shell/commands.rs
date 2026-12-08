@@ -428,8 +428,10 @@ pub fn flyout_open_main(app: AppHandle) {
     super::show_main(&app);
 }
 
+/// Async, so it runs off the main thread: building the mini player's window from a synchronous command (on the main
+/// thread) hangs on Windows, as Tauri documents, and the player bar's Mini player button is the first caller that builds it.
 #[tauri::command]
-pub fn mini_toggle(app: AppHandle) {
+pub async fn mini_toggle(app: AppHandle) {
     mini::toggle(&app);
 }
 
