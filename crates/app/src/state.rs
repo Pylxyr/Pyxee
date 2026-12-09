@@ -31,6 +31,7 @@ pub struct AppState {
     pub leveling: crate::leveling::Leveling,
     /// Whether a yt-dlp that is found may be run (Settings > Updates > Use yt-dlp), read by the music source. Off until
     /// the UI says otherwise, so a yt-dlp left over from an older install is never started on its own.
+    #[cfg(desktop)]
     pub ytdlp: pyxee_sources::ytdlp::ToolSwitch,
     /// The equalizer settings, shared with the audio callback (see `pyxee_audio::eq`).
     pub eq: pyxee_audio::eq::EqControl,

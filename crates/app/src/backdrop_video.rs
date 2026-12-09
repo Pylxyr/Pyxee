@@ -8,8 +8,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use serde::Serialize;
+#[cfg(desktop)]
+use tauri::AppHandle;
+use tauri::State;
 use tauri::http::{Response, StatusCode, header};
-use tauri::{AppHandle, State};
+#[cfg(desktop)]
 use tauri_plugin_dialog::DialogExt;
 use ts_rs::TS;
 
@@ -76,7 +79,7 @@ fn url_for(path: &Path) -> String {
         .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
         .map_or(0, |d| d.as_secs());
     let version = format!("{:x}-{:x}", meta.map_or(0, |m| m.len()), modified);
-    if cfg!(windows) {
+    if cfg!(any(windows, target_os = "android")) {
         format!("http://{VIDEO_SCHEME}.localhost/video?v={version}")
     } else {
         format!("{VIDEO_SCHEME}://localhost/video?v={version}")
@@ -204,6 +207,7 @@ pub fn backdrop_video_get() -> Option<BackdropVideoDto> {
 
 /// Asks for a video file in the system's dialog and makes it the one behind Now Playing. `None` when the dialog was
 /// closed without a choice.
+#[cfg(desktop)]
 #[tauri::command]
 pub async fn backdrop_video_pick(
     app: AppHandle,

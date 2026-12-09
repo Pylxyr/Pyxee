@@ -38,6 +38,9 @@ fn main() {
     }
     if target.contains("windows") {
         println!("cargo:rustc-link-lib=bcrypt");
+    } else if target.contains("android") {
+        // Bionic has the threads in libc; there is no libpthread to link.
+        println!("cargo:rustc-link-lib=m");
     } else {
         println!("cargo:rustc-link-lib=m");
         println!("cargo:rustc-link-lib=pthread");

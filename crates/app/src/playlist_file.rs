@@ -17,6 +17,7 @@ use std::collections::HashSet;
 use std::io::Read;
 use std::path::Path;
 use tauri::{AppHandle, Manager};
+#[cfg(desktop)]
 use tauri_plugin_dialog::DialogExt;
 use ts_rs::TS;
 
@@ -207,6 +208,7 @@ fn read_capped(path: &Path) -> Result<String, String> {
 
 /// Playlist > Export: writes the playlist to a `.json` file chosen in the system's save dialog. Resolves to what to
 /// tell the listener, or `None` when the dialog was closed without a choice.
+#[cfg(desktop)]
 #[tauri::command]
 pub async fn playlist_export(app: AppHandle, id: i64) -> Result<Option<String>, String> {
     let playlist = {
@@ -265,6 +267,7 @@ pub async fn playlist_export(app: AppHandle, id: i64) -> Result<Option<String>, 
 /// Library > Import playlist: asks for a playlist file in the system's dialog and makes a new playlist of it: a Pyxee
 /// playlist as it was, or a song list (CSV, M3U, text) matched song by song on `YouTube` Music.
 /// `None` when the dialog was closed without a choice.
+#[cfg(desktop)]
 #[tauri::command]
 pub async fn playlist_import(app: AppHandle) -> Result<Option<ImportedPlaylistDto>, String> {
     let asker = app.clone();

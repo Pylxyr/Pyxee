@@ -515,7 +515,8 @@ pub fn set_level_target(state: State<AppState>, lufs: f64) {
 }
 
 /// Lets Pyxee run a yt-dlp that is found (on) or never starts one (off, the default). Read before every run, so a
-/// change applies to the next search or song without a restart.
+/// change applies to the next search or song without a restart. Desktop only: Android cannot run yt-dlp.
+#[cfg(desktop)]
 #[tauri::command]
 pub fn set_ytdlp(state: State<AppState>, on: bool) {
     state.ytdlp.set(on);
@@ -625,6 +626,7 @@ pub fn get_log_info(state: State<AppState>) -> LogInfoDto {
     }
 }
 
+#[cfg(desktop)]
 #[tauri::command]
 pub fn open_log_folder(state: State<AppState>) -> Result<(), String> {
     if !state.log.enabled {
@@ -634,6 +636,7 @@ pub fn open_log_folder(state: State<AppState>) -> Result<(), String> {
 }
 
 /// Opens the releases page of Pyxee in the default browser (the page's own links do not leave the app window).
+#[cfg(desktop)]
 #[tauri::command]
 pub fn open_release_page() -> Result<(), String> {
     crate::opener::open_url(crate::opener::RELEASES_URL)
@@ -641,6 +644,7 @@ pub fn open_release_page() -> Result<(), String> {
 
 /// Makes the native window (title bar, Mica backdrop) follow the theme the user picked, not only the
 /// Windows setting. `None` follows the system again.
+#[cfg(desktop)]
 #[tauri::command]
 pub fn set_window_theme(window: tauri::WebviewWindow, theme: Option<String>) -> Result<(), String> {
     window
@@ -648,8 +652,21 @@ pub fn set_window_theme(window: tauri::WebviewWindow, theme: Option<String>) -> 
         .map_err(|e| e.to_string())
 }
 
+/// On Android the page draws under the status and navigation bars, so their icons must be dark on a light page and
+/// light on a dark one. `None` follows the system's dark theme setting again.
+#[cfg(mobile)]
+#[tauri::command]
+pub async fn set_window_theme(app: AppHandle, theme: Option<String>) -> Result<(), String> {
+    let dark = parse_window_theme(theme.as_deref())?.map(|t| t == tauri::Theme::Dark);
+    // The Kotlin side runs on the main thread; this waits for it, so it must not be on the main thread itself.
+    tauri::async_runtime::spawn_blocking(move || crate::shell::android::set_bars(&app, dark))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 /// Colours the window's border (and the Windows title bar and its text) like the cover-tinted theme: `#rrggbb`
 /// values, or `None` to give a part back to the system.
+#[cfg(desktop)]
 #[tauri::command]
 pub fn set_window_tint(
     window: tauri::WebviewWindow,

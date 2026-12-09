@@ -154,11 +154,12 @@ fn hex_decode(hex: &str) -> Option<String> {
 
 /// The address the window loads the cover of the song at `path` from. It names the file in hex (nothing in it needs
 /// escaping) and carries `version` (the file's modified time), so a song whose picture was changed is asked for again.
-/// Windows' webview serves a custom scheme from `http://<scheme>.localhost`, the others from `<scheme>://localhost`.
+/// Windows' and Android's webviews serve a custom scheme from `http://<scheme>.localhost`, `WebKitGTK` from
+/// `<scheme>://localhost`.
 #[must_use]
 pub fn cover_url(path: &Path, version: u64) -> String {
     let name = hex_encode(&path.display().to_string());
-    if cfg!(windows) {
+    if cfg!(any(windows, target_os = "android")) {
         format!("http://{COVER_SCHEME}.localhost/{name}?v={version}")
     } else {
         format!("{COVER_SCHEME}://localhost/{name}?v={version}")

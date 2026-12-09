@@ -14,6 +14,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 use tauri::{AppHandle, Manager, State};
+#[cfg(desktop)]
 use tauri_plugin_dialog::DialogExt;
 
 pub const LOCAL_EVENT: &str = "local-changed";
@@ -153,7 +154,8 @@ impl LocalLibrary {
     }
 
     /// Adds `folder`, unless it is already covered by one in the list; folders it covers are dropped from the list.
-    /// `true` when the list changed.
+    /// `true` when the list changed. Desktop only: Android lists the phone's songs from its media store instead.
+    #[cfg(desktop)]
     fn add_folder(&self, folder: &Path) -> bool {
         let mut g = self.lock();
         if g.folders.iter().any(|f| folder.starts_with(f)) {
@@ -168,6 +170,7 @@ impl LocalLibrary {
     /// Takes `folder` out of the list, with the songs that only it held, and stops a scan that is running. `None` when
     /// it is not in the list; `Some(true)` when a scan was stopped, which the caller must start again: what it had not
     /// reported yet (the songs of a folder added a moment ago) would otherwise stay missing.
+    #[cfg(desktop)]
     fn remove_folder(&self, folder: &str) -> Option<bool> {
         let mut g = self.lock();
         let before = g.folders.len();
@@ -338,6 +341,7 @@ pub fn local_tracks(state: State<LocalLibrary>, query: String) -> Vec<TrackDto> 
 
 /// Asks which folder to add, in the system's own dialog (on a thread of its own: the dialog waits for the answer), and
 /// scans it. Resolves to the library as it is now; choosing nothing changes nothing.
+#[cfg(desktop)]
 #[tauri::command]
 pub async fn local_add_folder(app: AppHandle) -> Result<LocalLibraryDto, String> {
     let asker = app.clone();
@@ -366,6 +370,7 @@ pub async fn local_add_folder(app: AppHandle) -> Result<LocalLibraryDto, String>
     Ok(lib.snapshot())
 }
 
+#[cfg(desktop)]
 #[tauri::command]
 pub fn local_remove_folder(app: AppHandle, folder: String) -> LocalLibraryDto {
     let lib = app.state::<LocalLibrary>();
