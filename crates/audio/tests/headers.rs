@@ -5,14 +5,12 @@ use pyxee_audio::AudioError;
 use pyxee_audio::http::HttpRangeSource;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 const UA: &str = "Pyxee-Test/1.0";
 
 fn fixture(name: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures")
-        .join(name)
+    pyxee_audio::test_fixtures().join(name)
 }
 
 fn headers() -> Vec<(String, String)> {

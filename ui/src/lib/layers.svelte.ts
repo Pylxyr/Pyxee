@@ -5,6 +5,8 @@
  * A component adds itself while it is open: `$effect(() => { if (open) return layers.push(close); })`; the function
  * `push` returns takes it off again (when it closes by any other way, or is destroyed).
  */
+import { untrack } from 'svelte';
+
 export interface Layer {
   close: () => void;
 }
@@ -17,11 +19,12 @@ class Layers {
     return this.#stack.length;
   }
 
+  /** Called from an effect: the stack is read untracked, so the effect does not run again because it changed it. */
   push(close: () => void): () => void {
     const layer: Layer = { close };
-    this.#stack = [...this.#stack, layer];
+    untrack(() => (this.#stack = [...this.#stack, layer]));
     return () => {
-      this.#stack = this.#stack.filter((l) => l !== layer);
+      untrack(() => (this.#stack = this.#stack.filter((l) => l !== layer)));
     };
   }
 

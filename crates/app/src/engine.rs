@@ -1784,8 +1784,8 @@ mod tests {
         }
         fn resolve_stream(&self, _key: &str) -> Result<StreamInfo, SourceError> {
             Ok(StreamInfo {
-                url: std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .join("../audio/tests/fixtures/a_44k.wav")
+                url: pyxee_audio::test_fixtures()
+                    .join("a_44k.wav")
                     .display()
                     .to_string(),
                 ext: "wav".into(),

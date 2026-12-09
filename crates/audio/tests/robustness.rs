@@ -10,14 +10,12 @@ use pyxee_audio::http::HttpRangeSource;
 use pyxee_audio::pipeline::{Pipeline, Volume};
 use std::io::{Read, Write};
 use std::net::TcpListener;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
 
 fn fixture(name: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures")
-        .join(name)
+    pyxee_audio::test_fixtures().join(name)
 }
 
 fn tmp(name: &str, bytes: &[u8]) -> PathBuf {

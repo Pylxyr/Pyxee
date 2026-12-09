@@ -11,7 +11,7 @@ use pyxee_audio::gap::find_gaps;
 use pyxee_audio::gapless::{FailKind, PreparedTrack};
 use pyxee_audio::pipeline::{Consumer, Crossfade, PipeEvent, Pipeline, Volume, gain_for_percent};
 use pyxee_core::{EntryId, Heard};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, channel};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
@@ -20,9 +20,7 @@ const RATE: u32 = 48_000;
 const CHUNK: usize = 480; // frames per simulated device callback (10 ms)
 
 fn fixture(name: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures")
-        .join(name)
+    pyxee_audio::test_fixtures().join(name)
 }
 
 fn track(id: u64, file: &str) -> PreparedTrack {

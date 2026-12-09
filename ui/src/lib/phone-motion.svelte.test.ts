@@ -154,3 +154,24 @@ describe('haptics', () => {
     await Promise.resolve();
   });
 });
+
+describe('layers in effects', () => {
+  it('a component that adds itself while open does not run its effect again because of it', () => {
+    let runs = 0;
+    let open = $state(true);
+    const stop = $effect.root(() => {
+      $effect(() => {
+        runs++;
+        if (open) return layers.push(() => (open = false));
+      });
+    });
+    flushSync();
+    expect(runs).toBe(1);
+    expect(layers.depth).toBe(1);
+    layers.closeTop();
+    flushSync();
+    expect(layers.depth).toBe(0);
+    expect(runs).toBe(2);
+    stop();
+  });
+});

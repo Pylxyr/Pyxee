@@ -285,9 +285,7 @@ mod tests {
     use std::time::Duration;
 
     fn fixture(name: &str) -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../audio/tests/fixtures")
-            .join(name)
+        pyxee_audio::test_fixtures().join(name)
     }
 
     fn some_fixture() -> PathBuf {

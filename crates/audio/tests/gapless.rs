@@ -4,15 +4,13 @@
 use pyxee_audio::decode::{LibavSource, SampleSource};
 use pyxee_audio::gap::find_gaps;
 use pyxee_audio::gapless::{Event, GaplessSource, PreparedTrack};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 const OUT_RATE: u32 = 48_000;
 const TRACK_FRAMES: usize = 2 * OUT_RATE as usize;
 
 fn fixture(name: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures")
-        .join(name)
+    pyxee_audio::test_fixtures().join(name)
 }
 
 fn render(a: Box<dyn SampleSource>, b: Box<dyn SampleSource>) -> (Vec<f32>, Vec<Event>) {

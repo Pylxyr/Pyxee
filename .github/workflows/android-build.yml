@@ -168,7 +168,7 @@ jobs:
           ../../ui/node_modules/.bin/tauri android build --ci --apk --target aarch64 --target armv7
       - name: Kotlin unit tests
         working-directory: crates/app/gen/android
-        run: ./gradlew --no-daemon :app:testUniversalReleaseUnitTest
+        run: ./gradlew --no-daemon :app:testUniversalDebugUnitTest
       - name: Collect the APKs
         run: |
           version="$(python3 scripts/bump_version.py --current)"

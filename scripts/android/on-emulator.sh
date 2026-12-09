@@ -10,11 +10,12 @@ mkdir -p "$out"
 status=0
 
 eval "$(scripts/android/ndk-env.sh x86_64-linux-android)"
+adb shell rm -rf /data/local/tmp/pyxee-tests
 export CARGO_TARGET_X86_64_LINUX_ANDROID_RUNNER="$PWD/scripts/android/adb-test-runner.sh"
-cargo test --workspace --exclude xtask --locked --target x86_64-linux-android 2>&1 | tee "$out/rust-tests.txt"
+cargo test --workspace --exclude xtask --locked --target x86_64-linux-android --no-fail-fast 2>&1 | tee "$out/rust-tests.txt"
 [ "${PIPESTATUS[0]}" -eq 0 ] || status=1
 
-adb install -r -g crates/app/gen/android/app/build/outputs/apk/x86_64/debug/app-x86_64-debug.apk || exit 1
+adb install -r -g crates/app/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk || exit 1
 adb shell mkdir -p /sdcard/Music/PyxeeCheck
 adb push "$songs"/*.ogg /sdcard/Music/PyxeeCheck/
 adb shell content call --method scan_volume --uri content://media --arg external_primary

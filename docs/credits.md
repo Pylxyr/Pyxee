@@ -21,6 +21,17 @@ list. The full licence notices of everything bundled ship with the installer and
 | [base64](https://github.com/marshallpierce/rust-base64) (MIT or Apache-2.0, used under MIT) and [getrandom](https://github.com/rust-random/getrandom) (MIT or Apache-2.0, used under MIT) | Reading the country out of a chart key, and the random verifier and state of the Spotify sign-in, as libraries. |
 | [Oklab](https://bottosson.github.io/posts/oklab/) by Björn Ottosson (public domain, also offered under MIT) | The perceptual colour space cover colours are found and rebuilt in; `lib/tonal.ts` uses its published conversion matrices. |
 
+## The Android app
+
+| Project | What Pyxee takes from it |
+|---|---|
+| [AndroidX Media3](https://github.com/androidx/media) (Apache-2.0) | The media session that the lock screen, the notification, headsets and watches control; Pyxee's engine stays the player (`EnginePlayer.kt`). |
+| [AndroidX](https://developer.android.com/jetpack/androidx) core, appcompat, activity, lifecycle and webkit (Apache-2.0) | The activity, edge-to-edge system bars, predictive Back, and the safe-area insets handed to the page. |
+| [Kotlin](https://kotlinlang.org) (Apache-2.0) | The language of the Android plugin (`crates/app/gen/android`). |
+| [rustls-platform-verifier](https://github.com/rustls/rustls-platform-verifier) (MIT or Apache-2.0, used under MIT) | Checking HTTPS certificates against Android's own trust store. |
+| [jni](https://github.com/jni-rs/jni-rs) and [ndk-context](https://github.com/rust-mobile/ndk-context) (MIT or Apache-2.0, used under MIT) | Rust's calls into Android: opening the documents the system's picker and media store hand over (`content://`). |
+| [LLVM libc++](https://libcxx.llvm.org) (Apache-2.0 with LLVM exception), from the Android NDK | The C++ runtime of the tempo and pitch code, shipped in the APK. |
+
 ## Fonts
 
 | Project | What Pyxee takes from it |
@@ -41,7 +52,7 @@ list. The full licence notices of everything bundled ship with the installer and
 
 | Project | What Pyxee takes from it |
 |---|---|
-| [YumaPlayer](https://github.com/MuwMx/YumaPlayer) and [ArchiveTune](https://github.com/rukamori/ArchiveTune) (GPL-3.0) | Ideas, checked against their behaviour: which player clients to try and in what order, the rule for spotting a short preview stream, skipping SponsorBlock ranges in a music player. **No source code of either is used.** |
+| [YumaPlayer](https://github.com/MuwMx/YumaPlayer) and [ArchiveTune](https://github.com/rukamori/ArchiveTune) (GPL-3.0) | Ideas, checked against their behaviour: which player clients to try and in what order, the rule for spotting a short preview stream, skipping SponsorBlock ranges in a music player. On the phone, from YumaPlayer's published design notes: the page stepping back (smaller, rounded, dimmed) behind the player sheet while it is dragged, frosted floating bars, and presses that give a little. **No source code of either is used.** |
 | [ytmusicapi](https://github.com/sigma67/ytmusicapi) (MIT), by sigma67 | Where to look: the `params` of YouTube Music's Albums search tab and the `formData.selectedValues` country of the charts request. Pyxee's requests and parsers are its own and are tested against saved live answers (`crates/sources/src/testdata/charts-us.json`, `search-albums-radiohead.json`, `station-radiohead.json`). **No source code is used.** |
 | [HCT, "The science of color and design"](https://material.io/blog/science-of-color-design) (Material Design, Google) | The idea behind the tonal palettes: take tone to be CIE L*, so the contrast of two colours is fixed by their tones whatever the hue. Pyxee pairs that with OKLCH hue and chroma; no Material code is used. |
 
