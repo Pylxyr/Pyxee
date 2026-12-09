@@ -89,7 +89,7 @@ cd ~/Pyxee/packaging/arch
 makepkg -sic
 ```
 
-The first build takes about half an hour. For Debian, Ubuntu, Fedora and others, and for updating, see **[Pyxee on Linux](docs/linux.md)**.
+The first build may take long. For Debian, Ubuntu, Fedora and others, and for updating, see **[Pyxee on Linux](docs/linux.md)**.
 
 ## Documentation
 
