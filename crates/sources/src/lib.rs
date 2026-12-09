@@ -260,15 +260,16 @@ pub trait MusicSource: Send + Sync {
     /// Similar songs (a `YouTube` "mix"), used by autoplay radio. Excludes the seed itself. Songs only: no videos or
     /// other media, whatever the seed is (a music video seed gets songs too), unless the mix holds hardly any songs.
     fn related(&self, key: &str, count: usize) -> Result<Vec<TrackInfo>, SourceError>;
-    /// The album art of the song `key` (called `title`, by `artist`) when all there is for it is a still of its video
-    /// or nothing: `YouTube` Music's own row for that video first, then a song of the same title by the same artist.
-    /// `None` when neither has one. Sources without a catalogue have none.
-    fn album_cover(
+    /// The song version of `key` (called `title`, by `artist`), for an entry that may be a music video or an upload:
+    /// `key` itself when it is a song (with its album art), the song `YouTube` Music links to a music video, or else a
+    /// song of the same title by the same artist. `None` when there is no song version (a live recording, a cover, a
+    /// fan edit): the video is then played. Sources without a catalogue have none.
+    fn song_version(
         &self,
         key: &str,
         title: &str,
         artist: &str,
-    ) -> Result<Option<String>, SourceError> {
+    ) -> Result<Option<TrackInfo>, SourceError> {
         let _ = (key, title, artist);
         Ok(None)
     }
@@ -355,16 +356,16 @@ impl MusicSource for CompositeSource {
     fn suggest(&self, prefix: &str) -> Result<Vec<String>, SourceError> {
         self.remote.suggest(prefix)
     }
-    fn album_cover(
+    fn song_version(
         &self,
         key: &str,
         title: &str,
         artist: &str,
-    ) -> Result<Option<String>, SourceError> {
+    ) -> Result<Option<TrackInfo>, SourceError> {
         if key::is_file(key) {
             Ok(None)
         } else {
-            self.remote.album_cover(key, title, artist)
+            self.remote.song_version(key, title, artist)
         }
     }
     fn supported_filters(&self) -> Vec<SearchFilter> {

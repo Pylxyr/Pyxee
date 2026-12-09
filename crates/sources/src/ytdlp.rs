@@ -847,8 +847,8 @@ fn song_keys(stdout: &str) -> HashSet<String> {
 }
 
 /// The most entries asked of a mix, and how many songs it needs for the rest to be dropped.
-/// Songs a cover search looks through for the same title by the same artist.
-const COVER_CANDIDATES: usize = 5;
+/// Songs a song-version search looks through for the same recording by the same artist.
+const VERSION_CANDIDATES: usize = 5;
 const RELATED_FETCH_MAX: usize = 50;
 const RELATED_MIN_SONGS: usize = 3;
 
@@ -1194,48 +1194,46 @@ impl MusicSource for YtDlpSource {
     }
 
     /// Two questions to `YouTube` Music at most, no yt-dlp run: the radio of the video (its first row is the video as
-    /// `YouTube` Music lists it, with the album's artwork when it knows the song), then a song search for the title and
-    /// artist. A rate limit or no network ends the search; any other failure of the first just moves on to the second.
-    fn album_cover(
+    /// `YouTube` Music lists it, paired with its song when it is a music video), then a songs search for the title and
+    /// artist. A rate limit or no network ends it; any other failure of the first moves on to the second.
+    fn song_version(
         &self,
         key: &str,
         title: &str,
         artist: &str,
-    ) -> Result<Option<String>, SourceError> {
+    ) -> Result<Option<TrackInfo>, SourceError> {
         let id = video_id(key)?;
         if let Some(endpoint) = &self.next_endpoint {
-            let answer = self.gate.direct("cover", || {
+            let answer = self.gate.direct("song version", || {
                 let body = ytmusic::post_radio(endpoint, id)?;
-                ytmusic::parse_radio(&body)
+                ytmusic::song_in_radio(&body, id)
             });
             match answer {
-                Ok(rows) => {
-                    if let Some(cover) = ytmusic::seed_cover(&rows, id) {
-                        log::info!("cover: the album art from YouTube Music's row for the video");
-                        return Ok(Some(cover));
-                    }
+                Ok(Some(song)) => {
+                    log::info!("song version: from YouTube Music's row for the video");
+                    return Ok(Some(song));
                 }
+                Ok(None) => {}
                 Err(e @ (SourceError::RateLimited | SourceError::Offline)) => return Err(e),
-                Err(e) => log::info!("cover: no row for the video ({})", scrub(&e.to_string())),
+                Err(e) => log::info!(
+                    "song version: no row for the video ({})",
+                    scrub(&e.to_string())
+                ),
             }
         }
         let Some(endpoint) = &self.music_endpoint else {
             return Ok(None);
         };
         let query = format!("{} {}", title.trim(), artist.trim());
-        let songs = self.gate.direct("cover", || {
-            ytmusic::fetch_songs(endpoint, query.trim(), COVER_CANDIDATES)
+        let songs = self.gate.direct("song version", || {
+            ytmusic::fetch_songs(endpoint, query.trim(), VERSION_CANDIDATES)
         })?;
-        let cover = ytmusic::matching_cover(&songs, title, artist);
+        let song = ytmusic::matching_song(&songs, title, artist);
         log::info!(
-            "cover: {} by a song search",
-            if cover.is_some() {
-                "album art found"
-            } else {
-                "nothing found"
-            }
+            "song version: {} by a song search",
+            if song.is_some() { "found" } else { "none" }
         );
-        Ok(cover)
+        Ok(song)
     }
 
     fn suggest(&self, prefix: &str) -> Result<Vec<String>, SourceError> {
@@ -1974,14 +1972,37 @@ mod tests {
             .to_string()
         }
 
-        /// A radio answer whose first row is the seed `abc12345678` with the given cover.
-        fn radio_with_seed_cover(cover: &str) -> String {
+        const SONG_TYPE: &str = "MUSIC_VIDEO_TYPE_ATV";
+        const VIDEO_TYPE: &str = "MUSIC_VIDEO_TYPE_OMV";
+
+        fn panel_row(id: &str, title: &str, kind: &str, cover: &str) -> serde_json::Value {
+            json!({
+                "videoId": id,
+                "title": { "runs": [ { "text": title } ] },
+                "longBylineText": { "runs": [ { "text": "Vanessa Carlton" } ] },
+                "lengthText": { "runs": [ { "text": "3:58" } ] },
+                "thumbnail": { "thumbnails": [ { "url": cover, "width": 544, "height": 544 } ] },
+                "navigationEndpoint": { "watchEndpoint": { "watchEndpointMusicSupportedConfigs": {
+                    "watchEndpointMusicConfig": { "musicVideoType": kind } } } }
+            })
+        }
+
+        /// A radio answer whose first row is the seed `abc12345678` alone.
+        fn radio_seed(kind: &str, cover: &str) -> String {
             json!({ "contents": { "playlistPanelRenderer": { "contents": [
-                { "playlistPanelVideoRenderer": {
-                    "videoId": "abc12345678",
-                    "title": { "runs": [ { "text": "A Thousand Miles" } ] },
-                    "longBylineText": { "runs": [ { "text": "Vanessa Carlton" } ] },
-                    "thumbnail": { "thumbnails": [ { "url": cover, "width": 544, "height": 544 } ] }
+                { "playlistPanelVideoRenderer": panel_row("abc12345678", "A Thousand Miles", kind, cover) }
+            ] } } })
+            .to_string()
+        }
+
+        /// A radio answer whose first row is the music video `abc12345678` wrapped with its song `song0000001`.
+        fn radio_video_with_song() -> String {
+            json!({ "contents": { "playlistPanelRenderer": { "contents": [
+                { "playlistPanelVideoWrapperRenderer": {
+                    "primaryRenderer": { "playlistPanelVideoRenderer":
+                        panel_row("abc12345678", "A Thousand Miles (Official Video)", VIDEO_TYPE, UPLOAD_STILL) },
+                    "counterpart": [ { "counterpartRenderer": { "playlistPanelVideoRenderer":
+                        panel_row("song0000001", "A Thousand Miles", SONG_TYPE, ALBUM_ART) } } ]
                 } }
             ] } } })
             .to_string()
@@ -2009,66 +2030,96 @@ mod tests {
         const ALBUM_ART: &str = "https://lh3.googleusercontent.com/benotnobody=w544-h544-l90-rj";
         const UPLOAD_STILL: &str = "https://i.ytimg.com/vi/abc12345678/hqdefault.jpg";
 
-        fn cover_source(next: &str, music: &str) -> YtDlpSource {
+        fn version_source(next: &str, music: &str) -> YtDlpSource {
             YtDlpSource::new("yt-dlp-that-is-never-started")
                 .with_gate(GateConfig::NONE)
                 .with_next_endpoint(next)
                 .with_music_endpoint(music)
         }
 
+        fn version_of(s: &YtDlpSource, title: &str) -> Result<Option<TrackInfo>, SourceError> {
+            s.song_version("yt:abc12345678", title, "Vanessa Carlton")
+        }
+
         #[test]
-        fn the_album_art_comes_from_youtube_musics_row_for_the_video_when_it_has_one() {
-            let (next, _) = testserver::once(200, &radio_with_seed_cover(ALBUM_ART));
+        fn a_song_is_its_own_song_version_with_its_album_art() {
+            let (next, _) = testserver::once(200, &radio_seed(SONG_TYPE, ALBUM_ART));
             // The search is never asked: nothing listens there.
-            let s = cover_source(&next, "http://127.0.0.1:9/never");
+            let s = version_source(&next, "http://127.0.0.1:9/never");
+            let song = version_of(&s, "A Thousand Miles").unwrap().unwrap();
             assert_eq!(
-                s.album_cover("yt:abc12345678", "A Thousand Miles", "Vanessa Carlton"),
-                Ok(Some(ALBUM_ART.to_string()))
+                (song.key.as_str(), song.thumbnail.as_deref()),
+                ("yt:abc12345678", Some(ALBUM_ART))
             );
         }
 
         #[test]
-        fn an_upload_with_only_its_own_thumbnail_gets_the_songs_album_art_from_a_search() {
-            let (next, _) = testserver::once(200, &radio_with_seed_cover(UPLOAD_STILL));
+        fn a_music_video_gives_the_song_youtube_music_pairs_it_with() {
+            let (next, _) = testserver::once(200, &radio_video_with_song());
+            let s = version_source(&next, "http://127.0.0.1:9/never");
+            let song = version_of(&s, "A Thousand Miles (Official Video)")
+                .unwrap()
+                .unwrap();
+            assert_eq!(
+                (
+                    song.key.as_str(),
+                    song.title.as_str(),
+                    song.thumbnail.as_deref()
+                ),
+                ("yt:song0000001", "A Thousand Miles", Some(ALBUM_ART))
+            );
+        }
+
+        #[test]
+        fn an_upload_gets_the_song_of_the_same_title_by_the_same_artist_from_a_search() {
+            let (next, _) =
+                testserver::once(200, &radio_seed("MUSIC_VIDEO_TYPE_UGC", UPLOAD_STILL));
             let (music, asked) = testserver::once(
                 200,
                 &song_with_cover("A Thousand Miles", "Vanessa Carlton", ALBUM_ART),
             );
-            let s = cover_source(&next, &music);
-            assert_eq!(
-                s.album_cover("yt:abc12345678", "A Thousand Miles", "Vanessa Carlton"),
-                Ok(Some(ALBUM_ART.to_string()))
-            );
+            let s = version_source(&next, &music);
+            let song = version_of(&s, "A Thousand Miles (Lyrics)")
+                .unwrap()
+                .unwrap();
+            assert_eq!(song.key, "yt:song0000001");
             let request = asked.recv().unwrap();
             assert!(
-                request.contains("A Thousand Miles Vanessa Carlton"),
+                request.contains("A Thousand Miles (Lyrics) Vanessa Carlton"),
                 "{request}"
             );
         }
 
         #[test]
-        fn a_search_that_finds_another_song_or_artist_gives_no_cover() {
-            for (title, artist) in [
-                ("A Thousand Years", "Vanessa Carlton"),
-                ("A Thousand Miles", "Someone Else"),
+        fn a_live_video_another_song_or_another_artist_has_no_song_version() {
+            for (wanted, found_title, found_artist) in [
+                (
+                    "A Thousand Miles (Live at Paste)",
+                    "A Thousand Miles",
+                    "Vanessa Carlton",
+                ),
+                ("A Thousand Miles", "A Thousand Years", "Vanessa Carlton"),
+                ("A Thousand Miles", "A Thousand Miles", "Someone Else"),
             ] {
-                let (next, _) = testserver::once(200, &radio_with_seed_cover(UPLOAD_STILL));
-                let (music, _) = testserver::once(200, &song_with_cover(title, artist, ALBUM_ART));
-                let s = cover_source(&next, &music);
+                let (next, _) =
+                    testserver::once(200, &radio_seed("MUSIC_VIDEO_TYPE_UGC", UPLOAD_STILL));
+                let (music, _) =
+                    testserver::once(200, &song_with_cover(found_title, found_artist, ALBUM_ART));
+                let s = version_source(&next, &music);
                 assert_eq!(
-                    s.album_cover("yt:abc12345678", "A Thousand Miles", "Vanessa Carlton"),
+                    version_of(&s, wanted),
                     Ok(None),
-                    "{title} by {artist}"
+                    "{wanted} / {found_title} by {found_artist}"
                 );
             }
         }
 
         #[test]
-        fn a_rate_limit_or_no_network_ends_the_cover_search_and_a_broken_answer_moves_on() {
+        fn a_rate_limit_or_no_network_ends_the_search_and_a_broken_answer_moves_on() {
             let (next, _) = testserver::once(429, "{}");
-            let s = cover_source(&next, "http://127.0.0.1:9/never");
+            let s = version_source(&next, "http://127.0.0.1:9/never");
             assert_eq!(
-                s.album_cover("yt:abc12345678", "A Thousand Miles", "Vanessa Carlton"),
+                version_of(&s, "A Thousand Miles"),
                 Err(SourceError::RateLimited)
             );
             let (next, _) = testserver::once(200, "not json");
@@ -2076,19 +2127,12 @@ mod tests {
                 200,
                 &song_with_cover("A Thousand Miles", "Vanessa Carlton", ALBUM_ART),
             );
+            let s = version_source(&next, &music);
             assert_eq!(
-                cover_source(&next, &music).album_cover(
-                    "yt:abc12345678",
-                    "A Thousand Miles",
-                    "Vanessa Carlton"
-                ),
-                Ok(Some(ALBUM_ART.to_string()))
+                version_of(&s, "A Thousand Miles").unwrap().map(|t| t.key),
+                Some("yt:song0000001".to_string())
             );
-            assert!(
-                cover_source(&next, &music)
-                    .album_cover("file:/x.mp3", "T", "A")
-                    .is_err()
-            );
+            assert!(s.song_version("file:/x.mp3", "T", "A").is_err());
         }
 
         /// A source whose yt-dlp can never start, so reaching it shows as `ToolMissing`.

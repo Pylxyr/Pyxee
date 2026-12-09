@@ -32,6 +32,9 @@ pub struct TrackDetails {
     pub artist: Option<String>,
     pub duration_ms: Option<u64>,
     pub thumbnail: Option<String>,
+    /// The song this entry plays instead: the album or single version of a music video or an upload. The entry
+    /// becomes that song (key, title, artist, length and cover), so it is played, shown, saved and scrobbled as the song.
+    pub version: Option<Track>,
 }
 
 impl Track {
@@ -50,6 +53,14 @@ impl Track {
     /// of a music video), not the song's cover.
     pub fn fill(&mut self, d: &TrackDetails) -> bool {
         let before = self.clone();
+        if let Some(song) = d.version.as_ref().filter(|v| !v.key.is_empty()) {
+            let mut song = song.clone();
+            if !song.artist_known() {
+                song.artist = std::mem::take(&mut self.artist);
+            }
+            song.thumbnail = song.thumbnail.or_else(|| self.thumbnail.take());
+            *self = song;
+        }
         if let Some(a) = d.artist.as_deref().map(str::trim).filter(|a| !a.is_empty())
             && !self.artist_known()
         {
@@ -146,6 +157,43 @@ mod tests {
         small.thumbnail = Some(STILL.into());
         assert!(small.fill(&cover(BIG_STILL)));
         assert_eq!(small.thumbnail.as_deref(), Some(BIG_STILL));
+    }
+
+    #[test]
+    fn an_entry_becomes_its_song_version_and_keeps_what_the_song_lacks() {
+        let mut video = Track::new(
+            "yt:abcdefghijk",
+            "A Thousand Miles (Official Video)",
+            "Vanessa Carlton",
+        );
+        video.thumbnail = Some(STILL.into());
+        let mut song = Track::new("yt:songversion", "A Thousand Miles", "Vanessa Carlton");
+        song.duration_ms = Some(237_000);
+        song.thumbnail = Some(ALBUM.into());
+        let d = TrackDetails {
+            version: Some(song.clone()),
+            ..TrackDetails::default()
+        };
+        assert!(video.fill(&d));
+        assert_eq!(video, song);
+        // Asked again (a second report): nothing changes.
+        assert!(!video.fill(&d));
+
+        let mut bare = Track::new("yt:abcdefghijk", "T", "Known Artist");
+        bare.thumbnail = Some(STILL.into());
+        let d = TrackDetails {
+            version: Some(Track::new("yt:songversion", "T", UNKNOWN_ARTIST)),
+            ..TrackDetails::default()
+        };
+        assert!(bare.fill(&d));
+        assert_eq!(
+            (
+                bare.key.as_str(),
+                bare.artist.as_str(),
+                bare.thumbnail.as_deref()
+            ),
+            ("yt:songversion", "Known Artist", Some(STILL))
+        );
     }
 
     #[test]

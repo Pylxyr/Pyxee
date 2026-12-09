@@ -1094,14 +1094,14 @@ fn the_streams_own_metadata_fills_in_artist_length_and_cover_in_the_queue() {
     assert_eq!(entry.thumbnail.as_deref(), Some("https://big/cover.jpg"));
 }
 
-/// A source that also knows a song's album art, and counts how often it is asked.
-struct CoverSource {
+/// A source that knows one entry's song version, and counts how often it is asked.
+struct VersionSource {
     inner: TestSource,
-    cover: Option<String>,
+    version: Option<TrackInfo>,
     asked: Arc<AtomicUsize>,
 }
 
-impl MusicSource for CoverSource {
+impl MusicSource for VersionSource {
     fn search(&self, q: &str, f: SearchFilter) -> Result<Vec<SearchItem>, SourceError> {
         self.inner.search(q, f)
     }
@@ -1117,28 +1117,48 @@ impl MusicSource for CoverSource {
     fn supported_filters(&self) -> Vec<SearchFilter> {
         Vec::new()
     }
-    fn album_cover(
+    fn song_version(
         &self,
         _key: &str,
         _title: &str,
         _artist: &str,
-    ) -> Result<Option<String>, SourceError> {
+    ) -> Result<Option<TrackInfo>, SourceError> {
         self.asked.fetch_add(1, Ordering::SeqCst);
-        Ok(self.cover.clone())
+        Ok(self.version.clone())
     }
 }
 
 const ALBUM_ART: &str = "https://lh3.googleusercontent.com/benotnobody=w544-h544";
 const UPLOAD_STILL: &str = "https://i.ytimg.com/vi/abcdefghijk/maxresdefault.jpg";
 
-/// The case from a screenshot: a song saved (in the queue of the last session) with its upload's thumbnail, which the
-/// stream repeats. While it plays, the album art is looked up once and replaces the still in the queue entry.
-fn cover_rig(own: Option<&str>, found: Option<&str>) -> (Rig, Arc<AtomicUsize>) {
+fn song_version(key: &str) -> TrackInfo {
+    TrackInfo {
+        key: key.into(),
+        title: "A Thousand Miles".into(),
+        artist: "Vanessa Carlton".into(),
+        duration_ms: Some(237_000),
+        thumbnail: Some(ALBUM_ART.into()),
+    }
+}
+
+struct Played {
+    rig: Rig,
+    asked: Arc<AtomicUsize>,
+    /// The keys whose streams were opened, in order.
+    opened: Arc<Mutex<Vec<String>>>,
+}
+
+/// Plays one entry `title` (key `yt:abcdefghijk`, cover `own`) to its end with a source whose song version for it is
+/// `version`; the stream itself repeats the video's thumbnail.
+fn play_entry(title: &str, own: Option<&str>, version: Option<TrackInfo>) -> Played {
     let url = working_server();
     let asked = Arc::new(AtomicUsize::new(0));
+    let opened = Arc::new(Mutex::new(Vec::new()));
+    let log = Arc::clone(&opened);
     let inner = TestSource {
         related: Vec::new(),
-        resolve: Box::new(move |_| {
+        resolve: Box::new(move |key| {
+            log.lock().unwrap().push(key.to_string());
             Ok(StreamInfo {
                 url: url.clone(),
                 ext: "wav".into(),
@@ -1150,58 +1170,96 @@ fn cover_rig(own: Option<&str>, found: Option<&str>) -> (Rig, Arc<AtomicUsize>) 
             })
         }),
     };
-    let mut r = Rig::new(CoverSource {
+    let mut rig = Rig::new(VersionSource {
         inner,
-        cover: found.map(str::to_string),
+        version,
         asked: Arc::clone(&asked),
     });
-    r.cmd(Command::SetAutoplay(false));
-    let mut t = Track::new("yt:abcdefghijk", "A Thousand Miles", "Vanessa Carlton");
+    rig.cmd(Command::SetAutoplay(false));
+    let mut t = Track::new("yt:abcdefghijk", title, "Vanessa Carlton");
     t.thumbnail = own.map(str::to_string);
-    r.cmd(Command::PlayTracks {
+    rig.cmd(Command::PlayTracks {
         tracks: vec![t],
         start: 0,
     });
     assert!(
-        r.run_until(20, |r| r.snapshot().transport == Transport::Idle
+        rig.run_until(20, |r| r.snapshot().transport == Transport::Idle
             && r.samples.len() >= 180_000)
     );
-    (r, asked)
+    Played { rig, asked, opened }
 }
 
-fn cover_now(r: &Rig) -> Option<String> {
+fn entry_now(r: &Rig) -> Track {
     let player = r.shared.player.lock().unwrap();
-    player.queue().entries()[0].track.thumbnail.clone()
+    player.queue().entries()[0].track.clone()
 }
 
 #[test]
-fn a_song_showing_its_uploads_thumbnail_gets_its_album_art_back_while_it_plays() {
-    let (r, asked) = cover_rig(Some(UPLOAD_STILL), Some(ALBUM_ART));
-    assert_eq!(cover_now(&r).as_deref(), Some(ALBUM_ART));
+fn a_music_video_plays_as_its_song_version_and_the_entry_becomes_that_song() {
+    let p = play_entry(
+        "A Thousand Miles (Official Video)",
+        Some(UPLOAD_STILL),
+        Some(song_version("yt:songversion")),
+    );
+    let entry = entry_now(&p.rig);
     assert_eq!(
-        asked.load(Ordering::SeqCst),
-        1,
-        "asked once, not on every report"
+        (
+            entry.key.as_str(),
+            entry.title.as_str(),
+            entry.thumbnail.as_deref()
+        ),
+        ("yt:songversion", "A Thousand Miles", Some(ALBUM_ART))
+    );
+    assert_eq!(
+        p.opened.lock().unwrap().as_slice(),
+        ["yt:songversion"],
+        "the song's stream is the one opened, never the video's"
+    );
+    assert_eq!(p.asked.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn a_song_saved_with_its_uploads_thumbnail_gets_its_album_art_back() {
+    // A song restored from the last session with a wrong picture: it is its own song version.
+    let p = play_entry(
+        "A Thousand Miles",
+        Some(UPLOAD_STILL),
+        Some(song_version("yt:abcdefghijk")),
+    );
+    let entry = entry_now(&p.rig);
+    assert_eq!(
+        (entry.key.as_str(), entry.thumbnail.as_deref()),
+        ("yt:abcdefghijk", Some(ALBUM_ART))
+    );
+    assert_eq!(p.opened.lock().unwrap().as_slice(), ["yt:abcdefghijk"]);
+}
+
+#[test]
+fn a_song_listed_with_album_art_is_not_looked_up() {
+    let own = "https://lh3.googleusercontent.com/listed=w544-h544";
+    let p = play_entry(
+        "A Thousand Miles",
+        Some(own),
+        Some(song_version("yt:songversion")),
+    );
+    assert_eq!(p.asked.load(Ordering::SeqCst), 0);
+    let entry = entry_now(&p.rig);
+    assert_eq!(
+        (entry.key.as_str(), entry.thumbnail.as_deref()),
+        ("yt:abcdefghijk", Some(own))
     );
 }
 
 #[test]
-fn a_song_with_no_cover_gets_album_art_and_one_with_album_art_is_not_looked_up() {
-    let (r, asked) = cover_rig(None, Some(ALBUM_ART));
-    assert_eq!(cover_now(&r).as_deref(), Some(ALBUM_ART));
-    assert_eq!(asked.load(Ordering::SeqCst), 1);
-
-    let own = "https://lh3.googleusercontent.com/listed=w544-h544";
-    let (r, asked) = cover_rig(Some(own), Some(ALBUM_ART));
-    assert_eq!(cover_now(&r).as_deref(), Some(own));
-    assert_eq!(asked.load(Ordering::SeqCst), 0);
-}
-
-#[test]
-fn when_no_album_art_is_found_the_song_keeps_the_picture_it_has() {
-    let (r, asked) = cover_rig(Some(UPLOAD_STILL), None);
-    assert_eq!(cover_now(&r).as_deref(), Some(UPLOAD_STILL));
-    assert_eq!(asked.load(Ordering::SeqCst), 1);
+fn a_video_with_no_song_version_plays_as_it_is() {
+    let p = play_entry("A Thousand Miles (Live at Paste)", Some(UPLOAD_STILL), None);
+    let entry = entry_now(&p.rig);
+    assert_eq!(
+        (entry.key.as_str(), entry.thumbnail.as_deref()),
+        ("yt:abcdefghijk", Some(UPLOAD_STILL))
+    );
+    assert_eq!(p.opened.lock().unwrap().as_slice(), ["yt:abcdefghijk"]);
+    assert_eq!(p.asked.load(Ordering::SeqCst), 1);
 }
 
 #[test]

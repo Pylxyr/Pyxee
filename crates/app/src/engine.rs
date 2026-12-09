@@ -138,6 +138,11 @@ enum Work {
     Analyzed {
         identity: String,
     },
+    /// The entry plays its song version instead (a music video's or an upload's): the queue entry becomes that song.
+    Version {
+        id: EntryId,
+        song: TrackInfo,
+    },
     /// The stream's own metadata, sent as soon as a stream opened (even if the user has moved on).
     Details {
         id: EntryId,
@@ -241,8 +246,9 @@ pub struct Engine {
     current: Option<(EntryId, Track)>,
     /// Every track the engine was told about in this session (for titles and lengths in logs and notices).
     known: HashMap<EntryId, Track>,
-    /// Songs whose album art was looked up this session (see `look_up_album_cover`): each is asked once.
-    covers_asked: HashSet<String>,
+    /// The song version of each entry key asked about this session (see `version_of`): `None` when it has none. Shared
+    /// with the threads that open songs, so each key is asked once.
+    versions: Versions,
     /// Last heard position of each track, in ms from its start (including a seek offset).
     last_heard_ms: HashMap<EntryId, u64>,
     prefetch_req: Option<(EntryId, String)>,
@@ -324,7 +330,7 @@ impl Engine {
             prefetched: None,
             current: None,
             known: HashMap::new(),
-            covers_asked: HashSet::new(),
+            versions: Versions::default(),
             last_heard_ms: HashMap::new(),
             prefetch_req: None,
             offsets: HashMap::new(),
@@ -784,39 +790,39 @@ impl Engine {
             .store(self.generation, Ordering::SeqCst);
     }
 
-    /// A `YouTube` song whose only picture is a still of its video (an upload's thumbnail is whatever its uploader drew)
-    /// or none: ask the source once for the album art. What it finds comes back as details, so the queue, the window
-    /// and a saved copy in the library all take it the way they take the rest (`Track::fill` lets artwork replace a
-    /// still, never the other way round).
-    fn look_up_album_cover(&mut self, id: EntryId) {
-        let Some(t) = self.known.get(&id) else {
-            return;
+    /// The entry `id` plays its song version `song`: the engine's copies of it (for re-opening it after a seek or a
+    /// failure, and for logs) and the player's queue entry become that song.
+    fn on_version(&mut self, id: EntryId, song: &TrackInfo) {
+        let details = TrackDetails {
+            version: Some(Track {
+                key: song.key.clone(),
+                title: song.title.clone(),
+                artist: song.artist.clone(),
+                duration_ms: song.duration_ms,
+                thumbnail: song.thumbnail.clone(),
+            }),
+            ..TrackDetails::default()
         };
-        let has_artwork = t
-            .thumbnail
-            .as_deref()
-            .is_some_and(|c| !c.is_empty() && !pyxee_core::is_video_still(c));
-        let youtube = matches!(
-            pyxee_sources::key::parse(&t.key),
-            Some(pyxee_sources::key::TrackKey::Youtube(_))
-        );
-        if has_artwork || !youtube || !self.covers_asked.insert(t.key.clone()) {
-            return;
-        }
-        let (source, tx) = (Arc::clone(&self.source), self.work_tx.clone());
-        let (key, title, artist) = (t.key.clone(), t.title.clone(), t.artist.clone());
-        thread::spawn(move || match source.album_cover(&key, &title, &artist) {
-            Ok(Some(cover)) => {
-                log::info!("album art found for {key}");
-                let meta = StreamMeta {
-                    thumbnail: Some(cover),
-                    ..StreamMeta::default()
-                };
-                let _ = tx.send(Work::Details { id, meta });
+        if let Some(t) = self.known.get_mut(&id) {
+            let was = t.key.clone();
+            if !t.fill(&details) {
+                return; // already that song
             }
-            Ok(None) => log::info!("no album art found for {key}; its own picture stays"),
-            Err(e) => log::info!("album art for {key} could not be looked up: {e}"),
-        });
+            log::info!("{was} plays as its song version {}", t.key);
+            let now = t.clone();
+            if let Some((current, track)) = &mut self.current
+                && *current == id
+            {
+                *track = now.clone();
+            }
+            if let Some((next, key)) = &mut self.prefetch_req
+                && *next == id
+            {
+                key.clone_from(&now.key);
+            }
+        }
+        self.host
+            .engine_event(EngineEvent::TrackDetails { id, details });
     }
 
     fn spawn_prefetch(&mut self, id: EntryId, key: String) {
@@ -828,6 +834,13 @@ impl Engine {
 
     fn spawn_prepare(&self, id: EntryId, key: String, start_ms: u64, purpose: Purpose) {
         let disk = self.audio_cache.clone();
+        // A `YouTube` entry with no album art may be a music video or an upload: its song version is looked up first.
+        let ask = self
+            .known
+            .get(&id)
+            .filter(|t| t.key == key && may_be_a_video(t))
+            .map(|t| (t.title.clone(), t.artist.clone()));
+        let versions = Arc::clone(&self.versions);
         let (source, cache, rate, tx, cancel) = (
             Arc::clone(&self.source),
             Arc::clone(&self.cache),
@@ -851,15 +864,21 @@ impl Engine {
                 let _ = quality_tx.send(Work::Quality { id, label });
             };
             // The next song's address is not needed yet: let searches and the song being played go first.
-            let job = PrepareJob {
-                id,
-                key: &key,
-                start_ms,
-                measure,
-                // A song opened to follow the one heard downloads only its start until that one is settled.
-                held: purpose == Purpose::Prefetch,
-            };
             let run = || {
+                let key = match &ask {
+                    Some((title, artist)) => {
+                        play_version(&*source, &versions, &tx, id, key.clone(), title, artist)
+                    }
+                    None => key.clone(),
+                };
+                let job = PrepareJob {
+                    id,
+                    key: &key,
+                    start_ms,
+                    measure,
+                    // A song opened to follow the one heard downloads only its start until that one is settled.
+                    held: purpose == Purpose::Prefetch,
+                };
                 prepare(
                     &*source,
                     &cache,
@@ -912,11 +931,13 @@ impl Engine {
         match w {
             Work::Analyzed { identity } => self.on_analyzed(&identity),
             Work::Quality { id, label } => self.host.quality(id.0, label),
+            Work::Version { id, song } => self.on_version(id, &song),
             Work::Details { id, meta } => {
                 let details = TrackDetails {
                     artist: meta.artist,
                     duration_ms: meta.duration_secs.map(|s| (s * 1000.0).round() as u64),
                     thumbnail: meta.thumbnail,
+                    version: None,
                 };
                 let news = match self.known.get_mut(&id) {
                     Some(t) => {
@@ -937,7 +958,6 @@ impl Engine {
                     self.host
                         .engine_event(EngineEvent::TrackDetails { id, details });
                 }
-                self.look_up_album_cover(id);
             }
             Work::Prepared {
                 generation,
@@ -1524,6 +1544,58 @@ struct Reports<'a> {
 }
 
 /// What one `prepare` is for: which queue entry, which song, and where in it to begin.
+/// The song version found for each entry key (see `play_version`); `None` when there is none.
+type Versions = Arc<Mutex<HashMap<String, Option<TrackInfo>>>>;
+
+/// A `YouTube` entry with no album art of its own: a music video or an upload, or a song saved before album art was
+/// kept. Its song version is looked up before it is opened.
+fn may_be_a_video(t: &Track) -> bool {
+    let youtube = matches!(
+        pyxee_sources::key::parse(&t.key),
+        Some(pyxee_sources::key::TrackKey::Youtube(_))
+    );
+    youtube
+        && t.thumbnail
+            .as_deref()
+            .is_none_or(|c| c.is_empty() || pyxee_core::is_video_still(c))
+}
+
+/// The key to open for the entry `id` (`key`, called `title`, by `artist`): its song version when it has one, which
+/// is reported so that the entry becomes that song, else `key`. Each key is asked once per session; a failed question
+/// (a rate limit, no network) is not remembered, and the entry plays as it is.
+fn play_version(
+    source: &dyn MusicSource,
+    versions: &Versions,
+    tx: &Sender<Work>,
+    id: EntryId,
+    key: String,
+    title: &str,
+    artist: &str,
+) -> String {
+    let remembered = versions.lock().ok().and_then(|v| v.get(&key).cloned());
+    let found = match remembered {
+        Some(found) => found,
+        None => match source.song_version(&key, title, artist) {
+            Ok(found) => {
+                if let Ok(mut v) = versions.lock() {
+                    v.insert(key.clone(), found.clone());
+                }
+                found
+            }
+            Err(e) => {
+                log::info!("song version of {key} could not be looked up ({e}); it plays as it is");
+                return key;
+            }
+        },
+    };
+    let Some(song) = found else {
+        return key;
+    };
+    let play = song.key.clone();
+    let _ = tx.send(Work::Version { id, song });
+    play
+}
+
 struct PrepareJob<'a> {
     id: EntryId,
     key: &'a str,

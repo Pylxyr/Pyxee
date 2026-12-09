@@ -555,19 +555,116 @@ fn radio_row(row: &Value) -> Option<(TrackInfo, bool)> {
     ))
 }
 
-/// The cover `YouTube` Music shows for the video `id` in a radio answer (whose first row is the seed), when it is the
-/// song's own artwork and not a still of the video.
-#[must_use]
-pub fn seed_cover(rows: &[(TrackInfo, bool)], id: &str) -> Option<String> {
+/// The song version of the video `id` in a radio answer (whose first row is the seed): the seed itself when it is a
+/// song, or the song `YouTube` Music pairs with it (a music video's row is wrapped together with its song, one as
+/// `primaryRenderer` and the other under `counterpart`). `None` when the video has no song in the answer.
+pub fn song_in_radio(body: &str, id: &str) -> Result<Option<TrackInfo>, SourceError> {
+    let v: Value = serde_json::from_str(body).map_err(|e| SourceError::Parse(e.to_string()))?;
+    let mut panels = Vec::new();
+    collect_keys(&v, &["playlistPanelRenderer"], &mut panels);
     let seed = crate::key::youtube(id);
-    rows.iter()
-        .find(|(t, _)| t.key == seed)
-        .and_then(|(t, _)| t.thumbnail.clone())
-        .filter(|c| !crate::cover::is_video_still(c))
+    for panel in panels {
+        let Some(items) = panel.get("contents").and_then(Value::as_array) else {
+            continue;
+        };
+        for item in items {
+            let mut renderers: Vec<&Value> = Vec::new();
+            renderers.extend(item.get("playlistPanelVideoRenderer"));
+            if let Some(wrapper) = item.get("playlistPanelVideoWrapperRenderer") {
+                renderers.extend(wrapper.pointer("/primaryRenderer/playlistPanelVideoRenderer"));
+                for other in wrapper
+                    .get("counterpart")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                {
+                    renderers
+                        .extend(other.pointer("/counterpartRenderer/playlistPanelVideoRenderer"));
+                }
+            }
+            let rows: Vec<(TrackInfo, bool)> =
+                renderers.into_iter().filter_map(radio_row).collect();
+            if rows.iter().any(|(t, _)| t.key == seed) {
+                return Ok(rows.into_iter().find(|(_, song)| *song).map(|(t, _)| t));
+            }
+        }
+    }
+    Ok(None)
 }
 
-/// A title or name reduced to what tells songs apart: lower case, letters and digits, no bracketed additions
-/// ("(Official Video)", "[Lyrics]", "(feat. X)").
+/// Words in a video's title that say what kind of video it is, not which recording: a bracketed part or a trailing
+/// "- ..." made only of these is dropped before titles are compared. "Live", "acoustic", "remix", "cover" and the like
+/// are not among them, so a live video is never taken for the studio song.
+const VIDEO_WORDS: &[&str] = &[
+    "official",
+    "music",
+    "video",
+    "audio",
+    "lyric",
+    "lyrics",
+    "visualizer",
+    "visualiser",
+    "mv",
+    "hd",
+    "hq",
+    "4k",
+    "4k60",
+    "remastered",
+    "remaster",
+    "explicit",
+    "clean",
+    "version",
+    "full",
+    "with",
+];
+
+/// A bracketed part that only says what kind of video it is ("(Official Video)", "[Lyrics]") or who features ("(feat.
+/// X)", "(ft. X)"): dropped from both titles, since song titles carry the featuring in some places and not others.
+fn is_video_note(inner: &str) -> bool {
+    let words = plain_words(inner);
+    let mut parts = words.split(' ').filter(|w| !w.is_empty());
+    let Some(first) = parts.clone().next() else {
+        return true;
+    };
+    matches!(first, "feat" | "ft" | "featuring") || parts.all(|w| VIDEO_WORDS.contains(&w))
+}
+
+/// A title reduced to what names the recording: video notes dropped (see `is_video_note`), then `plain_words`.
+fn recording_title(title: &str) -> String {
+    let mut kept = String::new();
+    let mut rest = title;
+    while let Some(open) = rest.find(['(', '[']) {
+        let close_char = if rest[open..].starts_with('(') {
+            ')'
+        } else {
+            ']'
+        };
+        let Some(len) = rest[open..].find(close_char) else {
+            break;
+        };
+        kept.push_str(&rest[..open]);
+        let inner = &rest[open + 1..open + len];
+        if !is_video_note(inner) {
+            kept.push(' ');
+            kept.push_str(inner);
+            kept.push(' ');
+        }
+        rest = &rest[open + len + 1..];
+    }
+    kept.push_str(rest);
+    // A bracket that is never closed is just a character: what follows it still names the recording.
+    let mut title = kept.replace(['(', '['], " ");
+    for sep in [" | ", " - "] {
+        if let Some(at) = title.rfind(sep)
+            && is_video_note(&title[at + sep.len()..])
+        {
+            title.truncate(at);
+        }
+    }
+    plain_words(&title)
+}
+
+/// A title or name reduced to what tells songs apart: lower case, letters and digits, no bracketed additions.
 fn plain_words(text: &str) -> String {
     let mut out = String::new();
     let mut depth = 0u32;
@@ -587,33 +684,32 @@ fn plain_words(text: &str) -> String {
     out.trim_end().to_string()
 }
 
-/// The album art of the first song in `items` that is the song `title` by `artist`: the same title (an upload's
-/// "Artist - Title" counts, bracketed additions do not) and an artist that names the same person or band. A cover
-/// is taken only from a song whose artwork is its own, never a video still.
+/// The first song in `items` that is the recording `title` by `artist`: the same title once video notes are dropped,
+/// and an artist that names the same person or band. An upload's "Artist - Title" is read both ways (its channel is
+/// often not the artist). `None` when no song is that recording.
 #[must_use]
-pub fn matching_cover(items: &[SearchItem], title: &str, artist: &str) -> Option<String> {
-    let artist = plain_words(artist);
-    if artist.is_empty() || artist == plain_words(UNKNOWN_ARTIST) {
-        return None;
+pub fn matching_song(items: &[SearchItem], title: &str, artist: &str) -> Option<TrackInfo> {
+    let mut wanted: Vec<(String, String)> = Vec::new();
+    let artist_words = plain_words(artist);
+    if !artist_words.is_empty() && artist_words != plain_words(UNKNOWN_ARTIST) {
+        wanted.push((recording_title(title), artist_words));
     }
-    let mut title = plain_words(title);
-    if let Some(rest) = title.strip_prefix(&format!("{artist} ")) {
-        title = rest.to_string();
+    if let Some((left, right)) = title.split_once(" - ") {
+        wanted.push((recording_title(right), plain_words(left)));
     }
-    if title.is_empty() {
-        return None;
-    }
+    wanted.retain(|(t, a)| !t.is_empty() && !a.is_empty());
     items.iter().find_map(|item| {
         let SearchItem::Track(t) = item else {
             return None;
         };
-        let theirs = plain_words(&t.artist);
-        let same_artist =
-            !theirs.is_empty() && (theirs.contains(&artist) || artist.contains(&theirs));
-        (plain_words(&t.title) == title && same_artist)
-            .then(|| t.thumbnail.clone())
-            .flatten()
-            .filter(|c| !crate::cover::is_video_still(c))
+        let (theirs_title, theirs_artist) = (recording_title(&t.title), plain_words(&t.artist));
+        let same = wanted.iter().any(|(title, artist)| {
+            theirs_title == *title
+                && !theirs_artist.is_empty()
+                && (theirs_artist.contains(artist.as_str())
+                    || artist.contains(theirs_artist.as_str()))
+        });
+        same.then(|| t.clone())
     })
 }
 
@@ -3566,118 +3662,158 @@ mod tests {
         assert_eq!(songs, ["s1", "s2", "s3"]);
     }
 
-    mod cover_tests {
+    mod song_version_tests {
         use super::*;
 
-        fn song(title: &str, artist: &str, cover: Option<&str>) -> SearchItem {
+        fn song(title: &str, artist: &str) -> SearchItem {
             SearchItem::Track(TrackInfo {
                 key: crate::key::youtube("song0000001"),
                 title: title.into(),
                 artist: artist.into(),
                 duration_ms: None,
-                thumbnail: cover.map(str::to_string),
+                thumbnail: Some("https://lh3.googleusercontent.com/art=w544-h544".into()),
             })
         }
 
-        const ART: &str = "https://lh3.googleusercontent.com/art=w544-h544";
-        const STILL: &str = "https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg";
+        fn found(items: &[SearchItem], title: &str, artist: &str) -> bool {
+            matching_song(items, title, artist).is_some()
+        }
 
         #[test]
-        fn titles_are_compared_without_case_punctuation_or_bracketed_additions() {
+        fn a_title_keeps_what_names_the_recording_and_drops_what_names_the_video() {
             assert_eq!(
-                plain_words("A Thousand Miles (Official Video)"),
+                recording_title("A Thousand Miles (Official Video)"),
                 "a thousand miles"
             );
             assert_eq!(
-                plain_words("  A  Thousand-Miles! [Lyrics] "),
+                recording_title("A Thousand Miles [Official Music Video] (HD)"),
                 "a thousand miles"
             );
             assert_eq!(
-                plain_words("Stereo Hearts (feat. Adam Levine)"),
+                recording_title("A Thousand Miles - Lyrics"),
+                "a thousand miles"
+            );
+            assert_eq!(
+                recording_title("A Thousand Miles | Official Audio"),
+                "a thousand miles"
+            );
+            assert_eq!(
+                recording_title("Stereo Hearts (feat. Adam Levine)"),
                 "stereo hearts"
             );
-            assert_eq!(plain_words("Beyoncé"), "beyoncé");
-            assert_eq!(plain_words("((odd)"), "");
+            assert_eq!(
+                recording_title("A Thousand Miles (Live at Paste)"),
+                "a thousand miles live at paste"
+            );
+            assert_eq!(recording_title("Ghost (Acoustic)"), "ghost acoustic");
+            assert_eq!(recording_title("Crush - Remix"), "crush remix");
+            assert_eq!(recording_title("Unclosed (paren"), "unclosed paren");
         }
 
         #[test]
-        fn the_cover_of_the_same_song_by_the_same_artist_is_taken() {
+        fn the_same_recording_by_the_same_artist_is_found() {
             let items = [
-                song("A Thousand Years", "Christina Perri", Some(ART)),
-                song("A Thousand Miles", "Vanessa Carlton", Some(ART)),
+                song("A Thousand Years", "Christina Perri"),
+                song("A Thousand Miles", "Vanessa Carlton"),
             ];
-            assert_eq!(
-                matching_cover(&items, "A Thousand Miles (Lyrics)", "Vanessa Carlton"),
-                Some(ART.into())
-            );
-            // An upload titled "Artist - Title" names the same song.
-            assert_eq!(
-                matching_cover(
-                    &items,
-                    "Vanessa Carlton - A Thousand Miles",
-                    "Vanessa Carlton"
-                ),
-                Some(ART.into())
-            );
-            // A duet listed with both artists is still that artist's song.
-            let duet = [song(
+            assert!(found(
+                &items,
+                "A Thousand Miles (Official Video)",
+                "Vanessa Carlton"
+            ));
+            assert!(found(&items, "A THOUSAND MILES", "vanessa carlton"));
+            // An upload by a channel that is not the artist, titled "Artist - Title".
+            assert!(found(
+                &items,
+                "Vanessa Carlton - A Thousand Miles (Lyrics)",
+                "2000s Chill Vibes"
+            ));
+            // A song listed with a second artist is still that artist's song.
+            assert!(found(
+                &[song("A Thousand Miles", "Vanessa Carlton & Friend")],
                 "A Thousand Miles",
-                "Vanessa Carlton & Friend",
-                Some(ART),
-            )];
-            assert_eq!(
-                matching_cover(&duet, "A Thousand Miles", "Vanessa Carlton"),
-                Some(ART.into())
-            );
+                "Vanessa Carlton"
+            ));
         }
 
         #[test]
-        fn nothing_is_taken_from_another_song_another_artist_a_still_or_an_unknown_artist() {
-            let other_artist = [song("A Thousand Miles", "Someone Else", Some(ART))];
-            assert_eq!(
-                matching_cover(&other_artist, "A Thousand Miles", "Vanessa Carlton"),
-                None
-            );
-            let other_song = [song("A Thousand Miles Away", "Vanessa Carlton", Some(ART))];
-            assert_eq!(
-                matching_cover(&other_song, "A Thousand Miles", "Vanessa Carlton"),
-                None
-            );
-            let still = [song("A Thousand Miles", "Vanessa Carlton", Some(STILL))];
-            assert_eq!(
-                matching_cover(&still, "A Thousand Miles", "Vanessa Carlton"),
-                None
-            );
-            let none = [song("A Thousand Miles", "Vanessa Carlton", None)];
-            assert_eq!(
-                matching_cover(&none, "A Thousand Miles", "Vanessa Carlton"),
-                None
-            );
-            let any = [song("A Thousand Miles", UNKNOWN_ARTIST, Some(ART))];
-            assert_eq!(
-                matching_cover(&any, "A Thousand Miles", UNKNOWN_ARTIST),
-                None
-            );
-            assert_eq!(matching_cover(&any, "(Lyrics)", "Vanessa Carlton"), None);
+        fn a_live_or_acoustic_video_another_song_or_another_artist_is_not_found() {
+            let studio = [song("A Thousand Miles", "Vanessa Carlton")];
+            assert!(!found(
+                &studio,
+                "A Thousand Miles (Live)",
+                "Vanessa Carlton"
+            ));
+            assert!(!found(
+                &studio,
+                "A Thousand Miles - Acoustic",
+                "Vanessa Carlton"
+            ));
+            assert!(!found(&studio, "A Thousand Miles", "Someone Else"));
+            assert!(!found(&studio, "A Thousand Miles Away", "Vanessa Carlton"));
+            assert!(!found(&studio, "A Thousand Miles", UNKNOWN_ARTIST));
+            assert!(!found(&studio, "(Official Video)", "Vanessa Carlton"));
+            // A live song version is found for a live video.
+            let live = [song("A Thousand Miles (Live)", "Vanessa Carlton")];
+            assert!(found(
+                &live,
+                "A Thousand Miles (Live) [Official Video]",
+                "Vanessa Carlton"
+            ));
         }
 
         #[test]
-        fn the_seed_row_gives_its_cover_only_when_it_is_artwork() {
-            let row = |cover: &str| {
-                (
-                    TrackInfo {
-                        key: crate::key::youtube("abcdefghijk"),
-                        title: "T".into(),
-                        artist: "A".into(),
-                        duration_ms: None,
-                        thumbnail: Some(cover.into()),
-                    },
-                    true,
-                )
+        fn a_radio_answer_gives_the_seed_when_it_is_a_song_and_the_paired_song_of_a_video() {
+            let row = |id: &str, kind: &str| {
+                json!({ "videoId": id, "title": { "runs": [ { "text": "T" } ] },
+                    "navigationEndpoint": { "watchEndpoint": { "watchEndpointMusicSupportedConfigs": {
+                        "watchEndpointMusicConfig": { "musicVideoType": kind } } } } })
             };
-            assert_eq!(seed_cover(&[row(ART)], "abcdefghijk"), Some(ART.into()));
-            assert_eq!(seed_cover(&[row(STILL)], "abcdefghijk"), None);
-            assert_eq!(seed_cover(&[row(ART)], "zzzzzzzzzzz"), None);
+            let song = json!({ "contents": { "playlistPanelRenderer": { "contents": [
+                { "playlistPanelVideoRenderer": row("abcdefghijk", SONG_VIDEO_TYPE) }
+            ] } } })
+            .to_string();
+            assert_eq!(
+                song_in_radio(&song, "abcdefghijk").unwrap().map(|t| t.key),
+                Some("yt:abcdefghijk".into())
+            );
+            // The video may be the primary or the counterpart: the song is taken either way.
+            for (primary, other) in [
+                ("abcdefghijk", "songversion"),
+                ("songversion", "abcdefghijk"),
+            ] {
+                let kind = |id: &str| {
+                    if id == "songversion" {
+                        SONG_VIDEO_TYPE
+                    } else {
+                        "MUSIC_VIDEO_TYPE_OMV"
+                    }
+                };
+                let wrapped = json!({ "contents": { "playlistPanelRenderer": { "contents": [
+                    { "playlistPanelVideoWrapperRenderer": {
+                        "primaryRenderer": { "playlistPanelVideoRenderer": row(primary, kind(primary)) },
+                        "counterpart": [ { "counterpartRenderer": { "playlistPanelVideoRenderer": row(other, kind(other)) } } ]
+                    } }
+                ] } } })
+                .to_string();
+                assert_eq!(
+                    song_in_radio(&wrapped, "abcdefghijk")
+                        .unwrap()
+                        .map(|t| t.key),
+                    Some("yt:songversion".into())
+                );
+            }
+            let upload = json!({ "contents": { "playlistPanelRenderer": { "contents": [
+                { "playlistPanelVideoRenderer": row("abcdefghijk", "MUSIC_VIDEO_TYPE_UGC") },
+                { "playlistPanelVideoRenderer": row("othersong01", SONG_VIDEO_TYPE) }
+            ] } } })
+            .to_string();
+            assert_eq!(
+                song_in_radio(&upload, "abcdefghijk").unwrap(),
+                None,
+                "another row's song is not its version"
+            );
+            assert!(song_in_radio("not json", "abcdefghijk").is_err());
         }
     }
 }

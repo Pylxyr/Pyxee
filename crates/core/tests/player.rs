@@ -597,6 +597,7 @@ fn details(artist: Option<&str>, ms: Option<u64>, thumb: Option<&str>) -> TrackD
         artist: artist.map(str::to_string),
         duration_ms: ms,
         thumbnail: thumb.map(str::to_string),
+        version: None,
     }
 }
 
@@ -650,6 +651,31 @@ fn resolver_details_keep_the_album_cover_a_song_was_listed_with() {
         "the video's thumbnail replaced the album art"
     );
     assert_eq!(t.duration_ms, Some(238_000), "the rest is still filled in");
+}
+
+#[test]
+fn an_entry_that_plays_its_song_version_becomes_that_song_in_the_queue() {
+    let (mut p, ids, _) = started(2);
+    let mut song = Track::new("yt:songversion", "A Thousand Miles", "Vanessa Carlton");
+    song.thumbnail = Some("https://lh3.googleusercontent.com/art=w544-h544".into());
+    p.engine(E::TrackDetails {
+        id: ids[0],
+        details: TrackDetails {
+            version: Some(song.clone()),
+            ..TrackDetails::default()
+        },
+    });
+    assert_eq!(p.queue().get(ids[0]).unwrap().track, song);
+    assert_eq!(
+        p.queue().current().map(|e| e.id),
+        Some(ids[0]),
+        "the same entry keeps playing"
+    );
+    assert_ne!(
+        p.queue().get(ids[1]).unwrap().track.key,
+        song.key,
+        "no other entry is touched"
+    );
 }
 
 #[test]

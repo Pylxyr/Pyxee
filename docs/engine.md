@@ -336,15 +336,21 @@ offline or rate limited is not announced (the player bar already shows it with a
   is the video's thumbnail, so it replaces only a still of the same video (`i.ytimg.com/vi/...`, made sharper); the album
   art a song was listed with is kept (`Track::fill`). An upload's thumbnail is whatever its uploader drew, a playlist's
   artwork for example, and it used to replace the song's cover once the song started.
-- **Album art lookup.** A YouTube song whose only picture is a video still (or none) has its album art looked up once per
-  session when its details arrive (`Engine::look_up_album_cover`, `MusicSource::album_cover`): first YouTube Music's own
-  row for that video (the first row of its radio), then one songs search for "title artist", taking the first song with
-  the same title (bracketed additions such as "(Official Video)" and an "Artist - " prefix ignored) by an artist that
-  names the same person or band. Only artwork is taken, never another still. What is found travels as track details, so
-  the queue, the window and a saved copy in the library take it; songs saved with a wrong cover are mended this way when
-  played. This follows what players built on a catalogue do: Spotube takes artwork from Spotify's metadata and only the
-  audio from YouTube, and InnerTune and its successors take it from YouTube Music's catalogue rows. Without a match the
-  song keeps its picture.
+- **Song versions first.** YouTube Music lists music videos and uploads next to songs (in playlists, Explore and
+  search), and only a song (an Art Track, `MUSIC_VIDEO_TYPE_ATV`) carries the album or single cover. Before a YouTube
+  entry with no album art of its own is opened (`may_be_a_video`: no cover, or a video still), its song version is looked
+  up (`play_version`, `MusicSource::song_version`), at most once per key per session: YouTube Music's own row for the
+  video (the first row of its radio), which is the song itself or, for a music video, wrapped with the song it pairs
+  with (`counterpart`, as ytmusicapi reads it); else one songs search for "title artist", taking the first song that is
+  the same recording by the same artist. Titles are compared with video notes dropped ("(Official Video)", "[Lyrics]",
+  "- Official Audio", "(feat. X)") but with everything that names a different recording kept ("Live at...",
+  "Acoustic", "Remix"), so a live video is never swapped for the studio song; an upload's "Artist - Title" is read both
+  ways, since its channel is often not the artist. The song's stream is the one opened, and the queue entry becomes the
+  song (`TrackDetails::version`: key, title, artist, length, cover), so it is shown, saved, scrobbled and given lyrics as
+  the song. A song saved with a wrong picture is its own song version and gets its album art back. Without a song
+  version, or when the question fails, the entry plays as it is. Players built on a catalogue do the same: Spotube takes
+  artwork and metadata from Spotify and only the audio from YouTube, and InnerTune and its successors use YouTube
+  Music's catalogue rows.
 - **Logs** use Taipei time (fixed UTC+8, written `2026-10-12 21:30:00.123+08:00`).
 - **Queue.** `Command::MoveUpcoming` reorders Up next in play order (under shuffle the list the user arranged is left alone).
 
