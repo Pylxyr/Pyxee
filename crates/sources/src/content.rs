@@ -150,7 +150,9 @@ mod tests {
         assert!(is_openable(Path::new("content://test/a.ogg")));
         // A plain path is the file system's, whatever opener is registered.
         assert!(open(&dir.join("a.ogg")).is_ok());
-        assert!(is_content(Path::new("content://media/external/audio/media/1")));
+        assert!(is_content(Path::new(
+            "content://media/external/audio/media/1"
+        )));
         assert!(!is_content(&dir.join("a.ogg")));
         assert!(!is_content(Path::new("contents://x")));
     }
@@ -178,8 +180,12 @@ mod tests {
 
     #[test]
     fn without_an_opener_a_content_address_cannot_be_opened() {
-        let e = through(None, Path::new("content://media/external/audio/media/1"), Access::Read)
-            .unwrap_err();
+        let e = through(
+            None,
+            Path::new("content://media/external/audio/media/1"),
+            Access::Read,
+        )
+        .unwrap_err();
         assert_eq!(e.kind(), io::ErrorKind::Unsupported);
     }
 

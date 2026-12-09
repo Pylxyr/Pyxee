@@ -301,3 +301,153 @@ pub fn open_url(url: &str) -> Result<(), String> {
         .run_mobile_plugin::<()>("openUrl", UrlArgs { url })
         .map_err(|e| format!("could not open the browser: {e}"))
 }
+
+/// A document the system's picker returned: its `content://` address and the name the listener sees.
+#[derive(Debug, Clone, serde::Deserialize)]
+pub struct Document {
+    pub uri: String,
+    pub name: Option<String>,
+}
+
+#[derive(serde::Deserialize)]
+struct Documents {
+    documents: Vec<Document>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PickArgs<'a> {
+    mime_types: &'a [&'a str],
+    multiple: bool,
+    persist: bool,
+}
+
+/// The system's document picker for files of `mime_types`. `persist` keeps the right to read them after a restart
+/// (songs added to the library, the backdrop video); a one-off read (a playlist to import) does not need it. Empty
+/// when the picker was closed.
+pub async fn pick_documents(
+    mime_types: &[&str],
+    multiple: bool,
+    persist: bool,
+) -> Result<Vec<Document>, String> {
+    let picked: Documents = handle()?
+        .run_mobile_plugin_async(
+            "pickDocument",
+            PickArgs {
+                mime_types,
+                multiple,
+                persist,
+            },
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(picked.documents)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CreateArgs<'a> {
+    file_name: &'a str,
+    mime_type: &'a str,
+}
+
+#[derive(serde::Deserialize)]
+struct Created {
+    uri: Option<String>,
+    name: Option<String>,
+}
+
+/// The system's "save as" picker. `None` when it was closed.
+pub async fn create_document(file_name: &str, mime_type: &str) -> Result<Option<Document>, String> {
+    let created: Created = handle()?
+        .run_mobile_plugin_async(
+            "createDocument",
+            CreateArgs {
+                file_name,
+                mime_type,
+            },
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(created.uri.map(|uri| Document {
+        uri,
+        name: created.name,
+    }))
+}
+
+#[derive(Serialize)]
+struct UriArgs<'a> {
+    uri: &'a str,
+}
+
+/// Gives back the lasting right to read a picked document (a song taken out of the library, a backdrop replaced).
+pub async fn release_document(uri: &str) {
+    if let Ok(handle) = handle()
+        && let Err(e) = handle
+            .run_mobile_plugin_async::<()>("releaseDocument", UriArgs { uri })
+            .await
+    {
+        log::debug!("android: a document's permission was not given back: {e}");
+    }
+}
+
+/// Whether the app may read the songs on the phone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Permission {
+    Granted,
+    Denied,
+    Prompt,
+}
+
+#[derive(serde::Deserialize)]
+struct PermissionAnswer {
+    state: Permission,
+}
+
+/// The permission to read the phone's music, as it is now. Never called on the main thread.
+pub fn audio_permission() -> Permission {
+    handle()
+        .and_then(|h| {
+            h.run_mobile_plugin::<PermissionAnswer>("audioPermission", ())
+                .map_err(|e| e.to_string())
+        })
+        .map_or(Permission::Prompt, |a| a.state)
+}
+
+/// Asks the listener for the permission to read the phone's music (the system's own dialog).
+pub async fn request_audio_permission() -> Result<Permission, String> {
+    let answer: PermissionAnswer = handle()?
+        .run_mobile_plugin_async("requestAudioPermission", ())
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(answer.state)
+}
+
+/// A song of the phone's media store.
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StoreSong {
+    pub uri: String,
+    pub title: Option<String>,
+    pub artist: Option<String>,
+    pub album: Option<String>,
+    pub duration_ms: Option<u64>,
+    #[serde(default)]
+    pub size: u64,
+    #[serde(default)]
+    pub modified: u64,
+}
+
+#[derive(serde::Deserialize)]
+struct StoreSongs {
+    songs: Vec<StoreSong>,
+}
+
+/// Every song in the phone's media store (with the permission granted). Never called on the main thread.
+pub fn query_audio() -> Result<Vec<StoreSong>, String> {
+    handle()?
+        .run_mobile_plugin::<StoreSongs>("queryAudio", ())
+        .map(|s| s.songs)
+        .map_err(|e| e.to_string())
+}

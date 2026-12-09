@@ -255,7 +255,7 @@ mod tests {
             serde_json::to_value(&u).unwrap(),
             serde_json::json!({
                 "active": true, "state": "buffering", "positionMs": 1500,
-                "song": {"title": "T", "artist": "A", "durationMs": 180000,
+                "song": {"title": "T", "artist": "A", "durationMs": 180_000,
                     "artworkUrl": "https://lh3.googleusercontent.com/x", "artworkData": null,
                     "hasPrevious": false, "hasNext": true}
             })

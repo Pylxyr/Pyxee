@@ -5,6 +5,8 @@
 
 #[cfg(mobile)]
 pub mod android;
+#[cfg(target_os = "android")]
+pub mod android_files;
 pub mod commands;
 #[cfg(desktop)]
 pub mod discord;

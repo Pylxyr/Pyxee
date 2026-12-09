@@ -18,9 +18,7 @@ mod local_cover;
 mod local_library;
 mod logging;
 mod opener;
-// Android has no file dialog of the desktop's kind: its playlist files come in with the system's document picker,
-// added with the songs on the phone.
-#[cfg_attr(mobile, allow(dead_code))]
+mod picker;
 mod playlist_file;
 mod quality;
 mod recorder;
@@ -218,6 +216,9 @@ pub fn run() {
             // Before anything can open a connection.
             #[cfg(mobile)]
             shell::android::init_tls();
+            // Songs and documents Android hands out as content:// addresses, opened by the system.
+            #[cfg(target_os = "android")]
+            shell::android_files::init();
             // Where the files live: the Local application-data folder. Files from the old Roaming folder are
             // copied over once, before anything opens them (see `pyxee_shell::datadir`).
             // A portable copy (`portable.txt` next to the program) keeps everything in `data\\` beside it instead.
@@ -334,7 +335,7 @@ pub fn run() {
             let local = local_library::LocalLibrary::load(
                 data_dir.as_ref().map(|d| d.join("local-library.json")),
             );
-            let scan_local = local.has_folders();
+            let scan_local = local_library::wants_scan(&local);
             app.manage(local);
             // Songs kept after they play. An installed copy keeps them in the system's cache folder (not the data
             // folder): they can take up to 4 GB. A portable copy keeps them in its own `data\audio`.
@@ -404,13 +405,10 @@ pub fn run() {
             commands::search,
             commands::suggest,
             commands::link_track,
-            #[cfg(desktop)]
             playlist_file::playlist_export,
-            #[cfg(desktop)]
             playlist_file::playlist_import,
             link_import::playlist_import_link,
             backdrop_video::backdrop_video_get,
-            #[cfg(desktop)]
             backdrop_video::backdrop_video_pick,
             backdrop_video::backdrop_video_clear,
             spotify::spotify_status,
@@ -464,6 +462,12 @@ pub fn run() {
             local_library::local_add_folder,
             #[cfg(desktop)]
             local_library::local_remove_folder,
+            #[cfg(mobile)]
+            local_library::local_allow_music,
+            #[cfg(mobile)]
+            local_library::local_add_files,
+            #[cfg(mobile)]
+            local_library::local_remove_file,
             local_library::local_rescan,
             local_library::local_missing,
             commands::set_volume,
@@ -528,6 +532,7 @@ pub fn run() {
 
 #[cfg(test)]
 mod main_tests {
+    #[cfg(desktop)]
     use super::*;
 
     #[test]

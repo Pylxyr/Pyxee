@@ -1,7 +1,10 @@
-//! The songs on this PC: the folders the listener chose, what a scan of them found, and the commands the window uses.
+//! The songs on this device: on the desktop the folders the listener chose and what a scan of them found; on Android the
+//! songs of the phone's media store (with the listener's permission) and the files they added with the document picker.
+//! And the commands the window uses.
 //!
-//! The folders and the scan result are kept in `local-library.json` in the data folder, so the list is there at once
-//! when the app starts and a scan only has to read the files that changed (see `pyxee_sources::local::scan`).
+//! The folders, the picked files and the scan result are kept in `local-library.json` in the data folder, so the list
+//! is there at once when the app starts and a scan only has to read the files that changed (see
+//! `pyxee_sources::local::scan`).
 
 // Tauri hands a command its arguments by value (`State`, `AppHandle`, the deserialised payload): the signature is not ours to change.
 #![allow(clippy::needless_pass_by_value)]
@@ -30,12 +33,19 @@ struct Saved {
     folders: Vec<String>,
     #[serde(default)]
     tracks: Vec<LocalTrack>,
+    /// Android: the files the listener added with the document picker (the app keeps the permission to read them).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    picked: Vec<LocalTrack>,
 }
 
 #[derive(Default)]
 struct Inner {
     folders: Vec<PathBuf>,
     tracks: Vec<LocalTrack>,
+    /// Android: the files added with the document picker; they are in `tracks` too.
+    picked: Vec<LocalTrack>,
+    /// Android: whether the app may read the phone's music (`None` on the desktop, or before the first scan).
+    music_access: Option<String>,
     /// Chosen folders the last scan could not list (a drive that is not connected, a folder that was renamed). Their
     /// songs stay in `tracks`; the window says why they cannot be played.
     unreachable: Vec<PathBuf>,
@@ -80,6 +90,8 @@ impl LocalLibrary {
             inner: Mutex::new(Inner {
                 folders: saved.folders.into_iter().map(PathBuf::from).collect(),
                 tracks: saved.tracks,
+                picked: saved.picked,
+                music_access: None,
                 unreachable: Vec::new(),
                 scanning: false,
                 revision: 1,
@@ -108,6 +120,8 @@ impl LocalLibrary {
                 .iter()
                 .map(|f| f.display().to_string())
                 .collect(),
+            picked: inner.picked.iter().map(|t| t.path.clone()).collect(),
+            music_access: inner.music_access.clone(),
         }
     }
 
@@ -143,6 +157,7 @@ impl LocalLibrary {
             Saved {
                 folders: g.folders.iter().map(|f| f.display().to_string()).collect(),
                 tracks: g.tracks.clone(),
+                picked: g.picked.clone(),
             }
         };
         let result = serde_json::to_vec(&saved)
@@ -214,6 +229,7 @@ fn notify(app: &AppHandle, message: String) {
 
 /// What to tell the listener after a scan: songs that are gone from their folders, and folders that could not be
 /// reached (whose songs were kept). Nothing when the scan found nothing to say.
+#[cfg(desktop)]
 fn scan_notices(removed: usize, unreachable: &[PathBuf]) -> Vec<String> {
     let mut notices = Vec::new();
     if removed > 0 {
@@ -252,6 +268,12 @@ fn missing_keys(keys: &[String]) -> Vec<String> {
     keys.iter()
         .take(MAX_CHECKED)
         .filter(|key| match pyxee_sources::key::parse(key) {
+            Some(pyxee_sources::key::TrackKey::File(path))
+                if pyxee_sources::content::is_content(Path::new(path)) =>
+            {
+                // An Android song: gone from the phone, or its permission taken back, both say why when played.
+                pyxee_sources::local::missing_reason(Path::new(path)).is_some()
+            }
             Some(pyxee_sources::key::TrackKey::File(path)) => {
                 Path::new(path).is_absolute()
                     && matches!(
@@ -265,8 +287,174 @@ fn missing_keys(keys: &[String]) -> Vec<String> {
         .collect()
 }
 
+/// Whether there is anything to scan at start: chosen folders on the desktop. On Android always (the media store is
+/// asked; it answers at once, and nothing at all without the permission).
+pub fn wants_scan(lib: &LocalLibrary) -> bool {
+    cfg!(mobile) || lib.has_folders()
+}
+
+/// Android: the phone's songs again (the media store, with the permission), with the picked files, on a thread of its
+/// own. The media store reports a song once it is on the phone; there are no folders to walk.
+#[cfg(mobile)]
+pub fn rescan(app: &AppHandle) {
+    use crate::shell::android::{self, Permission};
+    let lib = app.state::<LocalLibrary>();
+    let generation = {
+        let mut g = lib.lock();
+        g.scanning = true;
+        g.revision += 1;
+        lib.generation.fetch_add(1, Ordering::SeqCst) + 1
+    };
+    emit(app);
+    let handle = app.clone();
+    let spawned = std::thread::Builder::new()
+        .name("local-scan".into())
+        .spawn(move || {
+            let lib = handle.state::<LocalLibrary>();
+            let started = Instant::now();
+            let access = android::audio_permission();
+            let store = if access == Permission::Granted {
+                android::query_audio().map(|songs| {
+                    songs
+                        .into_iter()
+                        .map(|s| LocalTrack {
+                            title: s.title.unwrap_or_else(|| "Unknown".to_string()),
+                            artist: s
+                                .artist
+                                .unwrap_or_else(|| pyxee_sources::UNKNOWN_ARTIST.to_string()),
+                            album: s.album.unwrap_or_default(),
+                            duration_ms: s.duration_ms,
+                            modified: s.modified,
+                            size: s.size,
+                            path: s.uri,
+                        })
+                        .collect::<Vec<_>>()
+                })
+            } else {
+                Ok(Vec::new())
+            };
+            let mut g = lib.lock();
+            if lib.generation.load(Ordering::SeqCst) != generation {
+                return;
+            }
+            g.music_access = Some(
+                match access {
+                    Permission::Granted => "granted",
+                    Permission::Denied => "denied",
+                    Permission::Prompt => "prompt",
+                }
+                .to_string(),
+            );
+            let failed = match store {
+                Ok(store) => {
+                    g.tracks = local::merge_device_songs(store, &g.picked);
+                    None
+                }
+                // The songs found last time stay: the media store may answer next time.
+                Err(e) => Some(format!("Could not read the music on this phone: {e}")),
+            };
+            log::info!(
+                "local library: {} songs on the phone, read in {:.1}s",
+                g.tracks.len(),
+                started.elapsed().as_secs_f32()
+            );
+            g.scanning = false;
+            g.revision += 1;
+            drop(g);
+            lib.save();
+            emit(&handle);
+            if let Some(message) = failed {
+                notify(&handle, message);
+            }
+        });
+    if let Err(e) = spawned {
+        log::warn!("could not start the local scan: {e}");
+        app.state::<LocalLibrary>().lock().scanning = false;
+        emit(app);
+    }
+}
+
+/// Android: asks for the permission to read the phone's music (the system's dialog), then reads it.
+#[cfg(mobile)]
+#[tauri::command]
+pub async fn local_allow_music(app: AppHandle) -> Result<LocalLibraryDto, String> {
+    crate::shell::android::request_audio_permission().await?;
+    rescan(&app);
+    Ok(app.state::<LocalLibrary>().snapshot())
+}
+
+/// What the document picker offers for songs.
+#[cfg(mobile)]
+static SONG_FILES: crate::picker::Filter = crate::picker::Filter {
+    name: "Songs",
+    extensions: &[],
+    mime_types: &["audio/*"],
+};
+
+/// Android: adds songs from the document picker (any folder or app the picker reaches: an SD card, a USB stick, a
+/// cloud drive), kept readable after a restart.
+#[cfg(mobile)]
+#[tauri::command]
+pub async fn local_add_files(app: AppHandle) -> Result<LocalLibraryDto, String> {
+    let picked = crate::picker::open_many(&SONG_FILES).await?;
+    if picked.is_empty() {
+        return Ok(app.state::<LocalLibrary>().snapshot());
+    }
+    let tracks = tauri::async_runtime::spawn_blocking(move || {
+        picked
+            .into_iter()
+            .filter_map(|p| {
+                let (modified, size) = pyxee_sources::content::stamp(&p.path).ok()?;
+                Some(local::read_track_named(&p.path, &p.name, modified, size))
+            })
+            .collect::<Vec<_>>()
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    if tracks.is_empty() {
+        return Err("Those files can't be opened.".into());
+    }
+    let lib = app.state::<LocalLibrary>();
+    {
+        let mut g = lib.lock();
+        for t in tracks {
+            if !g.picked.iter().any(|p| p.path == t.path) {
+                g.picked.push(t);
+            }
+        }
+        g.revision += 1;
+    }
+    lib.save();
+    rescan(&app);
+    Ok(lib.snapshot())
+}
+
+/// Android: takes a picked file out of the list (the song stays on the phone) and gives back the permission to read it.
+#[cfg(mobile)]
+#[tauri::command]
+pub async fn local_remove_file(app: AppHandle, path: String) -> Result<LocalLibraryDto, String> {
+    let lib = app.state::<LocalLibrary>();
+    let removed = {
+        let mut g = lib.lock();
+        let before = g.picked.len();
+        g.picked.retain(|t| t.path != path);
+        let removed = g.picked.len() != before;
+        if removed {
+            g.revision += 1;
+        }
+        removed
+    };
+    if removed {
+        lib.save();
+        crate::shell::android::release_document(&path).await;
+        rescan(&app);
+    }
+    Ok(lib.snapshot())
+}
+
 /// Reads the chosen folders again on a thread of its own, and replaces the list of songs with what it finds. A scan
 /// that is already running is stopped (its folders may have changed). Only the files that changed are read.
+#[cfg(desktop)]
 pub fn rescan(app: &AppHandle) {
     let lib = app.state::<LocalLibrary>();
     let (generation, folders, previous) = {
@@ -416,6 +604,7 @@ mod tests {
         }
     }
 
+    #[cfg(desktop)]
     #[test]
     fn a_scan_that_lost_songs_or_folders_says_so_and_a_quiet_one_says_nothing() {
         assert_eq!(scan_notices(0, &[]), [] as [std::string::String; 0]);
@@ -454,6 +643,7 @@ mod tests {
         assert_eq!(missing_keys(&keys), vec![pyxee_sources::key::file(&gone)]);
     }
 
+    #[cfg(desktop)]
     fn with(folders: &[&str], tracks: Vec<LocalTrack>) -> LocalLibrary {
         let lib = LocalLibrary::default();
         {
@@ -464,6 +654,7 @@ mod tests {
         lib
     }
 
+    #[cfg(desktop)]
     #[test]
     fn a_folder_inside_a_listed_one_is_not_added_and_one_that_holds_listed_ones_replaces_them() {
         let lib = with(&["/music/rock"], Vec::new());
@@ -482,6 +673,7 @@ mod tests {
         assert!(lib.snapshot().folders.iter().all(|f| f != "/music/rock"));
     }
 
+    #[cfg(desktop)]
     #[test]
     fn removing_a_folder_drops_the_songs_only_it_held_and_stops_a_scan() {
         let lib = with(
@@ -515,6 +707,7 @@ mod tests {
         );
     }
 
+    #[cfg(desktop)]
     #[test]
     fn songs_are_listed_by_query_and_every_change_raises_the_revision() {
         let lib = with(

@@ -224,7 +224,7 @@ pub fn parse_host(rustc_vv: &str) -> Option<String> {
         .filter(|h| !h.is_empty())
 }
 
-/// The Android targets FFmpeg is cross-compiled for (the app's ABIs, and `x86_64` for the emulator).
+/// The Android targets `FFmpeg` is cross-compiled for (the app's ABIs, and `x86_64` for the emulator).
 pub const ANDROID_TARGETS: [&str; 3] = [
     "aarch64-linux-android",
     "armv7-linux-androideabi",

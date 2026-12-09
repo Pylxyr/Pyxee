@@ -703,6 +703,11 @@ pub struct LocalLibraryDto {
     /// Chosen folders the last scan could not list (a drive that is not connected, a renamed folder): their songs are
     /// kept, but cannot be played until the folder is back.
     pub unreachable: Vec<String>,
+    /// Android: the files the listener added with the document picker (their addresses), which can be taken out.
+    pub picked: Vec<String>,
+    /// Android: whether the app may read the phone's music: `granted`, `denied` (asked, and refused: only the system's
+    /// settings can change it now) or `prompt`. `None` on the desktop, which has folders instead.
+    pub music_access: Option<String>,
 }
 
 /// What the UI keeps in sync with the library: which songs are liked and the playlist list.

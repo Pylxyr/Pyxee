@@ -1507,7 +1507,10 @@ fn open_stream(
             probe = Some(http.probe());
             LibavSource::open(Box::new(http))
         } else {
-            LibavSource::open_path(std::path::Path::new(&s.url))
+            // A path, or on Android a `content://` address the system opens (see `pyxee_sources::content`).
+            LibavSource::open(Box::new(pyxee_sources::content::open(
+                std::path::Path::new(&s.url),
+            )?))
         }
     };
     let mut src = open().inspect_err(|e| {

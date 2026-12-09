@@ -77,6 +77,18 @@ pub fn sort_tracks(tracks: &mut [LocalTrack]) {
     });
 }
 
+/// The songs on an Android phone: those of its media store and the files the listener added from the document picker,
+/// once each (a picked file that is also in the media store counts once, as the media store's), sorted like a
+/// collection.
+#[must_use]
+pub fn merge_device_songs(store: Vec<LocalTrack>, picked: &[LocalTrack]) -> Vec<LocalTrack> {
+    let mut all = store;
+    let known: std::collections::HashSet<String> = all.iter().map(|t| t.path.clone()).collect();
+    all.extend(picked.iter().filter(|t| !known.contains(&t.path)).cloned());
+    sort_tracks(&mut all);
+    all
+}
+
 /// Whether `path` names a song: a file the built-in decoder can play by its extension, or a `content://` address
 /// (the media store and the picker only hand out audio for the app's songs; the decoder still checks what it reads).
 #[must_use]
@@ -385,10 +397,9 @@ pub fn read_track(path: &Path, modified: u64, size: u64) -> LocalTrack {
 pub fn read_track_named(path: &Path, name: &str, modified: u64, size: u64) -> LocalTrack {
     // A broken file must not take the scan down with it: the parser's panic ends up as a song without tags.
     let tags = std::panic::catch_unwind(|| read_tags(path)).ok().flatten();
-    let stem = Path::new(name).file_stem().map_or_else(
-        || name.to_string(),
-        |s| s.to_string_lossy().into_owned(),
-    );
+    let stem = Path::new(name)
+        .file_stem()
+        .map_or_else(|| name.to_string(), |s| s.to_string_lossy().into_owned());
     let (title, artist, album, duration_ms) = match tags {
         Some(t) => (t.title, t.artist, t.album, t.duration_ms),
         None => (None, None, None, None),
@@ -763,14 +774,14 @@ mod tests {
         assert_eq!(loudness_db(song), Some(2.0));
         assert_eq!(read_cover(song).map(|c| c.bytes), Some(png));
         // The window asks for its cover by the same address.
-        assert_eq!(
-            cover_url_path(&cover_url(song, 5)).as_deref(),
-            Some(song)
-        );
+        assert_eq!(cover_url_path(&cover_url(song, 5)).as_deref(), Some(song));
         let key = key_for(song);
         assert_eq!(key, "file:content://test/phone.wav");
         let s = LocalSource.resolve_stream(&key).unwrap();
-        assert_eq!((s.url.as_str(), s.ext.as_str()), (key.trim_start_matches("file:"), ""));
+        assert_eq!(
+            (s.url.as_str(), s.ext.as_str()),
+            (key.trim_start_matches("file:"), "")
+        );
         assert_eq!(s.meta.loudness_db, Some(2.0));
         assert_eq!(missing_reason(song), None);
         // Untagged, it is titled from its document name.
@@ -782,12 +793,46 @@ mod tests {
     }
 
     #[test]
+    fn the_phones_songs_are_the_media_stores_and_the_picked_ones_once_each() {
+        let song = |path: &str, artist: &str| LocalTrack {
+            path: path.into(),
+            title: "T".into(),
+            artist: artist.into(),
+            album: String::new(),
+            duration_ms: None,
+            modified: 0,
+            size: 0,
+        };
+        let store = vec![
+            song("content://media/external/audio/media/2", "Zed"),
+            song("content://media/external/audio/media/1", "Abba"),
+        ];
+        let picked = [
+            song(
+                "content://com.android.externalstorage.documents/document/a",
+                "Mid",
+            ),
+            // Picked, and in the media store too: counted once.
+            song("content://media/external/audio/media/1", "Abba"),
+        ];
+        let all = merge_device_songs(store, &picked);
+        let artists: Vec<&str> = all.iter().map(|t| t.artist.as_str()).collect();
+        assert_eq!(artists, ["Abba", "Mid", "Zed"]);
+        assert_eq!(
+            merge_device_songs(Vec::new(), &[]),
+            Vec::<LocalTrack>::new()
+        );
+    }
+
+    #[test]
     fn a_song_on_android_that_is_gone_or_no_longer_allowed_says_why() {
         crate::content::testing::folder();
         let gone = Path::new("content://test/deleted.mp3");
         assert!(missing_reason(gone).is_some_and(|m| m.contains("no longer on this phone")));
         let err = LocalSource.resolve_stream(&key_for(gone)).unwrap_err();
-        assert!(matches!(err, SourceError::Unavailable(m) if m.contains("no longer on this phone")));
+        assert!(
+            matches!(err, SourceError::Unavailable(m) if m.contains("no longer on this phone"))
+        );
         let refused = Path::new("content://test/denied/song.mp3");
         assert!(missing_reason(refused).is_some_and(|m| m.contains("no longer allowed")));
         let err = LocalSource.resolve_stream(&key_for(refused)).unwrap_err();
