@@ -623,4 +623,83 @@ mod tests {
         );
         assert_eq!(key(pick_release(&found, "Amnesiac", "Radiohead")), None);
     }
+
+    /// The cases `ui/src/lib/album-groups.test.ts` runs too, so the demo backend groups albums as the app does.
+    #[test]
+    fn shared_cases_with_the_demo_backend() {
+        use serde_json::{Value, json};
+        let doc: Value =
+            serde_json::from_str(include_str!("../../../ui/src/lib/album-groups.cases.json"))
+                .unwrap();
+        let cases = doc["cases"].as_array().unwrap();
+        assert!(cases.len() > 2);
+        let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
+        let num = |v: &Value| v.as_u64().and_then(|n| u32::try_from(n).ok());
+        for c in cases {
+            let device: Vec<LocalTrack> = c["device"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|f| LocalTrack {
+                    path: text(&f["path"]),
+                    title: text(&f["title"]),
+                    artist: text(&f["artist"]),
+                    album: text(&f["album"]),
+                    album_artist: text(&f["albumArtist"]),
+                    disc_no: num(&f["discNo"]),
+                    track_no: num(&f["trackNo"]),
+                    year: num(&f["year"]),
+                    modified: f["modified"].as_u64().unwrap(),
+                    duration_ms: f["durationMs"].as_u64(),
+                    ..LocalTrack::default()
+                })
+                .collect();
+            let saved: Vec<SavedSong> = c["saved"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|s| {
+                    let mut track =
+                        Track::new(&text(&s["key"]), &text(&s["title"]), &text(&s["artist"]));
+                    track.duration_ms = s["durationMs"].as_u64();
+                    track.thumbnail = s["thumbnail"].as_str().map(str::to_string);
+                    track.album = s["album"].as_str().map(|title| Album {
+                        title: title.into(),
+                        id: s["albumId"].as_str().map(str::to_string),
+                    });
+                    SavedSong {
+                        track,
+                        added_at: s["addedAt"].as_i64().unwrap(),
+                    }
+                })
+                .collect();
+            let (got, without) = groups(&saved, &device);
+            let name = &c["name"];
+            assert_eq!(Value::from(without), c["expect"]["withoutAlbum"], "{name}");
+            let got: Vec<Value> = got
+                .iter()
+                .map(|g| {
+                    let a = &g.summary;
+                    let saved = matches!(a.source, AlbumSourceDto::Saved);
+                    let mut v = json!({
+                        "key": a.key,
+                        "title": a.title,
+                        "artist": a.artist,
+                        "songs": g.tracks.iter().map(|t| t.key.clone()).collect::<Vec<_>>(),
+                        "addedAt": a.added_at,
+                        "durationMs": a.duration_ms,
+                        "source": if saved { "saved" } else { "device" },
+                        "releaseId": a.release_id,
+                        "year": a.year,
+                    });
+                    // A file's cover is served by the app; only the cover of an album of online songs is compared.
+                    if saved && g.tracks.iter().any(|t| !t.key.starts_with("file:")) {
+                        v["thumbnail"] = json!(a.thumbnail);
+                    }
+                    v
+                })
+                .collect();
+            assert_eq!(Value::from(got), c["expect"]["albums"], "{name}");
+        }
+    }
 }
