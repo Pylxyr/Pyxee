@@ -24,6 +24,7 @@
   // The library's own shelves: each opens Library on its tab.
   const SHELVES: { tab: LibraryTab; label: string; icon: string }[] = [
     { tab: 'liked', label: 'Liked songs', icon: 'heart' },
+    { tab: 'albums', label: 'Albums', icon: 'album' },
     { tab: 'history', label: 'Recently played', icon: 'clock' },
     { tab: 'device', label: 'On this device', icon: 'monitor' },
   ];

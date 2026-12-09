@@ -951,3 +951,72 @@ describe('the songs of a pasted playlist link', () => {
     expect(player.state.queue.map((e) => e.track.key)).toEqual([NEON.key]);
   });
 });
+
+describe('albums', () => {
+  const [, , , , GLASS, AFTER, PARADE] = DEMO_TRACKS as (typeof DEMO_TRACKS)[0][];
+
+  async function albumsTab() {
+    await go(/Library/);
+    await fireEvent.click(await screen.findByRole('tab', { name: 'Albums' }));
+    return within(await screen.findByRole('list', { name: 'Albums' }));
+  }
+
+  it('groups the saved songs by album, says which do not name one, and an album opens on its songs to play', async () => {
+    for (const t of [NEON, GLASS!, AFTER!, PARADE!]) await mock.setLiked(t, true);
+    await openApp();
+    const albums = await albumsTab();
+    // Two songs of one release are one album; the song without an album is counted, not shown.
+    expect(albums.getAllByRole('button').map((b) => b.querySelector('.trow-title')?.textContent)).toEqual(['Glass Rooms', 'Harbor Nights']);
+    expect(screen.getByRole('status').textContent).toMatch(/^2 albums · 1 saved song does not name its album yet\.$/);
+    expect(screen.getByRole('button', { name: 'Look them up' })).toBeTruthy();
+
+    await fireEvent.click(albums.getByRole('button', { name: /^Glass Rooms/ }));
+    await waitFor(() => expect(nav.route).toBe('album'));
+    const page = within(await screen.findByTestId('album-page'));
+    expect(page.getAllByText(/Glass Rooms|Afterimage/).length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByRole('heading', { name: 'Glass Rooms' })).toBeTruthy();
+    // Saved songs of a release can be only part of it: the whole one is a press away.
+    expect(screen.getByRole('button', { name: 'Whole album' })).toBeTruthy();
+    await fireEvent.click(screen.getByRole('button', { name: /^Play$/ }));
+    await waitFor(() => expect(player.state.queue.map((e) => e.track.key)).toEqual([GLASS!.key, AFTER!.key]));
+
+    // Back returns to Albums.
+    nav.back();
+    await waitFor(() => expect(nav.route).toBe('library'));
+    expect(nav.libraryTab).toBe('albums');
+  });
+
+  it('an album whose songs are all unliked says it is gone', async () => {
+    await mock.setLiked(NEON, true);
+    await openApp();
+    await fireEvent.click((await albumsTab()).getByRole('button', { name: /^Harbor Nights/ }));
+    await screen.findByTestId('album-page');
+    await mock.setLiked(NEON, false);
+    expect(await screen.findByText('This album is no longer in your library')).toBeTruthy();
+  });
+
+  it('shows the albums on this device beside the saved ones, filters them and keeps the chosen order', async () => {
+    await mock.setLiked(NEON, true);
+    await mock.localAddFolder();
+    await openApp();
+    const albums = await albumsTab();
+    await waitFor(() => expect(albums.getAllByRole('button')).toHaveLength(2));
+    expect(albums.getByRole('button', { name: /^Tidal Lines/ }).textContent).toContain('Lowtide');
+
+    await fireEvent.click(screen.getByRole('button', { name: 'On this device' }));
+    await waitFor(() => expect(within(screen.getByRole('list', { name: 'Albums' })).getAllByRole('button')).toHaveLength(1));
+    expect(screen.getByRole('list', { name: 'Albums' }).textContent).toContain('Tidal Lines');
+    await fireEvent.click(screen.getByRole('button', { name: 'All' }));
+
+    await fireEvent.click(screen.getByRole('combobox', { name: 'Sort albums' }));
+    await fireEvent.click(screen.getByRole('option', { name: 'Title' }));
+    await waitFor(() =>
+      expect([...screen.getByRole('list', { name: 'Albums' }).querySelectorAll('.trow-title')].map((e) => e.textContent)).toEqual(['Harbor Nights', 'Tidal Lines']),
+    );
+    expect(localStorage.getItem('pyxee.albumSort')).toBe('title');
+
+    await fireEvent.input(screen.getByRole('searchbox', { name: 'Search your albums' }), { target: { value: 'tidal' } });
+    await waitFor(() => expect(within(screen.getByRole('list', { name: 'Albums' })).getAllByRole('button')).toHaveLength(1));
+    localStorage.removeItem('pyxee.albumSort');
+  });
+});

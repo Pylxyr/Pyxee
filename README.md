@@ -54,7 +54,7 @@ A gapless music player for Windows and Android (Linux is experimental) that play
 - **Your own music:** MP3, FLAC, Ogg, Opus, M4A, AAC and WAV from your folders, side by side with music online.
 - **Sound:** gapless playback, crossfade and automix, volume levelling, a 10-band equalizer, tempo and pitch.
 - **Lyrics:** synced line by line, or word by word when the lyrics have word timing.
-- **Library:** likes, playlists and history, kept on your own computer; import a playlist from a YouTube or Deezer link, from Spotify, or from a file.
+- **Library:** likes, playlists, albums and history, kept on your own computer; import a playlist from a YouTube or Deezer link, from Spotify, or from a file.
 - **Look:** themes, light and dark, colours taken from the cover, and an optional video behind Now Playing.
 - **Extras:** SponsorBlock, sleep timer, tray controls and mini player, Discord and Last.fm.
 

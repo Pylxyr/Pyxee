@@ -28,6 +28,7 @@
   import TrackRow from '../components/TrackRow.svelte';
   import TrackList from '../components/TrackList.svelte';
   import LocalMusic from '../components/LocalMusic.svelte';
+  import LibraryAlbums from '../components/LibraryAlbums.svelte';
   import OfflineCache from '../components/OfflineCache.svelte';
   import SpotifyImportSheet from '../components/SpotifyImportSheet.svelte';
   import LinkImportSheet from '../components/LinkImportSheet.svelte';
@@ -35,6 +36,7 @@
   const tabs: { id: LibraryTab; label: string }[] = [
     { id: 'liked', label: 'Liked songs' },
     { id: 'playlists', label: 'Playlists' },
+    { id: 'albums', label: 'Albums' },
     { id: 'history', label: 'History' },
     { id: 'device', label: 'On this device' },
     { id: 'downloads', label: 'Offline' },
@@ -162,7 +164,7 @@
           <div class="toolbar">
             <Button variant="primary" onclick={() => playAll(false)}><Icon name="play" size={16} fill />Play all</Button>
             <Button onclick={() => playAll(true)}><Icon name="shuffle" size={16} />Shuffle</Button>
-            <Button class="ml-auto" onclick={refreshCovers} disabled={refreshingCovers} aria-busy={refreshingCovers} title="Give every saved song the cover of the artist's own release">{refreshingCovers ? 'Refreshing covers…' : 'Refresh covers'}</Button>
+            <Button class="ml-auto" onclick={refreshCovers} disabled={refreshingCovers} aria-busy={refreshingCovers} title="Give every saved song the cover of the artist's own release, and find its album">{refreshingCovers ? 'Refreshing covers…' : 'Refresh covers'}</Button>
           </div>
         </div>
       </div>
@@ -192,6 +194,8 @@
         {/each}
       </ul>
     {/if}
+  {:else if nav.libraryTab === 'albums'}
+    <LibraryAlbums onrefresh={refreshCovers} refreshing={refreshingCovers} />
   {:else if nav.libraryTab === 'history'}
     {#if historySource.error}<p class="accent-text mb-3" role="alert">{historySource.error}</p>{/if}
     {#if !historySource.loaded && !historySource.error}
@@ -201,7 +205,7 @@
     {:else}
       <div class="toolbar">
         <span class="muted">{library.snapshot.historyCount} {library.snapshot.historyCount === 1 ? 'play' : 'plays'}</span>
-        <Button class="ml-auto" onclick={refreshCovers} disabled={refreshingCovers} aria-busy={refreshingCovers} title="Give every saved song the cover of the artist's own release">{refreshingCovers ? 'Refreshing covers…' : 'Refresh covers'}</Button>
+        <Button class="ml-auto" onclick={refreshCovers} disabled={refreshingCovers} aria-busy={refreshingCovers} title="Give every saved song the cover of the artist's own release, and find its album">{refreshingCovers ? 'Refreshing covers…' : 'Refresh covers'}</Button>
         <Button onclick={clearHistory}>Clear history</Button>
       </div>
       <div class="diary">

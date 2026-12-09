@@ -37,6 +37,9 @@ import type { LibrarySnapshotDto } from './bindings/LibrarySnapshotDto';
 import type { PlaylistDto } from './bindings/PlaylistDto';
 import type { PlaylistSnapshotDto } from './bindings/PlaylistSnapshotDto';
 import type { RemovedEntryDto } from './bindings/RemovedEntryDto';
+import type { AlbumPageDto } from './bindings/AlbumPageDto';
+import type { AlbumsDto } from './bindings/AlbumsDto';
+import type { SearchItemDto } from './bindings/SearchItemDto';
 import type { SearchErrorDto } from './bindings/SearchErrorDto';
 import type { SearchFilterDto } from './bindings/SearchFilterDto';
 import type { SearchResponseDto } from './bindings/SearchResponseDto';
@@ -64,6 +67,15 @@ export interface LibraryBackend {
   historyClear(): Promise<HistoryItemDto[]>;
   /** Gives every saved YouTube song the cover of the artist's own release, one song at a time (it can take a while). */
   libraryRefreshCovers(): Promise<CoverRefreshDto>;
+  /**
+   * Library's Albums: the albums of the songs on this device (from their tags) and of the saved songs (liked or in a
+   * playlist; YouTube names their album), the most recently added first.
+   */
+  libraryAlbums(): Promise<AlbumsDto>;
+  /** One album of `libraryAlbums` with its songs in playing order; null when it is gone from the library. */
+  libraryAlbum(key: string): Promise<AlbumPageDto | null>;
+  /** YouTube Music's release of the album called `title` by `artist`, to open it whole; null when none matches. Rejects with a `SearchErrorDto`. */
+  albumRelease(title: string, artist: string): Promise<SearchItemDto | null>;
   /** Forgets every play of one song and returns them, so Undo can restore them. */
   historyRemove(key: string): Promise<HistoryItemDto[]>;
   historyRestore(items: HistoryItemDto[]): Promise<void>;
@@ -357,6 +369,9 @@ export async function tauriBackend(): Promise<Backend> {
     historyGet: (limit) => invoke<HistoryItemDto[]>('history_get', { limit }),
     historyClear: () => invoke<HistoryItemDto[]>('history_clear'),
     libraryRefreshCovers: () => invoke<CoverRefreshDto>('library_refresh_covers'),
+    libraryAlbums: () => invoke<AlbumsDto>('library_albums'),
+    libraryAlbum: (key) => invoke<AlbumPageDto | null>('library_album', { key }),
+    albumRelease: (title, artist) => invoke<SearchItemDto | null>('album_release', { title, artist }),
     historyRemove: (key) => invoke<HistoryItemDto[]>('history_remove', { key }),
     historyRestore: (items) => invoke<void>('history_restore', { items }),
     homeGet: () => invoke<HomeDto>('home_get'),

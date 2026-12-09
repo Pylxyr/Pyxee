@@ -53,6 +53,9 @@ function demoCover(i: number): string {
   return `data:image/svg+xml,${encodeURIComponent(svg)}`;
 }
 
+/** The albums of the demo songs. */
+const DEMO_ALBUMS = ['Harbor Nights', 'Paper Weather', 'Slow Orbit', 'Static Bloom', 'Glass Rooms'];
+
 export const DEMO_TRACKS: TrackDto[] = [
   ['Neon Harbor', 'Lowtide', 38],
   ['Paper Planes', 'Alma Vey', 31],
@@ -68,6 +71,8 @@ export const DEMO_TRACKS: TrackDto[] = [
   artist: artist as string,
   durationMs: (secs as number) * 1000,
   thumbnail: demoCover(i),
+  // Most demo songs name their album, as YouTube's do (two share one); the last two do not, as some saved songs.
+  ...(i < 6 ? { album: { title: DEMO_ALBUMS[Math.min(i, 4)]!, id: `MPREb_demo${Math.min(i, 4)}` } } : {}),
 }));
 
 /**

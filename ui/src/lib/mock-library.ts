@@ -1,3 +1,7 @@
+import type { AlbumPageDto } from './bindings/AlbumPageDto';
+import type { AlbumsDto } from './bindings/AlbumsDto';
+import type { AlbumSummaryDto } from './bindings/AlbumSummaryDto';
+import type { SearchItemDto } from './bindings/SearchItemDto';
 import type { ChartsDto } from './bindings/ChartsDto';
 import type { CoverRefreshDto } from './bindings/CoverRefreshDto';
 import type { ArtistDto } from './bindings/ArtistDto';
@@ -20,10 +24,35 @@ const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 
 /** What a chosen folder holds in the mock: the same few songs, so the page can be tried in a browser. */
 const MOCK_LOCAL: TrackDto[] = [
-  { key: 'file:C:\\Music\\Lowtide\\01 Neon Harbor.flac', title: 'Neon Harbor', artist: 'Lowtide', durationMs: 214_000, thumbnail: null },
-  { key: 'file:C:\\Music\\Lowtide\\02 Paper Planes.flac', title: 'Paper Planes', artist: 'Lowtide', durationMs: 187_000, thumbnail: null },
+  { key: 'file:C:\\Music\\Lowtide\\01 Neon Harbor.flac', title: 'Neon Harbor', artist: 'Lowtide', durationMs: 214_000, thumbnail: null, album: { title: 'Tidal Lines' } },
+  { key: 'file:C:\\Music\\Lowtide\\02 Paper Planes.flac', title: 'Paper Planes', artist: 'Lowtide', durationMs: 187_000, thumbnail: null, album: { title: 'Tidal Lines' } },
   { key: 'file:C:\\Music\\Ember\\Slow Burn.mp3', title: 'Slow Burn', artist: 'Ember', durationMs: 242_000, thumbnail: null },
 ];
+
+/** Groups songs by album as `albums.rs` does (in short): a device album by artist and title, a saved one by its release. */
+function albumGroups(saved: TrackDto[], device: TrackDto[]): { summary: AlbumSummaryDto; tracks: TrackDto[] }[] {
+  const groups = new Map<string, { summary: AlbumSummaryDto; tracks: TrackDto[] }>();
+  const add = (t: TrackDto, source: 'device' | 'saved', at: number) => {
+    const a = t.album;
+    if (!a?.title.trim()) return;
+    const key = source === 'device' ? `device:a\u241f${t.artist.toLowerCase()}\u241f${a.title.toLowerCase()}` : a.id ? `saved:id\u241f${a.id}` : `saved:t\u241f${t.artist.toLowerCase()}\u241f${a.title.toLowerCase()}`;
+    const g = groups.get(key) ?? {
+      summary: { key, title: a.title, artist: t.artist, year: null, thumbnail: null, songCount: 0, durationMs: 0, addedAt: 0, source, releaseId: a.id ?? null },
+      tracks: [],
+    };
+    g.tracks.push(t);
+    g.summary.songCount++;
+    g.summary.durationMs += t.durationMs ?? 0;
+    g.summary.thumbnail ??= t.thumbnail;
+    g.summary.addedAt = Math.max(g.summary.addedAt, at);
+    groups.set(key, g);
+  };
+  const onDevice = new Set(device.map((t) => t.key));
+  device.forEach((t) => add(t, 'device', 1_700_000_000_000));
+  // Oldest first, so an album's saved songs play in the order they were saved (as in Rust).
+  saved.map((t, i) => [t, i] as const).reverse().forEach(([t, i]) => !onDevice.has(t.key) && add(t, 'saved', 1_800_000_000_000 - i));
+  return [...groups.values()].sort((x, y) => y.summary.addedAt - x.summary.addedAt || x.summary.title.localeCompare(y.summary.title));
+}
 
 interface Pl { id: number; name: string; createdAt: number; updatedAt: number; entries: { entryId: number; track: TrackDto }[] }
 
@@ -243,8 +272,30 @@ export class MockLibrary implements LibraryBackend {
     for (const t of this.#liked) keys.add(t.key);
     for (const h of this.#history) keys.add(h.track.key);
     for (const p of this.#playlists) for (const e of p.entries) keys.add(e.track.key);
-    return { checked: [...keys].filter((k) => !k.startsWith('file:')).length, updated: 0, stopped: null };
+    return { checked: [...keys].filter((k) => !k.startsWith('file:')).length, updated: 0, albums: 0, stopped: null };
   }
+
+  /** The saved songs (liked, then those in playlists), each once, the newest first. */
+  #saved(): TrackDto[] {
+    const seen = new Set<string>();
+    const all = [...this.#liked, ...[...this.#playlists].reverse().flatMap((p) => p.entries.map((e) => e.track))];
+    return all.filter((t) => !seen.has(t.key) && seen.add(t.key));
+  }
+  async libraryAlbums(): Promise<AlbumsDto> {
+    const saved = this.#saved();
+    const device = this.#hasLocal() ? MOCK_LOCAL : [];
+    const onDevice = new Set(device.map((t) => t.key));
+    return clone({
+      albums: albumGroups(saved, device).map((g) => g.summary),
+      withoutAlbum: saved.filter((t) => !onDevice.has(t.key) && !t.key.startsWith('file:') && !t.album?.title.trim()).length,
+    });
+  }
+  async libraryAlbum(key: string): Promise<AlbumPageDto | null> {
+    const g = albumGroups(this.#saved(), this.#hasLocal() ? MOCK_LOCAL : []).find((x) => x.summary.key === key);
+    return g ? clone({ album: g.summary, tracks: g.tracks }) : null;
+  }
+  /** The demo backend knows no catalogue to look a release up in. */
+  async albumRelease(_title: string, _artist: string): Promise<SearchItemDto | null> { return null; }
   async historyGet(limit: number) { return clone(this.#history.slice(0, limit)); }
   async historyClear() {
     const all = this.#history;

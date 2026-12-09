@@ -48,6 +48,7 @@
     fullscreen: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',
     folder: 'M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z',
     panel: 'M3 4h18v16H3zM15 4v16',
+    album: 'M12 3a9 9 0 100 18 9 9 0 000-18zM12 10a2 2 0 100 4 2 2 0 000-4zM7.5 12a4.5 4.5 0 014.5-4.5',
     music: 'M9 18V5l11-2v13M9 18a3 3 0 11-6 0 3 3 0 016 0zm11-2a3 3 0 11-6 0 3 3 0 016 0z',
   };
   let { name, size = 22, fill = false }: { name: keyof typeof paths | string; size?: number; fill?: boolean } = $props();

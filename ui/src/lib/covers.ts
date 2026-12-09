@@ -9,5 +9,7 @@ export function coverRefreshMessage(r: CoverRefreshDto): string {
     r.updated === 0
       ? `Checked ${songs(r.checked)}: every cover was already right.`
       : `New covers for ${songs(r.updated)} (${r.checked} checked).`;
-  return r.stopped ? `${done} Stopped early (${r.stopped}): run it again later to do the rest.` : done;
+  const albums = r.albums === 0 ? '' : ` ${songs(r.albums)} found ${r.albums === 1 ? 'its' : 'their'} album.`;
+  const said = done + albums;
+  return r.stopped ? `${said} Stopped early (${r.stopped}): run it again later to do the rest.` : said;
 }

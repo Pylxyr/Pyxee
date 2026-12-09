@@ -3,8 +3,8 @@ import type { TrackDto } from './bindings/TrackDto';
 import { withViewTransition } from './motion';
 import { takeCoverOrigin } from './coverorigin';
 
-export type Route = 'home' | 'explore' | 'library' | 'playlist' | 'artist' | 'release' | 'queue' | 'search';
-export type LibraryTab = 'liked' | 'playlists' | 'history' | 'device' | 'downloads';
+export type Route = 'home' | 'explore' | 'library' | 'playlist' | 'artist' | 'release' | 'album' | 'queue' | 'search';
+export type LibraryTab = 'liked' | 'playlists' | 'albums' | 'history' | 'device' | 'downloads';
 
 /** An in-page prompt for a name (new playlist, rename, save queue). Never a native dialog. */
 export interface NamePrompt {
@@ -33,7 +33,7 @@ export interface MenuPoint {
 }
 
 /** Pages in the order they sit in: a page after the current one slides in from the right, before it from the left. */
-const ORDER: Route[] = ['home', 'explore', 'library', 'playlist', 'artist', 'release', 'queue', 'search'];
+const ORDER: Route[] = ['home', 'explore', 'library', 'playlist', 'artist', 'release', 'album', 'queue', 'search'];
 
 /** The pages the bottom bar (or the sidebar) goes to: moving between them is a change of place, not a step deeper. */
 export const PLACES: readonly Route[] = ['home', 'explore', 'library', 'queue'];
@@ -55,6 +55,7 @@ interface Visit {
   playlistId: number | null;
   artist: { name: string; id: string | null } | null;
   release: { id: string; title: string; subtitle: string; thumbnail: string | null; artist: string } | null;
+  albumKey: string | null;
 }
 /** How many pages Back remembers. */
 const HISTORY_MAX = 50;
@@ -95,6 +96,8 @@ class NavStore {
   playlistId = $state<number | null>(null);
   /** The release (album, single, EP) page: what the artist page's tile knew about it; its songs are asked for by `id`. */
   release = $state.raw<{ id: string; title: string; subtitle: string; thumbnail: string | null; artist: string } | null>(null);
+  /** The page of one of Library's albums (`AlbumSummaryDto.key`). */
+  albumKey = $state<string | null>(null);
   /** The artist page: who it is for, by name (a song's artist is only text) and, once known, by YouTube Music's id. */
   artist = $state.raw<{ name: string; id: string | null } | null>(null);
 
@@ -108,13 +111,14 @@ class NavStore {
     return this.#forward.length > 0;
   }
   #visit(): Visit {
-    return { route: this.route, libraryTab: this.libraryTab, playlistId: this.playlistId, artist: this.artist, release: this.release };
+    return { route: this.route, libraryTab: this.libraryTab, playlistId: this.playlistId, artist: this.artist, release: this.release, albumKey: this.albumKey };
   }
   #restore(v: Visit) {
     this.libraryTab = v.libraryTab;
     this.playlistId = v.playlistId;
     this.artist = v.artist;
     this.release = v.release;
+    this.albumKey = v.albumKey;
   }
   #remember() {
     this.#back = [...this.#back, this.#visit()].slice(-HISTORY_MAX);
@@ -157,7 +161,7 @@ class NavStore {
 
   /** Shows a page, sliding it past the old one along the axis the pages are ordered on. */
   #show(route: Route, before?: () => void, shared?: { before: () => void; during: () => void; after: () => void }, remember = true) {
-    if (route === this.route && !(route === 'playlist' || route === 'artist' || route === 'release')) {
+    if (route === this.route && !(route === 'playlist' || route === 'artist' || route === 'release' || route === 'album')) {
       before?.();
       return;
     }
@@ -239,6 +243,10 @@ class NavStore {
   }
   openRelease(release: { id: string; title: string; subtitle: string; thumbnail: string | null; artist: string }) {
     this.#show('release', () => (this.release = release), this.#sleeveFrom());
+  }
+  /** Opens one of Library's albums. */
+  openAlbum(key: string) {
+    this.#show('album', () => (this.albumKey = key), this.#sleeveFrom());
   }
   /** Opens Settings, on a category. */
   openSettings(tab?: SettingsTab) {
