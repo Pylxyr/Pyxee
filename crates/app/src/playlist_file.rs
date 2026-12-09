@@ -141,6 +141,7 @@ fn import_text(text: &str) -> Result<Imported, String> {
             duration_ms: s.duration_ms.filter(|ms| *ms <= MAX_DURATION_MS),
             // A picture address from a file is not followed: the cover is filled in when the song plays.
             thumbnail: None,
+            album: None,
         });
     }
     if songs.is_empty() {
@@ -404,6 +405,7 @@ mod tests {
             artist: "Artist".into(),
             duration_ms: Some(1000),
             thumbnail: Some("https://i.ytimg.com/vi/x/mq.jpg".into()),
+            album: None,
         }
     }
 

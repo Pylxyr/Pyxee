@@ -8,6 +8,7 @@ pub(crate) const THIS_DEVICE: &str = if cfg!(mobile) {
     "this PC"
 };
 
+mod albums;
 mod analyzer;
 mod audio_cache;
 mod backdrop_video;
@@ -446,6 +447,9 @@ pub fn run() {
             commands::get_library,
             commands::library_set_liked,
             commands::liked_get,
+            commands::library_albums,
+            commands::library_album,
+            commands::album_release,
             commands::playlist_create,
             commands::playlist_rename,
             commands::playlist_delete,

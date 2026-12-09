@@ -101,6 +101,20 @@ impl LibraryService {
         r
     }
 
+    /// Sets the album of the saved song `key`; whether it changed.
+    pub fn set_album(&mut self, key: &str, album: &pyxee_core::Album) -> Res<bool> {
+        let r = self.lib.set_album(key, album).map_err(err);
+        if matches!(r, Ok(true)) {
+            self.revision += 1;
+        }
+        r
+    }
+
+    /// The songs kept in the library (liked or in a playlist), newest first, with when each came in.
+    pub fn saved_songs(&self) -> Res<Vec<pyxee_library::SavedSong>> {
+        self.lib.saved_songs().map_err(err)
+    }
+
     pub fn set_liked(&mut self, t: &TrackDto, liked: bool, now: i64) -> Res<()> {
         let r = if liked {
             self.lib.like(&Track::from(t.clone()), now).map(drop)
@@ -306,6 +320,7 @@ mod tests {
             artist: "A".into(),
             duration_ms: Some(1000),
             thumbnail: None,
+            album: None,
         }
     }
     fn svc() -> LibraryService {

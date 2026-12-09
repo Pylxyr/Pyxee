@@ -102,6 +102,7 @@ pub async fn link_track(
             .filter(|s| s.is_finite() && *s > 0.0)
             .map(|s| (s * 1000.0) as u64),
         thumbnail: meta.thumbnail,
+        album: None,
     })
 }
 
@@ -349,6 +350,57 @@ pub fn library_set_liked(app: AppHandle, track: TrackDto, liked: bool) -> Result
     with_library(&app, |l| l.set_liked(&track, liked, now_ms()))
 }
 
+/// Library's Albums: the albums of the saved songs and of the songs on this device (see `albums.rs`).
+#[tauri::command(async)]
+pub fn library_albums(app: AppHandle) -> Result<crate::dto::AlbumsDto, String> {
+    let saved = read_library(
+        &app.state::<AppState>(),
+        super::library_service::LibraryService::saved_songs,
+    )?;
+    let device = app
+        .state::<crate::local_library::LocalLibrary>()
+        .all_tracks();
+    Ok(crate::albums::albums(&saved, &device))
+}
+
+/// One album of Library's Albums with its songs; `None` when it is gone (its songs unliked, its folder removed).
+#[tauri::command(async)]
+pub fn library_album(
+    app: AppHandle,
+    key: String,
+) -> Result<Option<crate::dto::AlbumPageDto>, String> {
+    let saved = read_library(
+        &app.state::<AppState>(),
+        super::library_service::LibraryService::saved_songs,
+    )?;
+    let device = app
+        .state::<crate::local_library::LocalLibrary>()
+        .all_tracks();
+    Ok(crate::albums::album(&key, &saved, &device))
+}
+
+/// The whole of a saved album on `YouTube` Music (the release page that lists every song of it), found by an albums
+/// search for its title and artist; `None` when no release is clearly that album.
+#[tauri::command]
+pub async fn album_release(
+    state: State<'_, AppState>,
+    title: String,
+    artist: String,
+) -> Result<Option<SearchItemDto>, SearchErrorDto> {
+    let source = std::sync::Arc::clone(&state.source);
+    let query = format!("{} {}", title.trim(), artist.trim());
+    let found = tauri::async_runtime::spawn_blocking(move || {
+        source.search(query.trim(), pyxee_sources::SearchFilter::Albums)
+    })
+    .await
+    .map_err(|e| SearchErrorDto {
+        kind: crate::dto::SearchErrorKind::Other,
+        message: e.to_string(),
+    })?
+    .map_err(|e| SearchErrorDto::from(&e))?;
+    Ok(crate::albums::pick_release(&found, &title, &artist).map(SearchItemDto::from))
+}
+
 #[tauri::command(async)]
 pub fn liked_get(state: State<AppState>) -> Result<Vec<TrackDto>, String> {
     read_library(&state, super::library_service::LibraryService::liked)
@@ -420,22 +472,39 @@ pub fn library_refresh_covers(app: AppHandle) -> Result<crate::dto::CoverRefresh
         .map_err(|_| "The library is unavailable.".to_string())?
         .youtube_songs()?;
     let source = std::sync::Arc::clone(&state.source);
-    let done = crate::covers::refresh(&*source, &songs, crate::covers::PAUSE, |key, cover| {
-        state
-            .library
-            .lock()
-            .ok()
-            .and_then(|mut l| l.set_cover(key, cover).ok())
-            .unwrap_or(false)
-    });
+    let done = crate::covers::refresh(
+        &*source,
+        &songs,
+        crate::covers::PAUSE,
+        |key, cover| {
+            state
+                .library
+                .lock()
+                .ok()
+                .and_then(|mut l| l.set_cover(key, cover).ok())
+                .unwrap_or(false)
+        },
+        |key, album| {
+            state
+                .library
+                .lock()
+                .ok()
+                .and_then(|mut l| l.set_album(key, album).ok())
+                .unwrap_or(false)
+        },
+    );
     log::info!(
-        "covers refreshed: {} of {} saved songs changed{}",
+        "covers refreshed: {} covers and {} albums of {} saved songs changed{}",
         done.updated.len(),
+        done.albums.len(),
         done.checked,
         done.stopped
             .as_deref()
             .map_or_default(|s| format!(", stopped: {s}"))
     );
+    if !done.albums.is_empty() && done.updated.is_empty() {
+        crate::state::emit_library(&app);
+    }
     if !done.updated.is_empty() {
         crate::state::emit_library(&app);
         let covers: std::collections::HashMap<&str, &str> = done
@@ -472,6 +541,7 @@ pub fn library_refresh_covers(app: AppHandle) -> Result<crate::dto::CoverRefresh
     Ok(crate::dto::CoverRefreshDto {
         checked: u32::try_from(done.checked).unwrap_or(u32::MAX),
         updated: u32::try_from(done.updated.len()).unwrap_or(u32::MAX),
+        albums: u32::try_from(done.albums.len()).unwrap_or(u32::MAX),
         stopped: done.stopped,
     })
 }

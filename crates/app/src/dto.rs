@@ -19,6 +19,117 @@ pub struct TrackDto {
     #[ts(type = "number | null")]
     pub duration_ms: Option<u64>,
     pub thumbnail: Option<String>,
+    /// The album the song is on, when it is known (left out otherwise).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub album: Option<AlbumRefDto>,
+}
+
+/// The album a song is on: its title, and for a song from `YouTube` Music the id of the release's page.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct AlbumRefDto {
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub id: Option<String>,
+}
+
+impl From<&pyxee_core::Album> for AlbumRefDto {
+    fn from(a: &pyxee_core::Album) -> Self {
+        Self {
+            title: a.title.clone(),
+            id: a.id.clone(),
+        }
+    }
+}
+
+impl From<&pyxee_sources::TrackAlbum> for AlbumRefDto {
+    fn from(a: &pyxee_sources::TrackAlbum) -> Self {
+        Self {
+            title: a.title.clone(),
+            id: a.id.clone(),
+        }
+    }
+}
+
+impl From<AlbumRefDto> for pyxee_core::Album {
+    fn from(a: AlbumRefDto) -> Self {
+        Self {
+            title: a.title,
+            id: a.id,
+        }
+    }
+}
+
+/// Where an album of Library's Albums comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum AlbumSourceDto {
+    /// Songs on this device (the chosen folders; on Android, the phone's).
+    Device,
+    /// Songs kept in the library (liked or in a playlist).
+    Saved,
+}
+
+/// One album of Library's Albums (see `albums.rs`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct AlbumSummaryDto {
+    /// Names the album for `library_album`; opaque to the window.
+    pub key: String,
+    pub title: String,
+    pub artist: String,
+    /// The year of release, when the songs' tags give one (files only).
+    pub year: Option<u32>,
+    pub thumbnail: Option<String>,
+    pub song_count: u32,
+    #[ts(type = "number")]
+    pub duration_ms: u64,
+    /// When the newest of its songs came into the library or onto the device (ms since 1970).
+    #[ts(type = "number")]
+    pub added_at: i64,
+    pub source: AlbumSourceDto,
+    /// `YouTube` Music's id for the release (`MPREb_...`), when its songs name one.
+    pub release_id: Option<String>,
+}
+
+/// Library's Albums: every album, the most recently added first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct AlbumsDto {
+    pub albums: Vec<AlbumSummaryDto>,
+    /// Saved songs whose album is not known yet (Refresh covers looks them up).
+    pub without_album: u32,
+}
+
+/// One album with its songs in playing order.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct AlbumPageDto {
+    pub album: AlbumSummaryDto,
+    pub tracks: Vec<TrackDto>,
+}
+
+/// A listed song (a search result, a file, a song version) as the player keeps it.
+#[must_use]
+pub fn track_of(t: &pyxee_sources::TrackInfo) -> Track {
+    Track {
+        key: t.key.clone(),
+        title: t.title.clone(),
+        artist: t.artist.clone(),
+        duration_ms: t.duration_ms,
+        thumbnail: t.thumbnail.clone(),
+        album: t.album.as_ref().map(|a| pyxee_core::Album {
+            title: a.title.clone(),
+            id: a.id.clone(),
+        }),
+    }
 }
 
 /// The picture a song gets when it has none of its own: a song on this PC shows the cover in its file or folder (see
@@ -46,6 +157,7 @@ impl From<&Track> for TrackDto {
             artist: t.artist.clone(),
             duration_ms: t.duration_ms,
             thumbnail: own_or_local_cover(&t.key, t.thumbnail.as_ref()),
+            album: t.album.as_ref().map(AlbumRefDto::from),
         }
     }
 }
@@ -58,6 +170,7 @@ impl From<&pyxee_sources::TrackInfo> for TrackDto {
             artist: t.artist.clone(),
             duration_ms: t.duration_ms,
             thumbnail: own_or_local_cover(&t.key, t.thumbnail.as_ref()),
+            album: t.album.as_ref().map(AlbumRefDto::from),
         }
     }
 }
@@ -70,6 +183,11 @@ impl From<TrackDto> for Track {
             artist: t.artist,
             duration_ms: t.duration_ms,
             thumbnail: t.thumbnail,
+            // A blank title from the window is no album.
+            album: t
+                .album
+                .filter(|a| !a.title.trim().is_empty())
+                .map(pyxee_core::Album::from),
         }
     }
 }
@@ -1070,6 +1188,7 @@ mod tests {
             artist: "A".into(),
             duration_ms: Some(2000),
             thumbnail: Some("u".into()),
+            album: None,
         };
         let dto = TrackDto::from(&info);
         assert_eq!(
@@ -1086,6 +1205,7 @@ mod tests {
             artist: "A".into(),
             duration_ms: Some(1000),
             thumbnail: None,
+            album: None,
         });
         let v = serde_json::to_value(SearchItemDto::from(&t)).unwrap();
         assert_eq!(v["type"], "track");
@@ -1112,6 +1232,7 @@ mod tests {
                 artist: "A".into(),
                 duration_ms: None,
                 thumbnail: None,
+                album: None,
             }],
         };
         let v = serde_json::to_value(ExploreShelfDto::from(&songs)).unwrap();
@@ -1222,6 +1343,7 @@ mod tests {
                 artist: "Lowtide".into(),
                 duration_ms: None,
                 thumbnail: None,
+                album: None,
             }],
             shelves: vec![],
             similar: vec![ArtistRef {
@@ -1303,6 +1425,8 @@ pub struct CoverRefreshDto {
     pub checked: u32,
     /// Saved songs whose cover changed.
     pub updated: u32,
+    /// Saved songs that learned their album (or a better one).
+    pub albums: u32,
     /// Why it stopped before the last song, if it did.
     pub stopped: Option<String>,
 }

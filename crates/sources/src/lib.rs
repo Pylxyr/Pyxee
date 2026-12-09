@@ -70,6 +70,17 @@ pub struct TrackInfo {
     pub artist: String,
     pub duration_ms: Option<u64>,
     pub thumbnail: Option<String>,
+    /// The release the song is on, when the listing says (a file's album tag, `YouTube` Music's album link).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub album: Option<TrackAlbum>,
+}
+
+/// The album a listed song is on: its title, and for `YouTube` Music the id of its release page (`MPREb_...`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TrackAlbum {
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

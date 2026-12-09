@@ -24,18 +24,36 @@ pub const EXTENSIONS: [&str; 12] = [
 /// Folders are searched this deep; a deeper tree is more likely a loop of junctions than a music collection.
 const MAX_DEPTH: usize = 24;
 
+/// Which tags a read takes. A song saved by a scan that took fewer is read again, once, by the next scan, though its
+/// file did not change: 1 added the album artist, track and disc numbers and the year (for the Albums view).
+pub const TAGS_READ: u8 = 1;
+
 /// A song of the on-disk library: what its tags said when the file was last read.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LocalTrack {
     /// The absolute path of the file.
     pub path: String,
     pub title: String,
     pub artist: String,
     pub album: String,
+    /// The album's artist when the tags name one (a compilation's "Various Artists", a featured artist's album).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub album_artist: String,
+    /// Where the song is on its album: track number, and disc for a set of several.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub track_no: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub disc_no: Option<u32>,
+    /// The year of release (of the tag's date).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub year: Option<u32>,
     pub duration_ms: Option<u64>,
     /// The file's modified time (seconds since 1970) and size when it was read: it is read again only when one changed.
     pub modified: u64,
     pub size: u64,
+    /// [`TAGS_READ`] as it was when the file was read (0: before it was kept).
+    #[serde(default)]
+    pub tags: u8,
 }
 
 impl LocalTrack {
@@ -52,6 +70,10 @@ impl LocalTrack {
             artist: self.artist.clone(),
             duration_ms: self.duration_ms,
             thumbnail: Some(cover_url(Path::new(&self.path), self.modified)),
+            album: (!self.album.trim().is_empty()).then(|| crate::TrackAlbum {
+                title: self.album.trim().to_string(),
+                id: None,
+            }),
         }
     }
 
@@ -315,10 +337,15 @@ pub fn read_cover(path: &Path) -> Option<Cover> {
         .or_else(|| folder_cover(path))
 }
 
+#[derive(Default)]
 struct Tags {
     title: Option<String>,
     artist: Option<String>,
     album: Option<String>,
+    album_artist: Option<String>,
+    track_no: Option<u32>,
+    disc_no: Option<u32>,
+    year: Option<u32>,
     duration_ms: Option<u64>,
 }
 
@@ -344,6 +371,14 @@ fn read_tags(path: &Path) -> Option<Tags> {
                 .or_else(|| t.get_string(ItemKey::AlbumArtist).and_then(clean))
         }),
         album: tag.and_then(|t| t.album().and_then(|s| clean(&s))),
+        album_artist: tag.and_then(|t| t.get_string(ItemKey::AlbumArtist).and_then(clean)),
+        // 0 is how some taggers write "none".
+        track_no: tag.and_then(Accessor::track).filter(|n| *n > 0),
+        disc_no: tag.and_then(Accessor::disk).filter(|n| *n > 0),
+        year: tag
+            .and_then(Accessor::date)
+            .map(|d| u32::from(d.year))
+            .filter(|y| (1000..=9999).contains(y)),
         duration_ms: u64::try_from(duration).ok().filter(|ms| *ms > 0),
     })
 }
@@ -400,18 +435,20 @@ pub fn read_track_named(path: &Path, name: &str, modified: u64, size: u64) -> Lo
     let stem = Path::new(name)
         .file_stem()
         .map_or_else(|| name.to_string(), |s| s.to_string_lossy().into_owned());
-    let (title, artist, album, duration_ms) = match tags {
-        Some(t) => (t.title, t.artist, t.album, t.duration_ms),
-        None => (None, None, None, None),
-    };
+    let t = tags.unwrap_or_default();
     LocalTrack {
         path: path.display().to_string(),
-        title: title.unwrap_or(stem),
-        artist: artist.unwrap_or_else(|| UNKNOWN_ARTIST.to_string()),
-        album: album.unwrap_or_default(),
-        duration_ms,
+        title: t.title.unwrap_or(stem),
+        artist: t.artist.unwrap_or_else(|| UNKNOWN_ARTIST.to_string()),
+        album: t.album.unwrap_or_default(),
+        album_artist: t.album_artist.unwrap_or_default(),
+        track_no: t.track_no,
+        disc_no: t.disc_no,
+        year: t.year,
+        duration_ms: t.duration_ms,
         modified,
         size,
+        tags: TAGS_READ,
     }
 }
 
@@ -495,7 +532,11 @@ pub fn scan_folders(
                     let (modified, size) = stamp(&meta);
                     let text = path.display().to_string();
                     match known.get(text.as_str()) {
-                        Some(old) if old.modified == modified && old.size == size => {
+                        Some(old)
+                            if old.modified == modified
+                                && old.size == size
+                                && old.tags >= TAGS_READ =>
+                        {
                             found.push((*old).clone());
                         }
                         _ => found.push(read_track(&path, modified, size)),
@@ -590,6 +631,7 @@ pub fn track_for(path: &Path) -> TrackInfo {
         artist: "Local file".into(),
         duration_ms: None,
         thumbnail: Some(cover_url(path, 0)),
+        album: None,
     }
 }
 
@@ -741,6 +783,58 @@ mod tests {
     }
 
     #[test]
+    fn a_songs_place_on_its_album_is_read_from_its_tags() {
+        use lofty::tag::{Tag, TagType};
+        let dir = scratch("album-tags");
+        let file = dir.join("track.wav");
+        std::fs::write(&file, wav(1)).unwrap();
+        let mut tag = Tag::new(TagType::Id3v2);
+        tag.insert_text(ItemKey::TrackTitle, "Song Two".into());
+        tag.insert_text(ItemKey::TrackArtist, "Guest".into());
+        tag.insert_text(ItemKey::AlbumTitle, "  Mixtape  ".into());
+        tag.insert_text(ItemKey::AlbumArtist, "Various Artists".into());
+        tag.set_track(2);
+        tag.set_disk(1);
+        tag.insert_text(ItemKey::RecordingDate, "2019-05-03".into());
+        tag.save_to_path(&file, lofty::config::WriteOptions::default())
+            .unwrap();
+        let t = read_track(&file, 1, 2);
+        assert_eq!(
+            (
+                t.album.as_str(),
+                t.album_artist.as_str(),
+                t.track_no,
+                t.disc_no,
+                t.year,
+                t.tags
+            ),
+            (
+                "Mixtape",
+                "Various Artists",
+                Some(2),
+                Some(1),
+                Some(2019),
+                TAGS_READ
+            )
+        );
+        let info = t.to_info();
+        assert_eq!(
+            info.album.map(|a| (a.title, a.id)),
+            Some(("Mixtape".to_string(), None))
+        );
+
+        // No tags: no album, no place on one.
+        let bare = dir.join("bare.wav");
+        std::fs::write(&bare, wav(1)).unwrap();
+        let t = read_track(&bare, 1, 2);
+        assert_eq!(
+            (t.album_artist.as_str(), t.track_no, t.disc_no, t.year),
+            ("", None, None, None)
+        );
+        assert_eq!(t.to_info().album, None);
+    }
+
+    #[test]
     fn a_song_on_android_is_read_through_its_content_address_like_a_file() {
         use lofty::picture::{MimeType, Picture, PictureType};
         use lofty::tag::{Tag, TagType};
@@ -802,6 +896,7 @@ mod tests {
             duration_ms: None,
             modified: 0,
             size: 0,
+            ..LocalTrack::default()
         };
         let store = vec![
             song("content://media/external/audio/media/2", "Zed"),
@@ -997,6 +1092,15 @@ mod tests {
             "an unchanged file is not read again"
         );
 
+        // A song kept by a scan that read fewer tags is read again once, though its file did not change.
+        let mut older = remembered.clone();
+        older[0].tags = TAGS_READ - 1;
+        let upgraded = scan(std::slice::from_ref(&dir), &older, &never).unwrap();
+        assert_eq!(
+            (upgraded[0].title.as_str(), upgraded[0].tags),
+            ("a", TAGS_READ)
+        );
+
         // A file of another size is read again.
         std::fs::write(&a, wav(2)).unwrap();
         let changed = scan(std::slice::from_ref(&dir), &remembered, &never).unwrap();
@@ -1025,6 +1129,7 @@ mod tests {
             duration_ms: None,
             modified: 1,
             size: 1,
+            ..LocalTrack::default()
         };
         let first = scan_folders(
             &[there.clone(), gone_root.clone()],
@@ -1089,6 +1194,7 @@ mod tests {
             duration_ms: None,
             modified: 0,
             size: 0,
+            ..LocalTrack::default()
         };
         let mut all = vec![
             song("b band", "Second", "Zed"),

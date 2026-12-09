@@ -14,7 +14,7 @@
 
 use crate::{
     AlbumInfo, ArtistInfo, ArtistRef, ChartCountry, Charts, ExploreShelf, GenreInfo, PlaylistInfo,
-    SearchFilter, SearchItem, SourceError, TrackInfo, UNKNOWN_ARTIST,
+    SearchFilter, SearchItem, SourceError, TrackAlbum, TrackInfo, UNKNOWN_ARTIST,
 };
 use serde_json::{Value, json};
 use std::collections::HashSet;
@@ -550,6 +550,8 @@ fn radio_row(row: &Value) -> Option<(TrackInfo, bool)> {
             artist,
             duration_ms,
             thumbnail: best_cover(row.pointer("/thumbnail/thumbnails")),
+            // `Artist • Album • 2021`: the album is the part that opens a release.
+            album: album_in(runs_in(row, "/longBylineText/runs")),
         },
         song,
     ))
@@ -895,6 +897,42 @@ fn segments(runs: &[Value]) -> Vec<(String, bool)> {
     out
 }
 
+/// The album a row's runs link to: a run that opens a release page (marked as an album, or with a release's
+/// `MPREb_` id when the mark is missing). `None` when none does: videos, uploads and podcast rows name no album.
+fn album_in(runs: &[Value]) -> Option<TrackAlbum> {
+    runs.iter().find_map(|run| {
+        let browse = run.pointer("/navigationEndpoint/browseEndpoint")?;
+        let id = browse.get("browseId")?.as_str()?;
+        let page = browse
+            .pointer(
+                "/browseEndpointContextSupportedConfigs/browseEndpointContextMusicConfig/pageType",
+            )
+            .and_then(Value::as_str);
+        let album = match page {
+            Some(p) => p == ALBUM_PAGE_TYPE,
+            None => id.starts_with("MPREb_"),
+        };
+        if !album {
+            return None;
+        }
+        let title = run.get("text")?.as_str()?.trim();
+        (!title.is_empty()).then(|| TrackAlbum {
+            title: title.to_string(),
+            // It is shown and stored, and may go into an address later: only a plain id is kept.
+            id: is_release_id(id).then(|| id.to_string()),
+        })
+    })
+}
+
+/// A release page's id as `YouTube` Music writes it: `MPREb_` and letters, digits, `-` and `_`.
+fn is_release_id(id: &str) -> bool {
+    id.len() <= 64
+        && id.starts_with("MPREb_")
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
 /// `3:45` or `1:02:03` as milliseconds.
 fn clock_ms(text: &str) -> Option<u64> {
     let parts: Vec<u64> = text
@@ -1219,6 +1257,7 @@ fn video_from_card(card: &Value) -> Option<TrackInfo> {
         thumbnail: best_cover(
             card.pointer("/thumbnailRenderer/musicThumbnailRenderer/thumbnail/thumbnails"),
         ),
+        album: None,
     })
 }
 
@@ -1771,6 +1810,9 @@ fn song_from_row(row: &Value) -> Option<TrackInfo> {
         artist,
         duration_ms,
         thumbnail: thumbnail_of(row),
+        // Search rows name the album in the detail line (`Artist • Album • 3:45`), playlist and artist-page rows in a
+        // column of its own: whichever column links to a release.
+        album: (1..columns.len()).find_map(|i| album_in(runs_of(columns, i))),
     })
 }
 
@@ -1915,6 +1957,16 @@ mod tests {
         json!({ "text": t, "navigationEndpoint": { "browseEndpoint": { "browseId": "UC1" } } })
     }
 
+    /// A run that opens a release page, as song rows link their album.
+    fn album_run(t: &str, id: &str) -> Value {
+        json!({ "text": t, "navigationEndpoint": { "browseEndpoint": {
+            "browseId": id,
+            "browseEndpointContextSupportedConfigs": { "browseEndpointContextMusicConfig": {
+                "pageType": "MUSIC_PAGE_TYPE_ALBUM"
+            } }
+        } } })
+    }
+
     fn row(id: Option<&str>, title: &str, details: Vec<Value>) -> Value {
         let mut item = json!({
             "flexColumns": [
@@ -1957,7 +2009,7 @@ mod tests {
             vec![
                 link_run(artist),
                 text_run(" • "),
-                link_run(album),
+                album_run(album, "MPREb_album"),
                 text_run(" • "),
                 text_run(length),
             ],
@@ -1981,6 +2033,75 @@ mod tests {
         assert_eq!(
             t[0].thumbnail.as_deref(),
             Some("https://lh3.googleusercontent.com/abc=w544-h544-l90-rj")
+        );
+        assert_eq!(
+            t[0].album,
+            Some(TrackAlbum {
+                title: "Night Shift".into(),
+                id: Some("MPREb_album".into())
+            })
+        );
+    }
+
+    #[test]
+    fn a_song_rows_album_is_the_run_that_opens_a_release_in_any_column() {
+        // A playlist or artist-page row: title, artist, then the album in a column of its own.
+        let mut in_column = row(
+            Some("abc12345678"),
+            "Neon Harbor",
+            vec![link_run("Lowtide")],
+        );
+        in_column["musicResponsiveListItemRenderer"]["flexColumns"].as_array_mut().unwrap().push(json!({
+            "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [ album_run("Night Shift", "MPREb_ns") ] } }
+        }));
+        // A video row links only its channel: no album.
+        let video = row(
+            Some("vid12345678"),
+            "Live at the pier",
+            vec![
+                link_run("Lowtide"),
+                text_run(" • "),
+                text_run("2.1M views"),
+                text_run(" • "),
+                text_run("4:01"),
+            ],
+        );
+        // A release link without the album mark still counts by its id; an id that is not plain is not kept.
+        let unmarked = row(
+            Some("unm12345678"),
+            "B-side",
+            vec![
+                link_run("Lowtide"),
+                text_run(" • "),
+                json!({ "text": "Rarities", "navigationEndpoint": { "browseEndpoint": { "browseId": "MPREb_r" } } }),
+            ],
+        );
+        let odd = row(
+            Some("odd12345678"),
+            "Odd",
+            vec![
+                link_run("Lowtide"),
+                text_run(" • "),
+                album_run("Strange", "MPREb_../x"),
+            ],
+        );
+        let t = tracks(&answer(vec![in_column, video, unmarked, odd]));
+        let albums: Vec<Option<(&str, Option<&str>)>> = t
+            .iter()
+            .map(|t| {
+                t.album
+                    .as_ref()
+                    .map(|a| (a.title.as_str(), a.id.as_deref()))
+            })
+            .collect();
+        assert_eq!(
+            albums,
+            [
+                Some(("Night Shift", Some("MPREb_ns"))),
+                None,
+                Some(("Rarities", Some("MPREb_r"))),
+                Some(("Strange", None)),
+            ]
         );
     }
 
@@ -2955,6 +3076,14 @@ mod tests {
             t.thumbnail.as_deref(),
             Some("https://lh3.googleusercontent.com/big=w544-h544")
         );
+        assert_eq!(
+            t.album,
+            Some(TrackAlbum {
+                title: "Some Album".into(),
+                id: Some("MPREb_x".into())
+            }),
+            "the byline's release link"
+        );
     }
 
     #[test]
@@ -3116,6 +3245,7 @@ mod tests {
             artist: "A".into(),
             duration_ms: ms,
             thumbnail: None,
+            album: None,
         };
         let mut top = vec![
             song("yt:a", None),
@@ -3642,6 +3772,7 @@ mod tests {
             artist: "a".into(),
             duration_ms: None,
             thumbnail: None,
+            album: None,
         };
         let rows = vec![
             (t("v1"), false),
@@ -3672,6 +3803,7 @@ mod tests {
                 artist: artist.into(),
                 duration_ms: None,
                 thumbnail: Some("https://lh3.googleusercontent.com/art=w544-h544".into()),
+                album: None,
             })
         }
 

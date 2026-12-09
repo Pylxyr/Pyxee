@@ -933,6 +933,7 @@ pub fn item_from_entry(v: &Value) -> Option<SearchItem> {
         artist,
         duration_ms: duration_secs(v).map(|s| (s * 1000.0) as u64),
         thumbnail: thumbnail(v, Some(&id)),
+        album: None,
     }))
 }
 
@@ -3059,6 +3060,7 @@ mod speed_tests {
             artist: "Artist".into(),
             duration_ms: Some(1000),
             thumbnail: None,
+            album: None,
         })
     }
 

@@ -1,4 +1,4 @@
-use pyxee_core::Track;
+use pyxee_core::{Album, Track};
 use pyxee_library::{HistoryItem, Library, LibraryError, MAX_NAME_LEN};
 
 const DAY: i64 = 24 * 60 * 60 * 1000;
@@ -545,7 +545,11 @@ fn a_version_1_library_gains_the_history_index_and_keeps_its_data() {
     {
         // Take it back to what a 0.4.7 build wrote: version 1 and no index.
         let raw = rusqlite::Connection::open(&path).unwrap();
-        raw.execute_batch("DROP INDEX idx_history_track;").unwrap();
+        raw.execute_batch(
+            "DROP INDEX idx_history_track;
+             ALTER TABLE tracks DROP COLUMN album; ALTER TABLE tracks DROP COLUMN album_id;",
+        )
+        .unwrap();
         raw.pragma_update(None, "user_version", 1).unwrap();
     }
     let l = Library::open(&path).unwrap();
@@ -555,7 +559,7 @@ fn a_version_1_library_gains_the_history_index_and_keeps_its_data() {
     let v: i64 = raw
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(v, 2);
+    assert_eq!(v, 3);
     let n: i64 = raw
         .query_row(
             "SELECT COUNT(*) FROM sqlite_master WHERE name = 'idx_history_track'",
@@ -622,4 +626,142 @@ fn opening_the_library_forgets_songs_nothing_refers_to_and_keeps_the_rest() {
     assert_eq!(titles(&path).len(), 4);
     drop(lib);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+fn on(t: Track, title: &str, id: Option<&str>) -> Track {
+    Track {
+        album: Some(Album {
+            title: title.into(),
+            id: id.map(str::to_string),
+        }),
+        ..t
+    }
+}
+
+#[test]
+fn a_version_2_library_gains_albums_and_keeps_its_songs() {
+    let dir = std::env::temp_dir().join(format!("pyxee-lib-v2-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("library.db");
+    {
+        let mut l = Library::open(&path).unwrap();
+        l.like(&t("a"), 5).unwrap();
+    }
+    {
+        // What 0.9.4 wrote: version 2, no album columns.
+        let raw = rusqlite::Connection::open(&path).unwrap();
+        raw.execute_batch(
+            "ALTER TABLE tracks DROP COLUMN album; ALTER TABLE tracks DROP COLUMN album_id;",
+        )
+        .unwrap();
+        raw.pragma_update(None, "user_version", 2).unwrap();
+    }
+    let mut l = Library::open(&path).unwrap();
+    let liked = l.liked().unwrap();
+    assert_eq!(names(&liked), ["Title a"], "nothing is lost");
+    assert_eq!(liked[0].album, None, "an old song has no album yet");
+    assert!(
+        l.set_album(
+            "yt:a",
+            &Album {
+                title: "First".into(),
+                id: Some("MPREb_1".into())
+            }
+        )
+        .unwrap()
+    );
+    assert_eq!(
+        l.liked().unwrap()[0]
+            .album
+            .as_ref()
+            .map(|a| a.title.as_str()),
+        Some("First")
+    );
+    drop(l);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_songs_album_is_kept_and_only_replaced_by_another_named_one() {
+    let mut l = lib();
+    l.like(&on(t("a"), "Kid A", Some("MPREb_kida")), 1).unwrap();
+    // Listed again without its album (a radio row, a video): the album stays.
+    l.record_play(&t("a"), 2).unwrap();
+    let a = l.liked().unwrap()[0].album.clone().unwrap();
+    assert_eq!(
+        (a.title.as_str(), a.id.as_deref()),
+        ("Kid A", Some("MPREb_kida"))
+    );
+    // Listed with another album (the song version's release): both title and id move together.
+    l.record_play(&on(t("a"), "Kid A Mnesia", None), 3).unwrap();
+    let a = l.liked().unwrap()[0].album.clone().unwrap();
+    assert_eq!((a.title.as_str(), a.id.as_deref()), ("Kid A Mnesia", None));
+    // A blank title is no album.
+    l.record_play(&on(t("a"), "  ", Some("MPREb_x")), 4)
+        .unwrap();
+    assert_eq!(
+        l.liked().unwrap()[0].album.as_ref().unwrap().title,
+        "Kid A Mnesia"
+    );
+    assert!(
+        !l.set_album(
+            "yt:a",
+            &Album {
+                title: " ".into(),
+                id: None
+            }
+        )
+        .unwrap()
+    );
+    assert!(
+        !l.set_album(
+            "yt:nobody",
+            &Album {
+                title: "X".into(),
+                id: None
+            }
+        )
+        .unwrap()
+    );
+}
+
+#[test]
+fn refreshing_a_song_learns_its_album_but_never_forgets_one() {
+    let mut l = lib();
+    l.like(&t("a"), 1).unwrap();
+    assert!(
+        l.refresh_track(&on(t("a"), "Amnesiac", Some("MPREb_am")))
+            .unwrap()
+    );
+    assert!(
+        !l.refresh_track(&on(t("a"), "Amnesiac", Some("MPREb_am")))
+            .unwrap(),
+        "nothing new"
+    );
+    assert!(
+        !l.refresh_track(&t("a")).unwrap(),
+        "no album named: the stored one stays"
+    );
+    assert_eq!(
+        l.liked().unwrap()[0].album.as_ref().unwrap().id.as_deref(),
+        Some("MPREb_am")
+    );
+}
+
+#[test]
+fn saved_songs_are_the_liked_and_playlisted_ones_newest_first() {
+    let mut l = lib();
+    l.like(&t("liked"), 300).unwrap();
+    l.create_playlist("Road", &[t("listed"), t("liked")], 100)
+        .unwrap();
+    l.create_playlist("Later", &[t("listed")], 200).unwrap();
+    l.record_play(&t("played"), 400).unwrap();
+    let saved = l.saved_songs().unwrap();
+    let got: Vec<(&str, i64)> = saved
+        .iter()
+        .map(|s| (s.track.key.as_str(), s.added_at))
+        .collect();
+    // Liked: when it was liked. In playlists only: when the first playlist holding it was made. Only played: absent.
+    assert_eq!(got, [("yt:liked", 300), ("yt:listed", 100)]);
 }

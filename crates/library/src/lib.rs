@@ -2,7 +2,7 @@
 //! behind Home's quick picks. Every method takes the current time as an argument, so behaviour is
 //! deterministic and testable; nothing here reads a clock.
 
-use pyxee_core::Track;
+use pyxee_core::{Album, Track};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use std::collections::HashSet;
 use std::path::Path;
@@ -79,6 +79,13 @@ pub struct AddResult {
     pub skipped: usize,
 }
 
+/// A song kept in the library (liked or in a playlist) and when it came in (ms since 1970).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SavedSong {
+    pub track: Track,
+    pub added_at: i64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HistoryItem {
     pub track: Track,
@@ -97,7 +104,7 @@ pub struct Library {
 }
 
 /// The schema version this build understands (`PRAGMA user_version`).
-const SCHEMA_VERSION: i64 = 2;
+const SCHEMA_VERSION: i64 = 3;
 
 const SCHEMA_V1: &str = "
 CREATE TABLE tracks (
@@ -131,33 +138,67 @@ const SCHEMA_V2: &str = "
 CREATE INDEX IF NOT EXISTS idx_history_track ON history(track_key, played_at);
 ";
 
+/// Version 3: the album each song is on (its title, and `YouTube` Music's id for the release), for the Albums view.
+/// Songs saved before stay without one until it is learned (a refresh, or the song listed again with its album).
+const SCHEMA_V3: &str = "
+ALTER TABLE tracks ADD COLUMN album TEXT;
+ALTER TABLE tracks ADD COLUMN album_id TEXT;
+";
+
 fn track_from_row(r: &rusqlite::Row<'_>, at: usize) -> rusqlite::Result<Track> {
+    let album: Option<String> = r.get(at + 5)?;
     Ok(Track {
         key: r.get(at)?,
         title: r.get(at + 1)?,
         artist: r.get(at + 2)?,
         duration_ms: r.get::<_, Option<i64>>(at + 3)?.map(|v| v as u64),
         thumbnail: r.get(at + 4)?,
+        album: match album {
+            Some(title) => Some(Album {
+                title,
+                id: r.get(at + 6)?,
+            }),
+            None => None,
+        },
     })
 }
 
-const TRACK_COLS: &str = "t.key, t.title, t.artist, t.duration_ms, t.thumbnail";
+const TRACK_COLS: &str =
+    "t.key, t.title, t.artist, t.duration_ms, t.thumbnail, t.album, t.album_id";
+/// How many columns `TRACK_COLS` reads: what a query selects after them starts here.
+const TRACK_COL_COUNT: usize = 7;
+
+/// A song's album as stored: a blank title is no album.
+fn album_cols(t: &Track) -> (Option<&str>, Option<&str>) {
+    match t.album.as_ref().filter(|a| !a.title.trim().is_empty()) {
+        Some(a) => (Some(a.title.trim()), a.id.as_deref()),
+        None => (None, None),
+    }
+}
 
 fn upsert_track(tx: &Transaction<'_>, t: &Track) -> rusqlite::Result<()> {
+    let (album, album_id) = album_cols(t);
+    // A song listed without its album (a video, a list that does not say) keeps the album it was saved with; one that
+    // names an album brings both its title and id, so the two always belong together.
     tx.execute(
-        "INSERT INTO tracks (key, title, artist, duration_ms, thumbnail) VALUES (?1, ?2, ?3, ?4, ?5)
+        "INSERT INTO tracks (key, title, artist, duration_ms, thumbnail, album, album_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?7, ?8)
          ON CONFLICT(key) DO UPDATE SET title = excluded.title,
             artist = CASE WHEN trim(excluded.artist) = '' OR lower(excluded.artist) = lower(?6)
                           THEN tracks.artist ELSE excluded.artist END,
             duration_ms = COALESCE(excluded.duration_ms, tracks.duration_ms),
-            thumbnail = COALESCE(excluded.thumbnail, tracks.thumbnail)",
+            thumbnail = COALESCE(excluded.thumbnail, tracks.thumbnail),
+            album_id = CASE WHEN excluded.album IS NULL THEN tracks.album_id ELSE excluded.album_id END,
+            album = COALESCE(excluded.album, tracks.album)",
         params![
             t.key,
             t.title,
             t.artist,
             t.duration_ms.map(|v| v as i64),
             t.thumbnail,
-            pyxee_core::UNKNOWN_ARTIST
+            pyxee_core::UNKNOWN_ARTIST,
+            album,
+            album_id
         ],
     )?;
     Ok(())
@@ -224,7 +265,7 @@ impl Library {
         let _ = conn.pragma_update(None, "journal_mode", "WAL"); // not supported for in-memory databases
         // With WAL, NORMAL cannot corrupt the file; a power cut can only lose the last few plays, not break the library.
         let _ = conn.pragma_update(None, "synchronous", "NORMAL");
-        for (target, schema) in [(1, SCHEMA_V1), (2, SCHEMA_V2)] {
+        for (target, schema) in [(1, SCHEMA_V1), (2, SCHEMA_V2), (3, SCHEMA_V3)] {
             if version < target
                 && let Err(e) = conn.execute_batch(&format!(
                     "BEGIN; {schema} PRAGMA user_version = {target}; COMMIT;"
@@ -256,18 +297,63 @@ impl Library {
 
     /// A song already in the library learned its real artist, length or cover (from its stream's
     /// metadata): store that. Never adds a song; returns whether a row changed.
+    ///
+    /// An album it names is stored too; one it does not name leaves the stored album as it is.
     pub fn refresh_track(&mut self, t: &Track) -> Result<bool> {
+        let (album, album_id) = album_cols(t);
         let n = self.conn.execute(
-            "UPDATE tracks SET artist = ?2, duration_ms = ?3, thumbnail = ?4
-             WHERE key = ?1 AND (artist IS NOT ?2 OR duration_ms IS NOT ?3 OR thumbnail IS NOT ?4)",
+            "UPDATE tracks SET artist = ?2, duration_ms = ?3, thumbnail = ?4,
+                album_id = CASE WHEN ?5 IS NULL THEN album_id ELSE ?6 END, album = COALESCE(?5, album)
+             WHERE key = ?1 AND (artist IS NOT ?2 OR duration_ms IS NOT ?3 OR thumbnail IS NOT ?4
+                OR (?5 IS NOT NULL AND (album IS NOT ?5 OR album_id IS NOT ?6)))",
             params![
                 t.key,
                 t.artist,
                 t.duration_ms.map(|v| v as i64),
-                t.thumbnail
+                t.thumbnail,
+                album,
+                album_id
             ],
         )?;
         Ok(n > 0)
+    }
+
+    /// Sets the album of the saved song `key` (title and id together). Returns whether it changed; an unknown key, or a
+    /// blank title, changes nothing.
+    pub fn set_album(&mut self, key: &str, album: &Album) -> Result<bool> {
+        let title = album.title.trim();
+        if title.is_empty() {
+            return Ok(false);
+        }
+        let n = self.conn.execute(
+            "UPDATE tracks SET album = ?2, album_id = ?3 WHERE key = ?1 AND (album IS NOT ?2 OR album_id IS NOT ?3)",
+            params![key, title, album.id],
+        )?;
+        Ok(n > 0)
+    }
+
+    /// The songs kept in the library, liked or in a playlist (not those only played: a song heard once does not make
+    /// its album yours), each once, with when it came in: when it was liked, or else when the first playlist that holds
+    /// it was made (playlist entries keep no time of their own). The most recent first.
+    pub fn saved_songs(&self) -> Result<Vec<SavedSong>> {
+        let sql = format!(
+            "SELECT {TRACK_COLS}, COALESCE(
+                    (SELECT l.liked_at FROM likes l WHERE l.track_key = t.key),
+                    (SELECT MIN(p.created_at) FROM playlist_entries e JOIN playlists p ON p.id = e.playlist_id
+                        WHERE e.track_key = t.key)) AS added
+             FROM tracks t
+             WHERE EXISTS (SELECT 1 FROM likes l WHERE l.track_key = t.key)
+                OR EXISTS (SELECT 1 FROM playlist_entries e WHERE e.track_key = t.key)
+             ORDER BY added DESC, t.rowid DESC"
+        );
+        let mut st = self.conn.prepare(&sql)?;
+        let rows = st.query_map([], |r| {
+            Ok(SavedSong {
+                track: track_from_row(r, 0)?,
+                added_at: r.get(TRACK_COL_COUNT)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     /// Every saved song whose key starts with `prefix` (`yt:` for the `YouTube` ones), the most recently saved first.
@@ -609,7 +695,7 @@ impl Library {
         let rows = st.query_map([limit as i64], |r| {
             Ok(HistoryItem {
                 track: track_from_row(r, 0)?,
-                played_at: r.get(5)?,
+                played_at: r.get(TRACK_COL_COUNT)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -655,7 +741,7 @@ impl Library {
             let rows = st.query_map([key], |r| {
                 Ok(HistoryItem {
                     track: track_from_row(r, 0)?,
-                    played_at: r.get(5)?,
+                    played_at: r.get(TRACK_COL_COUNT)?,
                 })
             })?;
             rows.collect::<rusqlite::Result<Vec<_>>>()?
@@ -693,9 +779,9 @@ impl Library {
         let mut scored: Vec<(f64, i64, Track)> = st
             .query_map([since], |r| {
                 let track = track_from_row(r, 0)?;
-                let plays: i64 = r.get(5)?;
-                let last: i64 = r.get(6)?;
-                let liked: bool = r.get(7)?;
+                let plays: i64 = r.get(TRACK_COL_COUNT)?;
+                let last: i64 = r.get(TRACK_COL_COUNT + 1)?;
+                let liked: bool = r.get(TRACK_COL_COUNT + 2)?;
                 let recency = if last >= since {
                     3.0 * (last - since) as f64 / (now - since).max(1) as f64
                 } else {

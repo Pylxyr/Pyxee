@@ -480,6 +480,7 @@ mod tests {
             artist: artist.into(),
             duration_ms: ms,
             thumbnail: None,
+            album: None,
         }
     }
 

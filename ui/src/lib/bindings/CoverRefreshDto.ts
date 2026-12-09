@@ -13,6 +13,10 @@ checked: number,
  */
 updated: number, 
 /**
+ * Saved songs that learned their album (or a better one).
+ */
+albums: number, 
+/**
  * Why it stopped before the last song, if it did.
  */
 stopped: string | null, };

@@ -1,8 +1,11 @@
 //! Refreshing the covers of saved songs (Library -> Refresh covers): each saved `YouTube` song is given the cover of its
 //! song version, the artist's own release as `YouTube` Music lists it (`MusicSource::song_version`). A song saved from
 //! a compilation, a playlist's copy, a music video or an upload otherwise keeps the picture it was saved with.
+//!
+//! The same answer names the release the song is on, so the same pass gives each song its album (for Library's
+//! Albums): a song saved before albums were kept learns it here, without a request of its own.
 
-use pyxee_core::Track;
+use pyxee_core::{Album, Track};
 use pyxee_sources::{MusicSource, SourceError};
 use std::time::Duration;
 
@@ -16,18 +19,22 @@ pub struct Refreshed {
     pub checked: usize,
     /// The covers that changed, as (song key, new cover).
     pub updated: Vec<(String, String)>,
+    /// The albums that changed, as (song key, album).
+    pub albums: Vec<(String, Album)>,
     /// Why it stopped before the end (`YouTube` Music asked Pyxee to slow down, or there is no network).
     pub stopped: Option<String>,
 }
 
 /// Looks up the cover of each song in `songs` and hands each new one to `save` (song key, cover; `true` when it
-/// changed). A song with no song version, or whose song version has no artwork (only a still of a video), keeps its
-/// cover. A rate limit or no network stops the refresh: the songs not reached keep theirs and can be refreshed later.
+/// changed), and each new album to `save_album` likewise. A song with no song version, or whose song version has no
+/// artwork (only a still of a video), keeps its cover; one whose song version names no album keeps its album. A rate
+/// limit or no network stops the refresh: the songs not reached keep theirs and can be refreshed later.
 pub fn refresh(
     source: &dyn MusicSource,
     songs: &[Track],
     pause: Duration,
     mut save: impl FnMut(&str, &str) -> bool,
+    mut save_album: impl FnMut(&str, &Album) -> bool,
 ) -> Refreshed {
     let mut done = Refreshed::default();
     for (i, song) in songs.iter().enumerate() {
@@ -37,6 +44,19 @@ pub fn refresh(
         done.checked += 1;
         match source.song_version(&song.key, &song.title, &song.artist) {
             Ok(Some(version)) => {
+                if let Some(album) = version
+                    .album
+                    .as_ref()
+                    .filter(|a| !a.title.trim().is_empty())
+                    .map(|a| Album {
+                        title: a.title.trim().to_string(),
+                        id: a.id.clone(),
+                    })
+                    && song.album.as_ref() != Some(&album)
+                    && save_album(&song.key, &album)
+                {
+                    done.albums.push((song.key.clone(), album));
+                }
                 let Some(cover) = version
                     .thumbnail
                     .filter(|c| !c.is_empty() && !pyxee_core::is_video_still(c))
@@ -108,6 +128,7 @@ mod tests {
             artist: "Vanessa Carlton".into(),
             duration_ms: None,
             thumbnail: cover.map(str::to_string),
+            album: None,
         }
     }
 
@@ -152,10 +173,16 @@ mod tests {
             saved("yt:broken0001", COMPILATION),
         ];
         let mut saves = Vec::new();
-        let done = refresh(&source, &songs, Duration::ZERO, |k, c| {
-            saves.push((k.to_string(), c.to_string()));
-            true
-        });
+        let done = refresh(
+            &source,
+            &songs,
+            Duration::ZERO,
+            |k, c| {
+                saves.push((k.to_string(), c.to_string()));
+                true
+            },
+            |_, _| false,
+        );
         assert_eq!(done.checked, 5, "one failure does not stop the rest");
         assert_eq!(
             done.updated,
@@ -182,7 +209,7 @@ mod tests {
             saved("yt:limited001", COMPILATION),
             saved("yt:notreached", COMPILATION),
         ];
-        let done = refresh(&source, &songs, Duration::ZERO, |_, _| true);
+        let done = refresh(&source, &songs, Duration::ZERO, |_, _| true, |_, _| false);
         assert_eq!(done.checked, 2);
         assert_eq!(done.updated.len(), 1);
         assert!(done.stopped.is_some());
@@ -206,7 +233,74 @@ mod tests {
             &[saved("yt:gone000001", COMPILATION)],
             Duration::ZERO,
             |_, _| false,
+            |_, _| false,
         );
         assert_eq!(done.updated, Vec::<(String, String)>::new());
+    }
+
+    #[test]
+    fn each_song_learns_the_album_its_song_version_names_once() {
+        let on = |title: &str, id: &str| pyxee_sources::TrackAlbum {
+            title: title.into(),
+            id: Some(id.into()),
+        };
+        let with_album = |key: &str, album: pyxee_sources::TrackAlbum| TrackInfo {
+            album: Some(album),
+            ..version(key, Some(ART))
+        };
+        let source = Table {
+            answers: HashMap::from([
+                (
+                    "yt:noalbum0001".into(),
+                    Ok(Some(with_album(
+                        "yt:noalbum0001",
+                        on("Be Not Nobody", "MPREb_bnn"),
+                    ))),
+                ),
+                (
+                    "yt:knownalbum1".into(),
+                    Ok(Some(with_album(
+                        "yt:knownalbum1",
+                        on("Be Not Nobody", "MPREb_bnn"),
+                    ))),
+                ),
+                (
+                    "yt:videoonly01".into(),
+                    Ok(Some(version("yt:videoonly01", Some(ART)))),
+                ),
+            ]),
+            asked: Mutex::new(Vec::new()),
+        };
+        let mut known = saved("yt:knownalbum1", ART);
+        known.album = Some(Album {
+            title: "Be Not Nobody".into(),
+            id: Some("MPREb_bnn".into()),
+        });
+        let songs = [
+            saved("yt:noalbum0001", ART),
+            known,
+            saved("yt:videoonly01", ART),
+        ];
+        let mut stored = Vec::new();
+        let done = refresh(
+            &source,
+            &songs,
+            Duration::ZERO,
+            |_, _| true,
+            |k, a| {
+                stored.push((k.to_string(), a.clone()));
+                true
+            },
+        );
+        let want = vec![(
+            "yt:noalbum0001".to_string(),
+            Album {
+                title: "Be Not Nobody".into(),
+                id: Some("MPREb_bnn".into()),
+            },
+        )];
+        assert_eq!(done.albums, want, "only the song that did not have it");
+        assert_eq!(stored, want);
+        assert!(done.updated.is_empty(), "the covers were right already");
     }
 }

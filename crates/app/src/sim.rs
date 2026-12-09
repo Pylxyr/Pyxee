@@ -241,6 +241,7 @@ pub fn catalog() -> Vec<Track> {
         artist: (*artist).into(),
         duration_ms: Some(secs * 1000),
         thumbnail: None,
+        album: None,
     })
     .collect()
 }

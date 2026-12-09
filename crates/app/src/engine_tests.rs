@@ -795,6 +795,7 @@ fn autoplay_radio_keeps_music_going_after_the_queue_runs_out() {
             artist: "radio".into(),
             duration_ms: Some(2000),
             thumbnail: None,
+            album: None,
         },
         TrackInfo {
             key: format!("file:{}", fixture("b_48k.mp3").display()),
@@ -802,6 +803,7 @@ fn autoplay_radio_keeps_music_going_after_the_queue_runs_out() {
             artist: "radio".into(),
             duration_ms: Some(2000),
             thumbnail: None,
+            album: None,
         },
     ];
     let mut r = Rig::new(TestSource {
@@ -1212,6 +1214,7 @@ fn song_version(key: &str) -> TrackInfo {
         artist: "Vanessa Carlton".into(),
         duration_ms: Some(237_000),
         thumbnail: Some(ALBUM_ART.into()),
+        album: None,
     }
 }
 
