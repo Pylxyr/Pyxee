@@ -189,6 +189,8 @@ pub fn run() {
                 source,
                 ytdlp: ytdlp_switch,
                 ui: Arc::new(state::TauriUi(app.handle().clone())),
+                // The desktop turns the log on with `PYXEE_LOG` alone.
+                log_level: None,
             });
             app.manage(runtime);
             let local = local_library::LocalLibrary::load(

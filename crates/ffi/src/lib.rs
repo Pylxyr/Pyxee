@@ -48,6 +48,10 @@ pub struct StartConfig {
     pub data_dir: PathBuf,
     /// Where what can be thrown away lives (`Context.getCacheDir()`): kept songs, lyrics, measurements.
     pub cache_dir: PathBuf,
+    /// The engine's log level (`info`, `debug`, ...): written to `files/logs/pyxee.log` and to logcat (tag `pyxee`).
+    /// Absent, nothing is logged: release builds send none.
+    #[serde(default)]
+    pub log_level: Option<String>,
 }
 
 /// Starts the engine (once; later calls do nothing). `Err` only for a config that cannot be read.
@@ -74,6 +78,7 @@ pub fn start(config_json: &str) -> Result<(), String> {
             source,
             ytdlp: switch,
             ui,
+            log_level: config.log_level,
         });
         Engine { state, events }
     });

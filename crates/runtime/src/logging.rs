@@ -52,6 +52,35 @@ impl Repeats {
     }
 }
 
+/// Writes one record where developers look: standard error, and on Android logcat (standard error goes nowhere there),
+/// tagged `pyxee` so `adb logcat -s pyxee` shows the engine alone.
+#[cfg(not(target_os = "android"))]
+fn console(_level: Level, _target: &str, _message: &str, line: &str) {
+    eprint!("{line}");
+}
+
+#[cfg(target_os = "android")]
+fn console(level: Level, target: &str, message: &str, _line: &str) {
+    use std::ffi::{CString, c_char, c_int};
+    #[link(name = "log")]
+    unsafe extern "C" {
+        fn __android_log_write(prio: c_int, tag: *const c_char, text: *const c_char) -> c_int;
+    }
+    // android/log.h: VERBOSE 2, DEBUG 3, INFO 4, WARN 5, ERROR 6.
+    let prio = match level {
+        Level::Trace => 2,
+        Level::Debug => 3,
+        Level::Info => 4,
+        Level::Warn => 5,
+        Level::Error => 6,
+    };
+    let text = format!("{target}: {message}").replace('\0', "");
+    if let (Ok(tag), Ok(text)) = (CString::new("pyxee"), CString::new(text)) {
+        // SAFETY: both pointers are NUL-terminated strings that live through the call; liblog copies them.
+        unsafe { __android_log_write(prio, tag.as_ptr(), text.as_ptr()) };
+    }
+}
+
 pub struct FileLogger {
     path: PathBuf,
     file: Mutex<File>,
@@ -181,7 +210,7 @@ impl Log for FileLogger {
         }
         let line = format_line(now_ms(), r.level(), r.target(), &message);
         if self.to_stderr {
-            eprint!("{line}");
+            console(r.level(), r.target(), &message, &line);
         }
         if let Ok(mut f) = self.file.lock() {
             self.rotate(&mut f);
@@ -246,11 +275,15 @@ fn install_panic_report(dir: &Path) {
 /// Starts logging for the whole process, unless it is off (the default): then nothing is opened, created or written
 /// while the app runs, and only a panic leaves a report (see `install_panic_report`). If the log folder cannot be used
 /// the app still runs (console only) and the reason is returned.
-pub fn init(dir: &Path) -> (LogInfo, Option<String>) {
+///
+/// `configured` is the level the platform asks for when `PYXEE_LOG` sets none (the Android app's debug builds).
+pub fn init(dir: &Path, configured: Option<&str>) -> (LogInfo, Option<String>) {
     let file = dir.join("pyxee.log");
     let perf = crate::DEV_TOOLS && std::env::var("PYXEE_PERF").is_ok_and(|v| v.trim() == "1");
     // A release build never logs on its own.
-    let requested = std::env::var("PYXEE_LOG").ok();
+    let requested = std::env::var("PYXEE_LOG")
+        .ok()
+        .or_else(|| configured.map(str::to_string));
     let level = effective_level(level_from(requested.as_deref()), perf);
     let info = LogInfo {
         dir: dir.to_path_buf(),

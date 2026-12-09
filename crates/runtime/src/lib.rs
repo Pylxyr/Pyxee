@@ -77,6 +77,9 @@ pub struct Config {
     pub ytdlp: ToolSwitch,
     /// The UI attached at start ([`NoUi`] when there is none yet).
     pub ui: Arc<dyn Ui>,
+    /// The log level when `PYXEE_LOG` sets none: how a platform without environment variables (Android) turns the log
+    /// on. `None` keeps it off, as in every release build.
+    pub log_level: Option<String>,
 }
 
 /// The music source: `YouTube` and `YouTube` Music asked directly, yt-dlp (`remote`, only while its switch is on) as the
@@ -135,7 +138,7 @@ pub fn start(config: Config) -> Arc<AppState> {
     let log_dir = data_dir
         .as_ref()
         .map_or_else(|| std::env::temp_dir().join("pyxee"), |d| d.join("logs"));
-    let (log, log_error) = logging::init(&log_dir);
+    let (log, log_error) = logging::init(&log_dir, config.log_level.as_deref());
     if let Some(e) = &log_error {
         eprintln!("{e}");
     }

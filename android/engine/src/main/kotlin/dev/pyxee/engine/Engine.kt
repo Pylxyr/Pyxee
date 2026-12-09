@@ -275,9 +275,12 @@ class Engine(
         if (prepared) return@synchronized
         val app = context.applicationContext
         Native.init(app)
+        val debuggable = app.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
         val config = buildJsonObject {
           put("dataDir", app.filesDir.absolutePath)
           put("cacheDir", app.cacheDir.absolutePath)
+          // A debug build logs (files/logs/pyxee.log and logcat, tag `pyxee`); a release build writes no log at all.
+          if (debuggable) put("logLevel", "info")
         }
         decodeAnswer(Native.start(config.toString()), JsonElement.serializer())
         prepared = true
