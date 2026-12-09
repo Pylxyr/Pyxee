@@ -158,7 +158,7 @@ impl DeviceInfo {
         let callbacks = Arc::new(AtomicU64::new(0));
         let rate = self.rate();
         let cfg = self.config.config();
-        let fail = move |e: cpal::Error| match fault(e.kind()) {
+        let fail = move |e: cpal::Error| match fault(e.kind(), cfg!(target_os = "android")) {
             Fault::Harmless => match e.kind() {
                 cpal::ErrorKind::RealtimeDenied => log::warn!("audio stream: {e}"),
                 cpal::ErrorKind::DeviceChanged => {
@@ -319,9 +319,14 @@ enum Fault {
     Fatal,
 }
 
-fn fault(kind: cpal::ErrorKind) -> Fault {
+/// What a stream error means. `android`: on a phone, `AAudio` disconnects a stream whenever the route changes (headphones
+/// in or out, Bluetooth on or off) and cpal reports that as `DeviceNotAvailable`; a phone always has an output, so that
+/// is a stream to reopen on the new route, not a lost device. (Pausing when headphones come out is the playback
+/// service's job, on Android's "becoming noisy" broadcast.) A reopen that fails again at once still counts as lost.
+fn fault(kind: cpal::ErrorKind, android: bool) -> Fault {
     use cpal::ErrorKind as K;
     match kind {
+        K::DeviceNotAvailable if android => Fault::Reopen,
         // Reported *while the stream goes on*: a buffer under- or overrun (a glitch), a refused real-time priority
         // (it plays, with more risk of glitches), and a change of the route that the stream follows by itself.
         K::Xrun | K::RealtimeDenied | K::DeviceChanged => Fault::Harmless,
@@ -408,7 +413,8 @@ mod tests {
     #[test]
     fn a_glitch_the_stream_survives_is_not_a_lost_device() {
         for kind in [K::Xrun, K::RealtimeDenied, K::DeviceChanged] {
-            assert_eq!(fault(kind), Fault::Harmless, "{kind:?}");
+            assert_eq!(fault(kind, false), Fault::Harmless, "{kind:?}");
+            assert_eq!(fault(kind, true), Fault::Harmless, "{kind:?}");
         }
     }
 
@@ -422,13 +428,22 @@ mod tests {
             K::ResourceExhausted,
             K::Other,
         ] {
-            assert_eq!(fault(kind), Fault::Fatal, "{kind:?}");
+            assert_eq!(fault(kind, false), Fault::Fatal, "{kind:?}");
         }
     }
 
     #[test]
     fn a_stream_the_system_wants_reopened_is_not_a_lost_device() {
-        assert_eq!(fault(K::StreamInvalidated), Fault::Reopen);
+        assert_eq!(fault(K::StreamInvalidated, false), Fault::Reopen);
+        assert_eq!(fault(K::StreamInvalidated, true), Fault::Reopen);
+    }
+
+    #[test]
+    fn on_a_phone_a_disconnected_stream_moves_to_the_new_route() {
+        assert_eq!(fault(K::DeviceNotAvailable, true), Fault::Reopen);
+        for kind in [K::HostUnavailable, K::BackendError, K::Other] {
+            assert_eq!(fault(kind, true), Fault::Fatal, "{kind:?}");
+        }
     }
 
     fn spread_into<T: SizedSample>(stereo: &[f32], ch: usize, conv: impl Fn(f32) -> T) -> Vec<T> {
