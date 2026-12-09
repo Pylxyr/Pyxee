@@ -187,6 +187,29 @@ describe('seek bar, keyboard and release', () => {
     expect(input.valueAsNumber).toBe(150_500); // the report arrived: the thumb follows the player again
   });
 
+  it('letting go seeks even when the browser sends no change (let go where it was pressed), and only once', async () => {
+    const { fireEvent } = await import('@testing-library/svelte');
+    show('playing', 0);
+    const seen: number[] = [];
+    const { container, rerender } = render(Seek, { positionMs: 0, durationMs: DUR, onseek: (ms: number) => seen.push(ms) });
+    const input = container.querySelector<HTMLInputElement>('input')!;
+    // Pressed at 0:00, dragged away and back to 0:00: the browser fires input events, then no change.
+    await fireEvent.input(input, { target: { value: '30000' } });
+    await fireEvent.input(input, { target: { value: '0' } });
+    await fireEvent.pointerUp(input);
+    expect(seen).toEqual([0]);
+    // The song plays on: the bar follows it instead of staying held at 0:00.
+    await rerender({ positionMs: 5_000, durationMs: DUR, onseek: (ms: number) => seen.push(ms) });
+    vi.advanceTimersByTime(3100);
+    await Promise.resolve();
+    expect(input.valueAsNumber).toBe(5_000);
+    // A drag that ends with both a pointer up and a change seeks once.
+    await fireEvent.input(input, { target: { value: '90000' } });
+    await fireEvent.pointerUp(input);
+    await fireEvent.change(input, { target: { value: '90000' } });
+    expect(seen).toEqual([0, 90_000]);
+  });
+
   it('lets go after a while when the position never arrives (a failed seek)', async () => {
     const { fireEvent } = await import('@testing-library/svelte');
     show('paused', 10_000);

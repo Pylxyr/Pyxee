@@ -60,6 +60,18 @@
     clearTimeout(holdTimer);
     holdTimer = setTimeout(() => (held = null), HOLD_MAX_MS);
   }
+  // Letting go of the thumb seeks to where it is. Not only on `change`: the browser sends none when the thumb is let go at
+  // the value it had when it was pressed (dragged away and back, or to 0:00 again while the bar still showed 0:00), and
+  // the bar would then stay held there for good, showing 0:00 while the song played on. Whichever comes first seeks;
+  // the others find nothing held.
+  function release() {
+    if (dragging !== null) commit(dragging);
+  }
+  // A change without a drag before it (assistive technology sets the value directly) seeks too, unless the release
+  // above has just sought there.
+  function changed(ms: number) {
+    if (dragging !== null || held !== ms) commit(ms);
+  }
   function onkeydown(e: KeyboardEvent) {
     if (e.ctrlKey || e.altKey || e.metaKey || max <= 0) return;
     const dir = e.key === 'ArrowRight' || e.key === 'ArrowUp' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowDown' ? -1 : 0;
@@ -210,7 +222,10 @@
   style="--pct:{pct}%"
   {onkeydown}
   oninput={(e) => (dragging = e.currentTarget.valueAsNumber)}
-  onchange={(e) => commit(e.currentTarget.valueAsNumber)}
+  onchange={(e) => changed(e.currentTarget.valueAsNumber)}
+  onpointerup={release}
+  onpointercancel={release}
+  onblur={release}
 />
 {/snippet}
 <!-- svelte-ignore a11y_no_static_element_interactions -->

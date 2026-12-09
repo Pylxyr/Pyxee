@@ -344,6 +344,11 @@ input[type='range'].slider:disabled {
 .seek-host.waved input[type='range'].slider.accent:not(.glide)::-webkit-slider-runnable-track {
   background: linear-gradient(to right, var(--accent-fill) var(--pct), var(--wave-dim) var(--pct));
 }
+/* In `glide` the range's own track is transparent and 4 px tall: it gets the waveform's height too, so the playhead (which
+   starts at the track's top) runs exactly over the waveform instead of hanging half below it. */
+.seek-host.waved input[type='range'].slider.glide::-webkit-slider-runnable-track {
+  height: var(--wave-h);
+}
 .seek-host.waved input[type='range'].slider::-webkit-slider-thumb {
   width: 3px;
   height: var(--wave-h);
