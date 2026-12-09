@@ -14,7 +14,7 @@
   import Segmented from '../components/Segmented.svelte';
   import Skeleton from '../components/Skeleton.svelte';
   import Thumb from '../components/Thumb.svelte';
-  import { artistOf, titleOf } from '$lib/format';
+  import { artistOf, count, songs, titleOf } from '$lib/format';
   import TrackList from '../components/TrackList.svelte';
   import TrackRow from '../components/TrackRow.svelte';
   import { withKeys } from '$lib/keys';
@@ -46,7 +46,7 @@
         : search.status === 'ready'
           ? search.items.length === 0
             ? 'Nothing found'
-            : `${search.items.length} ${search.items.length === 1 ? 'result' : 'results'}`
+            : count(search.items.length, 'result')
           : '',
   );
   // Results of the same query stay up, dimmed, while another filter loads.
@@ -85,7 +85,7 @@
       confirm: 'Save',
       run: async (name) => {
         const id = await library.backend!.playlistCreate(name, tracks).catch((e) => Promise.reject(messageOf(e)));
-        snackbar.push(`Saved ${tracks.length} ${tracks.length === 1 ? 'song' : 'songs'} as ${name.trim()}`, { action: { label: 'Open', run: () => nav.openPlaylist(id) } });
+        snackbar.push(`Saved ${songs(tracks.length)} as ${name.trim()}`, { action: { label: 'Open', run: () => nav.openPlaylist(id) } });
       },
     };
   }
@@ -142,7 +142,7 @@
             <Button variant="primary" onclick={() => playList(false)}>Play all</Button>
             <Button onclick={() => playList(true)}>Shuffle</Button>
             <Button onclick={saveList}>Save as playlist</Button>
-            <span class="muted ml-auto">{listTracks.length} {listTracks.length === 1 ? 'song' : 'songs'}</span>
+            <span class="muted ml-auto">{songs(listTracks.length)}</span>
           </div>
         {/if}
         {#if top}

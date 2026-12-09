@@ -5,7 +5,7 @@
   import { player } from '$lib/player.svelte';
   import { snackbar } from '$lib/snackbar.svelte';
   import { messageOf, toSearchError } from '$lib/backend';
-  import { formatSpan } from '$lib/format';
+  import { formatSpan, songs } from '$lib/format';
   import { Loaded } from '$lib/loaded.svelte';
   import { usePageTint } from '$lib/pagetint.svelte';
   import type { AlbumPageDto } from '$lib/bindings/AlbumPageDto';
@@ -34,7 +34,6 @@
     void source.load(() => b.libraryAlbum(key));
   });
 
-  const songs = (n: number) => `${n} ${n === 1 ? 'song' : 'songs'}`;
   const meta = $derived(album ? [album.artist, album.year].filter(Boolean).join(' · ') : null);
   const detail = $derived(album ? [songs(album.songCount), formatSpan(album.durationMs)].filter(Boolean).join(' · ') : null);
 

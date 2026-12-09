@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { titleOf } from '$lib/format';
+  import { songs, titleOf } from '$lib/format';
   import { deletePlaylist } from '$lib/actions';
   import { library } from '$lib/library.svelte';
   import { nav } from '$lib/nav.svelte';
@@ -105,7 +105,7 @@
 <ScrollPage>
   {#snippet header()}
     {#if pl}
-      <PageHeader title={pl.name} meta="{pl.entries.length} {pl.entries.length === 1 ? 'song' : 'songs'}">
+      <PageHeader title={pl.name} meta={songs(pl.entries.length)}>
         {#snippet lead()}
           <Sleeve src={pl?.entries[0]?.track.thumbnail ?? null} seed={`pl:${pl?.id}`} />
         {/snippet}

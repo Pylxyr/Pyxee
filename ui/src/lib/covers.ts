@@ -1,6 +1,5 @@
+import { songs } from './format';
 import type { CoverRefreshDto } from './bindings/CoverRefreshDto';
-
-const songs = (n: number) => `${n} ${n === 1 ? 'song' : 'songs'}`;
 
 /** What Library says when Refresh covers has finished. */
 export function coverRefreshMessage(r: CoverRefreshDto): string {

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { songs } from '$lib/format';
   import Select from './Select.svelte';
   import { library } from '$lib/library.svelte';
   import { snackbar } from '$lib/snackbar.svelte';
@@ -69,7 +70,7 @@
       {#if cache.limitMb === 0}
         Nothing is kept.
       {:else}
-        {cache.songs} {cache.songs === 1 ? 'song' : 'songs'} kept, {size(cache.usedMb)} of {size(cache.limitMb)}.
+        {songs(cache.songs)} kept, {size(cache.usedMb)} of {size(cache.limitMb)}.
       {/if}
     </p>
     <!-- Lyrics can be kept while no song is (a file's lyrics, say), so only "Off", which keeps neither, has nothing to remove. -->

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { songs } from '$lib/format';
   import { library } from '$lib/library.svelte';
   import { nav } from '$lib/nav.svelte';
   import { messageOf } from '$lib/backend';
@@ -44,7 +45,7 @@
           <Thumb src={p.thumbnail} seed={`pl:${p.id}`} size={40} rounded="r-sm" />
           <span class="min-w-0 flex-1">
             <span class="trow-title block">{p.name}</span>
-            <span class="trow-artist block">{p.trackCount} {p.trackCount === 1 ? 'song' : 'songs'}</span>
+            <span class="trow-artist block">{songs(p.trackCount)}</span>
           </span>
         </MenuItem>
       </li>

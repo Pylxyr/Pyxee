@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { songs } from '$lib/format';
   import { availability } from '$lib/availability.svelte';
   import { local } from '$lib/local.svelte';
   import { library } from '$lib/library.svelte';
@@ -34,7 +35,6 @@
     availability.reset();
   });
 
-  const songs = (n: number) => `${n} ${n === 1 ? 'song' : 'songs'}`;
   const status = $derived(
     info.scanning ? `${isPhone() ? 'Reading your music' : 'Reading your folders'}… ${songs(info.trackCount)} so far` : songs(info.trackCount),
   );

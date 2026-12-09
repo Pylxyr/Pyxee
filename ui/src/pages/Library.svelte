@@ -7,7 +7,7 @@
   import { messageOf } from '$lib/backend';
   import { newPlaylist, openPlaylistMenu } from '$lib/actions';
   import { coverRefresh } from '$lib/coverrefresh.svelte';
-  import { formatSpan, groupByDay } from '$lib/format';
+  import { count, formatSpan, groupByDay, songs } from '$lib/format';
   import { coverColorsOf } from '$lib/covercolors.svelte';
   import { heroTones } from '$lib/color';
   import { Loaded } from '$lib/loaded.svelte';
@@ -62,14 +62,12 @@
   const days = $derived(groupByDay(history, (h) => h.playedAt, Date.now()));
   // History reads as a diary: each play is stamped with the time of day it happened.
   const clock = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
-  const plays = (n: number) => `${n} ${n === 1 ? 'play' : 'plays'}`;
 
   // Liked songs open on a crate: the newest likes fanned out like sleeves, the band washed in the top one's colour.
   const crate = $derived(liked.slice(0, 4));
   const likedSpan = $derived(formatSpan(liked.reduce((sum, t) => sum + (t.durationMs ?? 0), 0)));
   const crateColors = coverColorsOf(() => liked[0]?.thumbnail ?? null);
   const crateTone = $derived(crateColors.value ? heroTones(crateColors.value).a : null);
-  const songs = (n: number) => `${n} ${n === 1 ? 'song' : 'songs'}`;
 
   let spotifyOpen = $state(false);
   let linkOpen = $state(false);
@@ -204,13 +202,13 @@
       <EmptyState icon="music" title="No history yet" text="Songs you listen to for a while are listed here." />
     {:else}
       <div class="toolbar">
-        <span class="muted">{library.snapshot.historyCount} {library.snapshot.historyCount === 1 ? 'play' : 'plays'}</span>
+        <span class="muted">{count(library.snapshot.historyCount, 'play')}</span>
         <Button class="ml-auto" onclick={refreshCovers} disabled={refreshingCovers} aria-busy={refreshingCovers} title="Give every saved song the cover of the artist's own release, and find its album">{refreshingCovers ? 'Refreshing covers…' : 'Refresh covers'}</Button>
         <Button onclick={clearHistory}>Clear history</Button>
       </div>
       <div class="diary">
         {#each days as g, gi (g.label)}
-          <SectionHead count={plays(g.items.length)}>{g.label}</SectionHead>
+          <SectionHead count={count(g.items.length, 'play')}>{g.label}</SectionHead>
           <TrackList label="Played {g.label}" head={gi === 0}>
             {#each withKeys(g.items, (h) => `${h.playedAt}-${h.track.key}`) as r (r.key)}
               <TrackRow track={r.item.track} stamp={clock.format(r.item.playedAt)} onplay={() => player.playTracks([r.item.track])} />

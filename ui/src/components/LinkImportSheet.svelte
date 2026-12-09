@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { songs } from '$lib/format';
   import { onMount } from 'svelte';
   import { library } from '$lib/library.svelte';
   import { nav } from '$lib/nav.svelte';
@@ -45,7 +46,6 @@
     };
   });
 
-  const songs = (n: number) => `${n} ${n === 1 ? 'song' : 'songs'}`;
 
   async function run(e: SubmitEvent) {
     e.preventDefault();

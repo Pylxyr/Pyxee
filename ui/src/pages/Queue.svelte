@@ -8,7 +8,7 @@
   import { reorder } from '$lib/reorder';
   import { focusNeighbour } from '$lib/focus';
   import { flipList } from '$lib/flip';
-  import { artistOf, formatSpan, formatTime, titleOf } from '$lib/format';
+  import { artistOf, formatSpan, formatTime, songs, titleOf } from '$lib/format';
   import { markListChange } from '$lib/motion';
   import Button from '../components/Button.svelte';
   import EditableRow from '../components/EditableRow.svelte';
@@ -85,7 +85,7 @@
 
 <ScrollPage>
   {#snippet header()}
-    <PageHeader title="Queue" meta="{queue.length} {queue.length === 1 ? 'song' : 'songs'}" detail={total || null}>
+    <PageHeader title="Queue" meta={songs(queue.length)} detail={total || null}>
       {#snippet actions()}
         <Button aria-pressed={prefs.hideUpcoming} title="Veil the songs still to come, so a radio or a shuffle stays a surprise" onclick={() => prefs.setHideUpcoming(!prefs.hideUpcoming)}>Hide what's next</Button>
         <Button disabled={queue.length === 0} onclick={saveAsPlaylist}>Save as playlist</Button>
@@ -163,7 +163,7 @@
           </div>
           <p class="t-caption muted nums queue-now-time">{formatTime(player.positionMs)} / {player.durationMs ? formatTime(player.durationMs) : '--:--'}</p>
           <dl class="queue-stats">
-            <div><dt>Up next</dt><dd>{upNext.length} {upNext.length === 1 ? 'song' : 'songs'}</dd></div>
+            <div><dt>Up next</dt><dd>{songs(upNext.length)}</dd></div>
             {#if left}<div><dt>Left to play</dt><dd>{left}</dd></div>{/if}
             {#if ends !== null && player.isPlaying}<div><dt>Ends at</dt><dd>{clock.format(Date.now() + ends)}</dd></div>{/if}
           </dl>

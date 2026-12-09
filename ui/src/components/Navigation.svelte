@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { songs } from '$lib/format';
   import { untrack } from 'svelte';
   import { nav, type LibraryTab } from '$lib/nav.svelte';
   import { DESTINATIONS } from '$lib/destinations';
@@ -45,7 +46,7 @@
   });
   const size = (mb: number) => (mb >= 1024 ? `${+(mb / 1024).toFixed(1)} GB` : `${mb} MB`);
   const keptLine = $derived(
-    !cache ? '' : cache.limitMb === 0 ? 'Off' : `${cache.songs} ${cache.songs === 1 ? 'song' : 'songs'} · ${size(cache.usedMb)}`,
+    !cache ? '' : cache.limitMb === 0 ? 'Off' : `${songs(cache.songs)} · ${size(cache.usedMb)}`,
   );
   const keptShare = $derived(cache && cache.limitMb > 0 ? Math.min(1, cache.usedMb / cache.limitMb) : 0);
 
@@ -104,7 +105,7 @@
                 <span class="side-pl-art side-shelf-art" data-shelf={sh.tab}><Icon name={sh.icon} size={18} fill={sh.tab === 'liked'} /></span>
                 <span class="side-pl-text">
                   <span class="side-pl-name">{sh.label}</span>
-                  {#if sh.tab === 'liked'}<span class="side-pl-sub nums">{likedCount} {likedCount === 1 ? 'song' : 'songs'}</span>{/if}
+                  {#if sh.tab === 'liked'}<span class="side-pl-sub nums">{songs(likedCount)}</span>{/if}
                 </span>
               </button>
             </li>
@@ -113,7 +114,7 @@
             <li oncontextmenu={(e) => openPlaylistMenu(p, { event: e })}>
               <button class="side-pl" title={p.name} aria-current={nav.route === 'playlist' && nav.playlistId === p.id ? 'page' : undefined} onclick={() => nav.openPlaylist(p.id)}>
                 <span class="side-pl-art"><Thumb src={p.thumbnail} seed={`playlist:${p.id}`} size={40} fill rounded="r-sm" /></span>
-                <span class="side-pl-text"><span class="side-pl-name" dir="auto">{p.name}</span><span class="side-pl-sub nums">{p.trackCount} {p.trackCount === 1 ? 'song' : 'songs'}</span></span>
+                <span class="side-pl-text"><span class="side-pl-name" dir="auto">{p.name}</span><span class="side-pl-sub nums">{songs(p.trackCount)}</span></span>
               </button>
             </li>
           {/each}

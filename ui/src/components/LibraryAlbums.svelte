@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { count } from '$lib/format';
   import { library } from '$lib/library.svelte';
   import { local } from '$lib/local.svelte';
   import { nav } from '$lib/nav.svelte';
@@ -48,7 +49,6 @@
     { id: 'device', label: 'On this device' },
   ];
 
-  const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
   const subtitle = (a: (typeof albums)[number]) => [a.artist, a.year].filter(Boolean).join(' · ');
 </script>
 

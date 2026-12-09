@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { songs } from '$lib/format';
   import { tick } from 'svelte';
   import { layers } from '$lib/layers.svelte';
   import { nav } from '$lib/nav.svelte';
@@ -51,7 +52,6 @@
     items[(to + items.length) % items.length]?.focus();
   }
 
-  const songs = (n: number) => `${n} ${n === 1 ? 'song' : 'songs'}`;
 </script>
 
 {#if popup && p?.at}

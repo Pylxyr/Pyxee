@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { artistOf, formatProgress, formatTime, hueFor, titleOf } from './format';
+import { artistOf, count, formatProgress, formatTime, hueFor, songs, titleOf } from './format';
 
 describe('formatTime', () => {
   it('formats minutes and seconds', () => {
@@ -50,5 +50,16 @@ describe('titleOf and artistOf', () => {
     expect(titleOf({ title: '' })).toBe('Untitled');
     expect(titleOf({ title: '   ' })).toBe('Untitled');
     expect(artistOf({ artist: '' })).toBe('Unknown artist');
+  });
+});
+
+describe('count', () => {
+  it('puts the noun in the plural unless the count is one', () => {
+    expect(count(0, 'song')).toBe('0 songs');
+    expect(count(1, 'song')).toBe('1 song');
+    expect(count(2, 'play')).toBe('2 plays');
+    expect(count(3, 'saved song does', 'saved songs do')).toBe('3 saved songs do');
+    expect(songs(1)).toBe('1 song');
+    expect(songs(12)).toBe('12 songs');
   });
 });
