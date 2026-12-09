@@ -1,9 +1,12 @@
 import type { LibraryBackend } from './backend';
 import type { LocalLibraryDto } from './bindings/LocalLibraryDto';
 
-const EMPTY: LocalLibraryDto = { revision: 0, folders: [], trackCount: 0, scanning: false, unreachable: [] };
+const EMPTY: LocalLibraryDto = { revision: 0, folders: [], trackCount: 0, scanning: false, unreachable: [], picked: [], musicAccess: null };
 
-/** The songs on this PC at a glance: the chosen folders and where the scan of them stands. The songs are asked for by the page. */
+/**
+ * The songs on this device at a glance: the chosen folders (on Android, the permission to the phone's music and the files
+ * added from the picker) and where the scan stands. The songs are asked for by the page.
+ */
 export class LocalStore {
   info = $state<LocalLibraryDto>(EMPTY);
   ready = $state(false);

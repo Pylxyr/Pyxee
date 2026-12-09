@@ -245,9 +245,10 @@ pub async fn playlist_export(app: AppHandle, id: i64) -> Result<Option<String>, 
     let songs: Vec<TrackDto> = playlist.entries.iter().map(|e| e.track.clone()).collect();
     let (text, skipped) = export_text(&playlist.name, &songs)?;
     if skipped == songs.len() {
-        return Err(
-            "No song of this playlist can be exported: songs on this PC are left out.".into(),
-        );
+        return Err(format!(
+            "No song of this playlist can be exported: songs on {} are left out.",
+            crate::THIS_DEVICE
+        ));
     }
     let file_name = format!("{}.json", file_stem(&playlist.name));
     let Some(picked) = picker::save(&app, "Save the playlist", file_name, &PLAYLIST_FILE).await?
@@ -255,7 +256,7 @@ pub async fn playlist_export(app: AppHandle, id: i64) -> Result<Option<String>, 
         return Ok(None);
     };
     if !is_local(&picked.path) {
-        return Err("Choose a place on this PC.".into());
+        return Err(format!("Choose a place on {}.", crate::THIS_DEVICE));
     }
     let shown = picked.name;
     let path = picked.path;
@@ -269,7 +270,7 @@ pub async fn playlist_export(app: AppHandle, id: i64) -> Result<Option<String>, 
     let kept = songs.len() - skipped;
     let noun = if kept == 1 { "song" } else { "songs" };
     let left_out = if skipped > 0 {
-        format!(" {skipped} on this PC left out.")
+        format!(" {skipped} on {} left out.", crate::THIS_DEVICE)
     } else {
         String::new()
     };
@@ -292,7 +293,7 @@ pub async fn playlist_import(app: AppHandle) -> Result<Option<ImportedPlaylistDt
         return Ok(None);
     };
     if !is_local(&picked.path) {
-        return Err("Choose a file on this PC.".into());
+        return Err(format!("Choose a file on {}.", crate::THIS_DEVICE));
     }
     let stem = Path::new(&picked.name)
         .file_stem()

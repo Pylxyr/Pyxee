@@ -8,7 +8,7 @@ describe('guessOs', () => {
   });
 
   it('does not take Android for Linux, and says other for anything else', () => {
-    expect(guessOs('Mozilla/5.0 (Linux; Android 14)')).toBe('other');
+    expect(guessOs('Mozilla/5.0 (Linux; Android 14)')).toBe('android');
     expect(guessOs('Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0)')).toBe('other');
   });
 });

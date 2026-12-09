@@ -333,6 +333,82 @@ fn skipping_stops_the_old_audio_and_the_old_track_never_returns() {
 }
 
 #[test]
+fn on_a_metered_connection_the_next_song_waits_until_ahead_is_allowed() {
+    let first_url = serve(
+        make_wav(30),
+        0,
+        Arc::new(AtomicBool::new(true)),
+        Duration::ZERO,
+    );
+    let asked_next = Arc::new(AtomicUsize::new(0));
+    let asked = Arc::clone(&asked_next);
+    let mut r = Rig::new(TestSource {
+        related: Vec::new(),
+        resolve: Box::new(move |k| match k {
+            "yt:meteredfirst" => Ok(StreamInfo {
+                url: first_url.clone(),
+                ext: "wav".into(),
+                ..Default::default()
+            }),
+            other => {
+                asked.fetch_add(1, Ordering::SeqCst);
+                LocalSource.resolve_stream(other)
+            }
+        }),
+    });
+    let fetch_ahead = pyxee_shell::fetch_ahead::FetchAhead::new();
+    fetch_ahead.set_metered(true);
+    r.engine.set_fetch_ahead(fetch_ahead.clone());
+    r.speed = 1.0;
+    r.cmd(Command::SetAutoplay(false));
+    let mut first = Track::new("yt:meteredfirst", "Long first", "x");
+    first.duration_ms = Some(30_000);
+    r.cmd(Command::PlayTracks {
+        tracks: vec![first, file_track("a_44k.flac")],
+        start: 0,
+    });
+    assert!(r.run_until(10, |r| r.snapshot().audible.is_some()));
+    // Long enough for a prefetch to have been asked for and finished, had it run.
+    r.run_until(2, |_| false);
+    assert_eq!(
+        asked_next.load(Ordering::SeqCst),
+        0,
+        "nothing was opened ahead"
+    );
+    assert!(r.shared.prefetches.lock().unwrap().is_empty());
+    // Back on Wi-Fi: the waiting prefetch runs by itself.
+    fetch_ahead.set_metered(false);
+    assert!(
+        r.run_until(10, |r| !r.shared.prefetches.lock().unwrap().is_empty()),
+        "the prefetch did not start once allowed"
+    );
+    assert_eq!(*r.shared.prefetches.lock().unwrap(), vec!["ok".to_string()]);
+    assert_eq!(asked_next.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn on_a_metered_connection_the_next_song_is_opened_when_it_is_reached() {
+    let mut r = Rig::new(LocalSource);
+    let fetch_ahead = pyxee_shell::fetch_ahead::FetchAhead::new();
+    fetch_ahead.set_metered(true);
+    r.engine.set_fetch_ahead(fetch_ahead);
+    r.cmd(Command::SetAutoplay(false));
+    r.cmd(Command::PlayTracks {
+        tracks: vec![file_track("a_44k.flac"), file_track("a_44k.flac")],
+        start: 0,
+    });
+    let ids = r.entry_ids();
+    assert!(r.run_until(10, |r| r.snapshot().audible.map(|i| i.0) == Some(ids[0])));
+    r.cmd(Command::Next);
+    assert!(
+        r.run_until(10, |r| r.snapshot().audible.map(|i| i.0) == Some(ids[1])),
+        "the next song still plays, opened when it is reached: {:?}",
+        r.snapshot()
+    );
+    assert!(r.shared.prefetches.lock().unwrap().is_empty());
+}
+
+#[test]
 fn skipping_to_the_prefetched_song_starts_it_at_once_without_opening_it_again() {
     // Three requests are what opening and playing this song takes once (the probe and one chunk, with one to spare).
     // After that the server refuses everything, as an expired address does: a skip that opened the song again would

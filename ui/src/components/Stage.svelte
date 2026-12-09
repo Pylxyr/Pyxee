@@ -3,6 +3,7 @@
   import { veilOf } from '$lib/revealed.svelte';
   import { player, describeFailure } from '$lib/player.svelte';
   import { nav } from '$lib/nav.svelte';
+  import { thisDevice } from '$lib/platform.svelte';
   import { openByDrag } from '$lib/sheet';
   import { artistOf, formatTime, titleOf } from '$lib/format';
   import { flipList } from '$lib/flip';
@@ -186,7 +187,7 @@
           <div class="lane-about face-in" data-scroll>
             <p class="lane-about-name" dir="auto">{artistOf(entry.track)}</p>
             {#if isLocalKey(entry.track.key)}
-              <p class="lane-about-text">A song from this PC: there is nothing to look up about it.</p>
+              <p class="lane-about-text">A song from {thisDevice()}: there is nothing to look up about it.</p>
             {:else if aboutNow?.about}
               <p class="lane-about-text" dir="auto">{aboutNow.about}</p>
               <button class="btn-link" onclick={openArtist}>Go to {aboutNow.name}</button>

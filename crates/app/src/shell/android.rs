@@ -21,7 +21,6 @@ use pyxee_shell::media_session::{
 use pyxee_shell::power::NetState;
 use pyxee_shell::progress::Phase;
 use serde::Serialize;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
@@ -41,8 +40,6 @@ static WORKER: OnceLock<Mutex<Sender<Job>>> = OnceLock::new();
 static SYNC: Mutex<Option<SessionSync>> = Mutex::new(None);
 /// The clock the session's positions are measured against.
 static CLOCK: OnceLock<Instant> = OnceLock::new();
-/// Whether the phone's network is metered (mobile data, a hotspot), as last reported. Read by `metered`.
-static METERED: AtomicBool = AtomicBool::new(false);
 
 enum Job {
     /// Register for the system's events (once, first).
@@ -184,7 +181,7 @@ fn on_event(app: &AppHandle, event: SystemEvent) {
             metered,
             id,
         } => {
-            METERED.store(metered, Ordering::Relaxed);
+            app.state::<AppState>().fetch_ahead.set_metered(metered);
             let _ = app.emit(NETWORK_EVENT, NetworkDto { online, metered });
             super::power::on_network(
                 app,

@@ -1,6 +1,13 @@
 //! The Tauri program: the desktop window (Windows, Linux) and the Android app. `main.rs` starts it on the desktop; on
 //! Android the activity calls [`run`] through `tauri::mobile_entry_point`.
 
+/// What the listener calls the device, in messages about the songs and files on it.
+pub(crate) const THIS_DEVICE: &str = if cfg!(mobile) {
+    "this phone"
+} else {
+    "this PC"
+};
+
 mod analyzer;
 mod audio_cache;
 mod backdrop_video;
@@ -320,6 +327,7 @@ pub fn run() {
                 volume: pyxee_audio::pipeline::Volume::default(),
                 crossfade: pyxee_audio::pipeline::Crossfade::default(),
                 leveling: leveling::Leveling::default(),
+                fetch_ahead: pyxee_shell::fetch_ahead::FetchAhead::new(),
                 #[cfg(desktop)]
                 ytdlp: ytdlp_switch,
                 eq: pyxee_audio::eq::EqControl::default(),
@@ -473,6 +481,7 @@ pub fn run() {
             commands::set_volume,
             commands::set_crossfade,
             commands::set_automix,
+            commands::set_fetch_ahead_on_metered,
             commands::set_leveling,
             commands::set_level_target,
             #[cfg(desktop)]

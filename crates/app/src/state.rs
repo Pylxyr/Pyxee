@@ -29,6 +29,9 @@ pub struct AppState {
     pub crossfade: pyxee_audio::pipeline::Crossfade,
     /// Whether loud songs are turned down to a common level, read by the audio engine.
     pub leveling: crate::leveling::Leveling,
+    /// Whether the next song may be downloaded and songs measured ahead of time: not on a metered connection unless
+    /// the listener allowed it (see `pyxee_shell::fetch_ahead`). Read by the audio engine.
+    pub fetch_ahead: pyxee_shell::fetch_ahead::FetchAhead,
     /// Whether a yt-dlp that is found may be run (Settings > Updates > Use yt-dlp), read by the music source. Off until
     /// the UI says otherwise, so a yt-dlp left over from an older install is never started on its own.
     #[cfg(desktop)]

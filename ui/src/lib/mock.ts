@@ -1,3 +1,4 @@
+import type { NetworkDto } from './backend';
 import type { WindowTint } from './color';
 import type { Backend } from './backend';
 import { MockLibrary } from './mock-library';
@@ -149,6 +150,14 @@ export class MockBackend extends MockLibrary implements Backend {
   /** The last automix choice the UI sent. */
   automix = false;
   async setAutomix(on: boolean) { this.automix = on; }
+  /** The last fetch-ahead-on-metered choice the UI sent. */
+  fetchAheadOnMetered = false;
+  async setFetchAheadOnMetered(on: boolean) { this.fetchAheadOnMetered = on; }
+  /** A phone's network: `?metered=1` in the address previews mobile data. */
+  async onNetwork(cb: (n: NetworkDto) => void) {
+    if (typeof location !== 'undefined' && new URLSearchParams(location.search).get('metered') === '1') cb({ online: true, metered: true });
+    return () => {};
+  }
   /** The last volume levelling choice the UI sent. */
   leveling = true;
   async setLeveling(on: boolean) { this.leveling = on; }

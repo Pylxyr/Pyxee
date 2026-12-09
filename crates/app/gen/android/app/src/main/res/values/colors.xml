@@ -2,6 +2,6 @@
 <resources>
     <!-- The logo's cream (docs/icon.md). -->
     <color name="ic_launcher_background">#F2EDE2</color>
-    <!-- The page's own background (ui/src/app.css `--bg`), shown before the page has drawn. -->
+    <!-- The page's own background (the bg colour of ui/src/app.css), shown before the page has drawn. -->
     <color name="window_background">#F5F2EC</color>
 </resources>

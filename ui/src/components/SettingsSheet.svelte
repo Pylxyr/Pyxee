@@ -10,7 +10,7 @@
   import { CROSSFADE_SECONDS, prefs, LEVEL_TARGETS } from '$lib/prefs.svelte';
   import { UI_SCALES, type UiScale } from '$lib/uiscale';
   import { hasOwnWindow } from '$lib/windowControls';
-  import { platform } from '$lib/platform.svelte';
+  import { isPhone, platform, thisDevice } from '$lib/platform.svelte';
   import { snackbar } from '$lib/snackbar.svelte';
   import { needle } from '$lib/needle';
   import { MOTION, motionMs, motionPx } from '$lib/motion';
@@ -51,21 +51,33 @@
   });
 
   // Settings is a panel with a list of categories on its side (above it in a narrow window); one category shows at a time.
-  const TABS: { id: SettingsTab; label: string; icon: string; blurb: string }[] = [
+  // On a phone there is no tray, start-up, toast, Discord, output device or self-updater (the system and the APK from
+  // GitHub take care of those), so their settings are not shown at all.
+  const phone = $derived(isPhone());
+  const TABS = $derived<{ id: SettingsTab; label: string; icon: string; blurb: string }[]>([
     { id: 'appearance', label: 'Appearance', icon: 'palette', blurb: 'Theme, colors and size' },
     { id: 'layout', label: 'Layout', icon: 'layout', blurb: 'Corners, surfaces, panels and the home page' },
-    { id: 'playback', label: 'Playback', icon: 'music', blurb: 'Output device, crossfade, volume, equalizer and SponsorBlock' },
-    { id: 'system', label: platform.os === 'windows' ? 'Windows' : 'System', icon: 'monitor', blurb: 'Tray, notifications and sleep timer' },
-    { id: 'connections', label: 'Connections', icon: 'plug', blurb: 'Discord, Last.fm and Spotify import' },
+    {
+      id: 'playback',
+      label: 'Playback',
+      icon: 'music',
+      blurb: phone ? 'Crossfade, volume, equalizer and SponsorBlock' : 'Output device, crossfade, volume, equalizer and SponsorBlock',
+    },
+    phone
+      ? { id: 'system', label: 'Phone', icon: 'monitor', blurb: 'Mobile data and sleep timer' }
+      : { id: 'system', label: platform.os === 'windows' ? 'Windows' : 'System', icon: 'monitor', blurb: 'Tray, notifications and sleep timer' },
+    { id: 'connections', label: 'Connections', icon: 'plug', blurb: phone ? 'Last.fm and Spotify import' : 'Discord, Last.fm and Spotify import' },
     { id: 'updates', label: 'Updates', icon: 'refresh', blurb: 'Pyxee and its tools' },
     { id: 'diagnostics', label: 'Diagnostics', icon: 'bug', blurb: 'The log file' },
-  ];
-  const tabs = $derived(TABS.filter((t) => (t.id === 'updates' ? backend !== null : t.id === 'diagnostics' ? logInfo?.enabled === true : true)));
+  ]);
+  const tabs = $derived(
+    TABS.filter((t) => (t.id === 'updates' ? backend !== null && !phone : t.id === 'diagnostics' ? logInfo?.enabled === true : true)),
+  );
   const tab = $derived(tabs.find((t) => t.id === nav.settingsTab) ?? tabs[0]!);
 
   // "Find a setting": the categories narrow to those holding a setting with those words; Enter opens the first.
   let find = $state('');
-  const shown = $derived(find.trim() ? tabs.filter((t) => settingMatches(t.id, t.label, t.blurb, find)) : tabs);
+  const shown = $derived(find.trim() ? tabs.filter((t) => settingMatches(t.id, t.label, t.blurb, find, phone)) : tabs);
   function findKeys(e: KeyboardEvent) {
     if (e.key === 'Enter' && shown[0]) nav.settingsTab = shown[0].id;
     else if (e.key === 'Escape' && find) {
@@ -200,7 +212,7 @@
             />
             <Toggle
               label="Even out the volume"
-              hint="Brings songs to a common loudness, so the next one is not suddenly louder or quieter. Pyxee measures each song as it loads (EBU R128) and remembers the result. Until then it goes by what YouTube states, or the ReplayGain tag of a file on this PC. A quiet song is turned up only as far as its peaks leave room, so nothing clips."
+              hint={`Brings songs to a common loudness, so the next one is not suddenly louder or quieter. Pyxee measures each song as it loads (EBU R128) and remembers the result. Until then it goes by what YouTube states, or the ReplayGain tag of a file on ${thisDevice()}. A quiet song is turned up only as far as its peaks leave room, so nothing clips.`}
               checked={prefs.leveling}
               onchange={(on) => prefs.setLeveling(on)}
             />
@@ -217,13 +229,14 @@
                 <span class="mt-1 block">Normal matches what most streaming services play at. Quieter targets keep more of the difference between a song's soft and loud parts.</span>
               </div>
             {/if}
-            <OutputDevice />
+            {#if !phone}<OutputDevice />{/if}
           </section>
           <EqSection />
           <TuneSection />
           <SponsorBlockSection />
         {:else if tab.id === 'system'}
           <section class="settings-section" aria-label={tab.label}>
+            {#if !phone}
             <Toggle
               label="Keep playing in the tray when the window is closed"
               hint={platform.os === 'linux' ? 'Needs a tray on your desktop: KDE Plasma has one, GNOME needs the "AppIndicator and KStatusNotifierItem Support" extension. Without a tray, closing the window leaves no way back to it except starting Pyxee again.' : undefined}
@@ -239,6 +252,15 @@
               />
               <Toggle label="Clicking the Pyxee tray icon opens the mini controls (otherwise it opens the window)" checked={shellSettings.settings.flyoutOnClick} onchange={(on) => shellSettings.update({ flyoutOnClick: on })} />
             {/if}
+            {/if}
+            {#if phone}
+              <Toggle
+                label="Fetch ahead on mobile data"
+                hint="Downloads the next song before it starts, measures songs for automix and even volume, and plays music videos behind Now Playing, also on mobile data or a hotspot. Off, these wait for Wi-Fi: the next song then loads when it starts. The song you are listening to always plays."
+                checked={prefs.fetchAheadOnMetered}
+                onchange={(on) => prefs.setFetchAheadOnMetered(on)}
+              />
+            {/if}
             {#if shellSettings.error}<p class="accent-text px-3" role="alert">Could not save that setting ({shellSettings.error}).</p>{/if}
             <button class="menu-item justify-between" onclick={() => { nav.themeSheetOpen = false; nav.sleepSheetOpen = true; }}>
               <span>Sleep timer</span><span class="muted">{sleepLabel(sleep.status)}</span>
@@ -246,12 +268,14 @@
           </section>
         {:else if tab.id === 'connections'}
           <section class="settings-section" aria-label="Connections">
-            <Toggle
-              label="Show what I'm playing on Discord"
-              hint={'Shows "Listening to Pyxee" with the current song in the Discord desktop app, while it is running.'}
-              checked={shellSettings.settings.discordPresence}
-              onchange={(on) => shellSettings.update({ discordPresence: on })}
-            />
+            {#if !phone}
+              <Toggle
+                label="Show what I'm playing on Discord"
+                hint={'Shows "Listening to Pyxee" with the current song in the Discord desktop app, while it is running.'}
+                checked={shellSettings.settings.discordPresence}
+                onchange={(on) => shellSettings.update({ discordPresence: on })}
+              />
+            {/if}
             <Toggle
               label="Scrobble what I play to Last.fm"
               hint="Sends the songs you listen to, and the one playing now, to your Last.fm account. The first time, your browser opens so you can allow Pyxee."
@@ -275,7 +299,7 @@
             <p class="well t-caption mt-2 select-all break-all" data-testid="log-path">{logInfo.file}</p>
             {#if logInfo.error}<p class="accent-text mt-1" role="alert">{logInfo.error}</p>{/if}
             <div class="mt-2 flex gap-2">
-              <Button variant="primary" size="sm" onclick={() => backend?.openLogFolder().catch((e) => snackbar.push(messageOf(e)))}>Open log folder</Button>
+              {#if !phone}<Button variant="primary" size="sm" onclick={() => backend?.openLogFolder().catch((e) => snackbar.push(messageOf(e)))}>Open log folder</Button>{/if}
               <Button size="sm" onclick={copyLogPath}>Copy path</Button>
             </div>
           </section>
