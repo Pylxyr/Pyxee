@@ -1,19 +1,32 @@
-<?xml version="1.0" encoding="utf-8"?><!--
-   Sample data extraction rules file; uncomment and customize as necessary.
-   See https://developer.android.com/about/versions/12/backup-restore#xml-changes
-   for details.
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Android 12+ (API 31): what Auto Backup (cloud) and a device-to-device transfer take along.
+
+  An allowlist: only what is named here goes. Anything the engine or the app adds later (a sign-in token, a log, an
+  index of cached files) stays on the phone until it is listed here on purpose.
+
+  Taken: the library (liked songs, playlists, history), with SQLite's WAL and shared-memory files so the database is
+  restored as it was; and the session (the queue and where playback was).
+
+  Left behind:
+  - The cache folder (kept songs, lyrics, measurements) and everything in it: Android never backs it up.
+  - audio-cache.json: the index of the kept songs, which are not restored with it.
+  - logs/: debug builds only, and a log stays on the phone.
+  - Shared preferences: what the app has asked already (notifications) belongs to this phone's permissions.
+  - Secrets: none are kept in files; sign-ins will live in the Android Keystore, which never leaves the phone.
+  Keep backup_rules.xml (Android 11 and older) the same.
 -->
 <data-extraction-rules>
     <cloud-backup>
-        <!-- TODO: Use <include> and <exclude> to control what is backed up.
-        <include .../>
-        <exclude .../>
-        -->
+        <include domain="file" path="library.db" />
+        <include domain="file" path="library.db-wal" />
+        <include domain="file" path="library.db-shm" />
+        <include domain="file" path="session.json" />
     </cloud-backup>
-    <!--
     <device-transfer>
-        <include .../>
-        <exclude .../>
+        <include domain="file" path="library.db" />
+        <include domain="file" path="library.db-wal" />
+        <include domain="file" path="library.db-shm" />
+        <include domain="file" path="session.json" />
     </device-transfer>
-    -->
 </data-extraction-rules>
