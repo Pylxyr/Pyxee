@@ -1,7 +1,7 @@
 name: Check Android key
 
-# Checks the Android release key in the repository secrets (PYXEE_ANDROID_KEYSTORE_BASE64, _PASSWORD, _KEY_ALIAS,
-# _KEY_PASSWORD) in about a minute, without building anything, and says what is wrong with it if it cannot sign
+# Checks the Android release key in the repository secrets (PYXEE_ANDROID_KEYSTORE_BASE64, _PASSWORD and
+# _KEY_PASSWORD; the alias is the PYXEE_ANDROID_KEY_ALIAS variable, `pyxee` when unset) in about a minute, without building anything, and says what is wrong with it if it cannot sign
 # (scripts/android/release-key.sh). Run it after setting or changing those secrets, before cutting a release.
 
 on:
@@ -25,6 +25,6 @@ jobs:
           REQUIRE_KEY: true
           KEYSTORE_BASE64: ${{ secrets.PYXEE_ANDROID_KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.PYXEE_ANDROID_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.PYXEE_ANDROID_KEY_ALIAS }}
+          KEY_ALIAS: ${{ vars.PYXEE_ANDROID_KEY_ALIAS || 'pyxee' }}
           KEY_PASSWORD: ${{ secrets.PYXEE_ANDROID_KEY_PASSWORD }}
         run: scripts/android/release-key.sh

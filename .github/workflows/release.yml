@@ -57,9 +57,6 @@ on:
       PYXEE_ANDROID_KEYSTORE_PASSWORD:
         description: "Password of that keystore"
         required: false
-      PYXEE_ANDROID_KEY_ALIAS:
-        description: "Alias of the signing key in it"
-        required: false
       PYXEE_ANDROID_KEY_PASSWORD:
         description: "Password of that key"
         required: false
@@ -327,7 +324,6 @@ jobs:
     secrets:
       PYXEE_ANDROID_KEYSTORE_BASE64: ${{ secrets.PYXEE_ANDROID_KEYSTORE_BASE64 }}
       PYXEE_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.PYXEE_ANDROID_KEYSTORE_PASSWORD }}
-      PYXEE_ANDROID_KEY_ALIAS: ${{ secrets.PYXEE_ANDROID_KEY_ALIAS }}
       PYXEE_ANDROID_KEY_PASSWORD: ${{ secrets.PYXEE_ANDROID_KEY_PASSWORD }}
 
   tag:

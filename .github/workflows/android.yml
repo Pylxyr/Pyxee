@@ -34,7 +34,6 @@ jobs:
     secrets:
       PYXEE_ANDROID_KEYSTORE_BASE64: ${{ secrets.PYXEE_ANDROID_KEYSTORE_BASE64 }}
       PYXEE_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.PYXEE_ANDROID_KEYSTORE_PASSWORD }}
-      PYXEE_ANDROID_KEY_ALIAS: ${{ secrets.PYXEE_ANDROID_KEY_ALIAS }}
       PYXEE_ANDROID_KEY_PASSWORD: ${{ secrets.PYXEE_ANDROID_KEY_PASSWORD }}
 
   # An x86_64 emulator (the runner's own architecture, with KVM): the Rust tests built for Android and run on it, then a

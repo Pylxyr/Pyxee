@@ -30,8 +30,6 @@ on:
         required: false
       PYXEE_ANDROID_KEYSTORE_PASSWORD:
         required: false
-      PYXEE_ANDROID_KEY_ALIAS:
-        required: false
       PYXEE_ANDROID_KEY_PASSWORD:
         required: false
 
@@ -108,7 +106,9 @@ jobs:
           REQUIRE_KEY: ${{ inputs.require_signing }}
           KEYSTORE_BASE64: ${{ secrets.PYXEE_ANDROID_KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.PYXEE_ANDROID_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.PYXEE_ANDROID_KEY_ALIAS }}
+          # The alias is no secret (a secret's value is masked everywhere in the logs, and `pyxee` is in every path):
+          # an optional repository variable, `pyxee` when unset.
+          KEY_ALIAS: ${{ vars.PYXEE_ANDROID_KEY_ALIAS || 'pyxee' }}
           KEY_PASSWORD: ${{ secrets.PYXEE_ANDROID_KEY_PASSWORD }}
         run: scripts/android/release-key.sh --export
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4

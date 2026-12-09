@@ -71,7 +71,9 @@ base64 -w0 pyxee-release.jks > pyxee-release.jks.b64
 ```
 
 Then add the repository secrets `PYXEE_ANDROID_KEYSTORE_BASE64` (the `.b64` file's text),
-`PYXEE_ANDROID_KEYSTORE_PASSWORD`, `PYXEE_ANDROID_KEY_ALIAS` (`pyxee`) and `PYXEE_ANDROID_KEY_PASSWORD`. Without them,
+`PYXEE_ANDROID_KEYSTORE_PASSWORD` and `PYXEE_ANDROID_KEY_PASSWORD` (the same password). The alias is `pyxee`; a key made
+with another alias needs a repository *variable* `PYXEE_ANDROID_KEY_ALIAS` (not a secret: a secret's value is hidden
+everywhere in the logs). Without the secrets,
 pushes to `android` still build APKs, signed with a throwaway debug key: they install, but one cannot update another.
 
 After setting or changing the secrets, run **Actions** -> **Check Android key**: in about a minute it says whether the
