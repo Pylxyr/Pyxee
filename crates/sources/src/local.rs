@@ -1,6 +1,9 @@
 //! Local files: `file:<path>` keys. This resolves a file for playback, and finds the songs of the folders the listener
-//! chose (`scan`) with the title, artist, album and length their tags give.
+//! chose (`scan`) with the title, artist, album and length their tags give. On Android the "path" can be a
+//! `content://` address (a song of the media store, a document the listener picked): everything here reads files
+//! through `content::open`, so those work the same (see `crate::content`).
 
+use crate::content::{self, is_content};
 use crate::{
     MusicSource, SearchFilter, SearchItem, SourceError, StreamInfo, StreamMeta, TrackInfo,
     UNKNOWN_ARTIST,
@@ -72,6 +75,13 @@ pub fn sort_tracks(tracks: &mut [LocalTrack]) {
             t.path.to_lowercase(),
         )
     });
+}
+
+/// Whether `path` names a song: a file the built-in decoder can play by its extension, or a `content://` address
+/// (the media store and the picker only hand out audio for the app's songs; the decoder still checks what it reads).
+#[must_use]
+pub fn is_song(path: &Path) -> bool {
+    is_content(path) || is_audio_file(path)
 }
 
 /// Whether the path names a file the built-in decoder can play, going by its extension.
@@ -190,7 +200,7 @@ pub fn cover_url_path(url: &str) -> Option<PathBuf> {
     let text = hex_decode(cover_url_name(url)?)?;
     crate::key::parse(&format!("file:{text}"))?;
     let path = PathBuf::from(text);
-    (path.is_absolute() && is_audio_file(&path)).then_some(path)
+    ((path.is_absolute() && is_audio_file(&path)) || is_content(&path)).then_some(path)
 }
 
 /// The media type of a picture by its first bytes, for the formats a webview shows. `None` for anything else, so a
@@ -209,13 +219,25 @@ fn sniff_image(bytes: &[u8]) -> Option<&'static str> {
     }
 }
 
+/// A reader of the song's tags, for a path or a `content://` address alike.
+fn probe(path: &Path) -> Option<Probe<std::io::BufReader<std::fs::File>>> {
+    let file = content::open(path).ok()?;
+    let probe = Probe::new(std::io::BufReader::new(file));
+    // A path's extension says what the file is; a `content://` address has none, so its first bytes say it.
+    if is_content(path) {
+        probe.guess_file_type().ok()
+    } else {
+        Some(match lofty::file::FileType::from_path(path) {
+            Some(kind) => probe.set_file_type(kind),
+            None => probe.guess_file_type().ok()?,
+        })
+    }
+}
+
 /// The picture inside the file's tags: the front cover when it has one, else the first picture.
 fn embedded_cover(path: &Path) -> Option<Cover> {
-    let tagged = Probe::open(path)
-        .ok()?
+    let tagged = probe(path)?
         .options(ParseOptions::new().read_cover_art(true))
-        .guess_file_type()
-        .ok()?
         .read()
         .ok()?;
     let pictures: Vec<&lofty::picture::Picture> = tagged
@@ -235,8 +257,12 @@ fn embedded_cover(path: &Path) -> Option<Cover> {
     })
 }
 
-/// A picture beside the song that is named like a cover (`cover.jpg`, `folder.png`, ...), by the best name first.
+/// A picture beside the song that is named like a cover (`cover.jpg`, `folder.png`, ...), by the best name first. A
+/// `content://` song has no folder to look in.
 fn folder_cover(path: &Path) -> Option<Cover> {
+    if is_content(path) {
+        return None;
+    }
     let names: Vec<(String, PathBuf)> = std::fs::read_dir(path.parent()?)
         .ok()?
         .flatten()
@@ -267,7 +293,7 @@ fn folder_cover(path: &Path) -> Option<Cover> {
 /// neither, or when `path` is not a song the player plays. Reads the file, so call it off the main thread.
 #[must_use]
 pub fn read_cover(path: &Path) -> Option<Cover> {
-    if !path.is_absolute() || !is_audio_file(path) || !path.is_file() {
+    if !is_content(path) && (!path.is_absolute() || !is_audio_file(path) || !path.is_file()) {
         return None;
     }
     // A broken file must not take the app down: the parser's panic ends up as a song without a cover.
@@ -292,11 +318,8 @@ fn clean(text: &str) -> Option<String> {
 /// What the file's tags and properties say. `None` when it cannot be read as audio at all.
 fn read_tags(path: &Path) -> Option<Tags> {
     // The pictures are skipped: they are most of a file's tag and nothing here shows them.
-    let tagged = Probe::open(path)
-        .ok()?
+    let tagged = probe(path)?
         .options(ParseOptions::new().read_cover_art(false))
-        .guess_file_type()
-        .ok()?
         .read()
         .ok()?;
     let duration = tagged.properties().duration().as_millis();
@@ -333,11 +356,8 @@ fn parse_replay_gain(text: &str) -> Option<f64> {
 #[must_use]
 pub fn loudness_db(path: &Path) -> Option<f64> {
     let tagged = std::panic::catch_unwind(|| {
-        Probe::open(path)
-            .ok()?
+        probe(path)?
             .options(ParseOptions::new().read_cover_art(false))
-            .guess_file_type()
-            .ok()?
             .read()
             .ok()
     })
@@ -352,10 +372,21 @@ pub fn loudness_db(path: &Path) -> Option<f64> {
 /// read is still a song, titled from its name.
 #[must_use]
 pub fn read_track(path: &Path, modified: u64, size: u64) -> LocalTrack {
-    // A broken file must not take the scan down with it: the parser's panic ends up as a song without tags.
-    let tags = std::panic::catch_unwind(|| read_tags(path)).ok().flatten();
     let stem = path.file_stem().map_or_else(
         || "Unknown".to_string(),
+        |s| s.to_string_lossy().into_owned(),
+    );
+    read_track_named(path, &stem, modified, size)
+}
+
+/// Like [`read_track`], titled `name` when the tags give no title (a `content://` document's own name: its address
+/// has none).
+#[must_use]
+pub fn read_track_named(path: &Path, name: &str, modified: u64, size: u64) -> LocalTrack {
+    // A broken file must not take the scan down with it: the parser's panic ends up as a song without tags.
+    let tags = std::panic::catch_unwind(|| read_tags(path)).ok().flatten();
+    let stem = Path::new(name).file_stem().map_or_else(
+        || name.to_string(),
         |s| s.to_string_lossy().into_owned(),
     );
     let (title, artist, album, duration_ms) = match tags {
@@ -498,6 +529,19 @@ pub fn scan(
 /// skipped:"). `None` when the file is there, or cannot be told to be gone (no permission, say).
 #[must_use]
 pub fn missing_reason(path: &Path) -> Option<String> {
+    if is_content(path) {
+        return match content::open(path).map_err(|e| e.kind()) {
+            Err(std::io::ErrorKind::NotFound) => {
+                Some("it is no longer on this phone (moved or deleted)".to_string())
+            }
+            // The listener took back the app's permission to the music, or to the picked document.
+            Err(std::io::ErrorKind::PermissionDenied) => Some(
+                "Pyxee is no longer allowed to open it (allow access to music, or add the file again)"
+                    .to_string(),
+            ),
+            _ => None,
+        };
+    }
     match std::fs::metadata(path) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         _ => return None,
@@ -547,6 +591,24 @@ impl MusicSource for LocalSource {
         let Some(crate::key::TrackKey::File(path)) = crate::key::parse(key) else {
             return Err(SourceError::Failed(format!("not a local key: {key}")));
         };
+        if is_content(Path::new(path)) {
+            return match content::open(Path::new(path)) {
+                Ok(_) => Ok(StreamInfo {
+                    url: path.to_string(),
+                    // No extension to go by: the decoder reads the format from the first bytes.
+                    ext: String::new(),
+                    meta: StreamMeta {
+                        loudness_db: loudness_db(Path::new(path)),
+                        ..StreamMeta::default()
+                    },
+                    ..Default::default()
+                }),
+                Err(e) => Err(SourceError::Unavailable(format!(
+                    "the song on this phone can't be opened: {}",
+                    missing_reason(Path::new(path)).unwrap_or_else(|| e.to_string())
+                ))),
+            };
+        }
         if !Path::new(path).is_absolute() {
             return Err(SourceError::Failed("not a local file path".into()));
         }
@@ -665,6 +727,75 @@ mod tests {
         assert_eq!(loudness_db(&tagged), Some(2.0));
         let s = LocalSource.resolve_stream(&key_for(&tagged)).unwrap();
         assert_eq!(s.meta.loudness_db, Some(2.0));
+    }
+
+    #[test]
+    fn a_song_on_android_is_read_through_its_content_address_like_a_file() {
+        use lofty::picture::{MimeType, Picture, PictureType};
+        use lofty::tag::{Tag, TagType};
+        let dir = crate::content::testing::folder();
+        let file = dir.join("phone.wav");
+        std::fs::write(&file, wav(2)).unwrap();
+        let mut tag = Tag::new(TagType::Id3v2);
+        tag.insert_text(ItemKey::TrackTitle, "On The Phone".into());
+        tag.insert_text(ItemKey::TrackArtist, "Someone".into());
+        tag.insert_text(ItemKey::ReplayGainTrackGain, "-6.00 dB".into());
+        let png = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 9, 9];
+        tag.push_picture(
+            Picture::unchecked(png.clone())
+                .pic_type(PictureType::CoverFront)
+                .mime_type(MimeType::Png)
+                .build(),
+        );
+        tag.save_to_path(&file, lofty::config::WriteOptions::default())
+            .unwrap();
+        // A picture named like a cover beside the file is not the song's: a content address has no folder.
+        std::fs::write(dir.join("cover.png"), &png[..8]).unwrap();
+
+        let song = Path::new("content://test/phone.wav");
+        let track = read_track_named(song, "phone.wav", 5, 6);
+        assert_eq!(
+            (track.title.as_str(), track.artist.as_str()),
+            ("On The Phone", "Someone")
+        );
+        assert_eq!(track.path, "content://test/phone.wav");
+        assert_eq!(track.duration_ms, Some(2_000));
+        assert_eq!(loudness_db(song), Some(2.0));
+        assert_eq!(read_cover(song).map(|c| c.bytes), Some(png));
+        // The window asks for its cover by the same address.
+        assert_eq!(
+            cover_url_path(&cover_url(song, 5)).as_deref(),
+            Some(song)
+        );
+        let key = key_for(song);
+        assert_eq!(key, "file:content://test/phone.wav");
+        let s = LocalSource.resolve_stream(&key).unwrap();
+        assert_eq!((s.url.as_str(), s.ext.as_str()), (key.trim_start_matches("file:"), ""));
+        assert_eq!(s.meta.loudness_db, Some(2.0));
+        assert_eq!(missing_reason(song), None);
+        // Untagged, it is titled from its document name.
+        std::fs::write(dir.join("plain.wav"), wav(1)).unwrap();
+        assert_eq!(
+            read_track_named(Path::new("content://test/plain.wav"), "Demo take.wav", 0, 0).title,
+            "Demo take"
+        );
+    }
+
+    #[test]
+    fn a_song_on_android_that_is_gone_or_no_longer_allowed_says_why() {
+        crate::content::testing::folder();
+        let gone = Path::new("content://test/deleted.mp3");
+        assert!(missing_reason(gone).is_some_and(|m| m.contains("no longer on this phone")));
+        let err = LocalSource.resolve_stream(&key_for(gone)).unwrap_err();
+        assert!(matches!(err, SourceError::Unavailable(m) if m.contains("no longer on this phone")));
+        let refused = Path::new("content://test/denied/song.mp3");
+        assert!(missing_reason(refused).is_some_and(|m| m.contains("no longer allowed")));
+        let err = LocalSource.resolve_stream(&key_for(refused)).unwrap_err();
+        assert!(matches!(err, SourceError::Unavailable(m) if m.contains("no longer allowed")));
+        // Nothing can be read from them, and that is not a crash.
+        assert_eq!(read_cover(gone), None);
+        assert_eq!(loudness_db(refused), None);
+        assert_eq!(read_track_named(gone, "deleted.mp3", 0, 0).title, "deleted");
     }
 
     fn wav(seconds: u32) -> Vec<u8> {

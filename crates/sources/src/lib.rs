@@ -1,6 +1,7 @@
 //! Music sources. Everything the app needs from "where music comes from" goes through
 //! `MusicSource`, so yt-dlp can be swapped or supplemented without touching the player.
 
+pub mod content;
 pub mod cover;
 pub mod gate;
 pub mod innertube;
