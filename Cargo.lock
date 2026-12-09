@@ -6065,9 +6065,11 @@ name = "xtask"
 version = "0.9.4"
 dependencies = [
  "pyxee-net",
+ "quote",
  "ring",
  "serde_json",
  "sha2",
+ "syn 2.0.119",
  "ureq",
  "zip",
 ]

@@ -1,0 +1,264 @@
+{
+  "answers": {
+    "audioCache": {
+      "ok": {
+        "limitMb": 0,
+        "songs": 0,
+        "usedMb": 0
+      }
+    },
+    "error": {
+      "err": {
+        "kind": "unknown",
+        "message": "no call named \"nope\""
+      }
+    },
+    "home": {
+      "ok": {
+        "likedCount": 1,
+        "quickPicks": [
+          {
+            "artist": "Lowtide",
+            "durationMs": 38000,
+            "key": "demo:0",
+            "thumbnail": null,
+            "title": "Neon Harbor"
+          }
+        ],
+        "recent": []
+      }
+    },
+    "library": {
+      "ok": {
+        "error": null,
+        "historyCount": 0,
+        "likedKeys": [
+          "demo:0"
+        ],
+        "playlists": [
+          {
+            "id": 1,
+            "name": "Road",
+            "thumbnail": null,
+            "trackCount": 3,
+            "updatedAt": 1796820762439
+          }
+        ],
+        "revision": 3
+      }
+    },
+    "liked": {
+      "ok": [
+        {
+          "artist": "Lowtide",
+          "durationMs": 38000,
+          "key": "demo:0",
+          "thumbnail": null,
+          "title": "Neon Harbor"
+        }
+      ]
+    },
+    "playlist": {
+      "ok": {
+        "createdAt": 1796820762439,
+        "entries": [
+          {
+            "entryId": 1,
+            "track": {
+              "artist": "Lowtide",
+              "durationMs": 38000,
+              "key": "demo:0",
+              "thumbnail": null,
+              "title": "Neon Harbor"
+            }
+          },
+          {
+            "entryId": 2,
+            "track": {
+              "artist": "Alma Vey",
+              "durationMs": 31000,
+              "key": "demo:1",
+              "thumbnail": null,
+              "title": "Paper Planes"
+            }
+          },
+          {
+            "entryId": 3,
+            "track": {
+              "artist": "Kestrel Hall",
+              "durationMs": 36000,
+              "key": "demo:2",
+              "thumbnail": null,
+              "title": "Slow Orbit"
+            }
+          }
+        ],
+        "id": 1,
+        "name": "Road",
+        "updatedAt": 1796820762439
+      }
+    },
+    "searchFilters": {
+      "ok": [
+        {
+          "filter": "all",
+          "supported": true
+        },
+        {
+          "filter": "songs",
+          "supported": true
+        },
+        {
+          "filter": "videos",
+          "supported": true
+        },
+        {
+          "filter": "albums",
+          "supported": true
+        },
+        {
+          "filter": "artists",
+          "supported": true
+        },
+        {
+          "filter": "playlists",
+          "supported": true
+        }
+      ]
+    },
+    "state": {
+      "ok": {
+        "audible": 2,
+        "autoplay": true,
+        "canUndo": false,
+        "current": 2,
+        "loading": null,
+        "positionMs": 250,
+        "queue": [
+          {
+            "id": 1,
+            "origin": "user",
+            "track": {
+              "artist": "Lowtide",
+              "durationMs": 38000,
+              "key": "demo:0",
+              "thumbnail": null,
+              "title": "Neon Harbor"
+            }
+          },
+          {
+            "id": 2,
+            "origin": "user",
+            "track": {
+              "artist": "Alma Vey",
+              "durationMs": 31000,
+              "key": "demo:1",
+              "thumbnail": null,
+              "title": "Paper Planes"
+            }
+          },
+          {
+            "id": 3,
+            "origin": "user",
+            "track": {
+              "artist": "Kestrel Hall",
+              "durationMs": 36000,
+              "key": "demo:2",
+              "thumbnail": null,
+              "title": "Slow Orbit"
+            }
+          }
+        ],
+        "repeat": "off",
+        "revival": null,
+        "seq": 3,
+        "shuffle": false,
+        "transport": {
+          "id": 2,
+          "state": "playing"
+        },
+        "upcoming": [
+          3
+        ]
+      }
+    }
+  },
+  "events": [
+    {
+      "data": {
+        "error": null,
+        "historyCount": 0,
+        "likedKeys": [
+          "demo:0"
+        ],
+        "playlists": [],
+        "revision": 2
+      },
+      "event": "library-changed"
+    },
+    {
+      "data": {
+        "positionMs": 250,
+        "seq": 3
+      },
+      "event": "player-position"
+    },
+    {
+      "data": {
+        "audible": null,
+        "autoplay": true,
+        "canUndo": false,
+        "current": 2,
+        "loading": 2,
+        "positionMs": 0,
+        "queue": [
+          {
+            "id": 1,
+            "origin": "user",
+            "track": {
+              "artist": "Lowtide",
+              "durationMs": 38000,
+              "key": "demo:0",
+              "thumbnail": null,
+              "title": "Neon Harbor"
+            }
+          },
+          {
+            "id": 2,
+            "origin": "user",
+            "track": {
+              "artist": "Alma Vey",
+              "durationMs": 31000,
+              "key": "demo:1",
+              "thumbnail": null,
+              "title": "Paper Planes"
+            }
+          },
+          {
+            "id": 3,
+            "origin": "user",
+            "track": {
+              "artist": "Kestrel Hall",
+              "durationMs": 36000,
+              "key": "demo:2",
+              "thumbnail": null,
+              "title": "Slow Orbit"
+            }
+          }
+        ],
+        "repeat": "off",
+        "revival": null,
+        "seq": 1,
+        "shuffle": false,
+        "transport": {
+          "id": 2,
+          "state": "loading"
+        },
+        "upcoming": [
+          3
+        ]
+      },
+      "event": "player-state"
+    }
+  ]
+}

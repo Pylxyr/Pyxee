@@ -4,6 +4,7 @@
 //! development only). `cargo xtask portable` makes the portable zip; both it and the installer are code-signed when a
 //! certificate is configured (see `release.rs`).
 
+mod kotlin_dtos;
 mod release;
 
 use release::{
@@ -78,6 +79,7 @@ fn main() {
         Some("signing-config") => signing_config(),
         Some("update-keygen") => update_keygen(),
         Some("sign-sums") => sign_sums(&args[1..]),
+        Some("kotlin-dtos") => kotlin_dtos(),
         _ => Err("usage:\n  cargo xtask tools [--update] [--dir <folder>]   development only: download the newest yt-dlp into crates/app/binaries (not shipped)\n  cargo xtask ffmpeg [--target <android triple>]  build the minimal static FFmpeg (once per FFmpeg change); --target aarch64-linux-android, armv7-linux-androideabi or x86_64-linux-android cross-compiles it with the NDK (ANDROID_NDK_HOME)\n  cargo xtask installer                           build the Windows installer (signed when a certificate is configured)\n  cargo xtask portable                            build the portable zip (signed program when a certificate is configured)\n  cargo xtask signing-config                      print the tauri bundle config to use (CI builds the installer with it)\n  cargo xtask sign-file <file>                    sign one file with the configured certificate (used by tauri build)\n  cargo xtask update-keygen                       make the key pair that signs release checksum lists (once; see docs/releasing.md)\n  cargo xtask sign-sums <SHA256SUMS.txt>          write <file>.sig, signed with PYXEE_UPDATE_SIGNING_SEED (used by the release workflow)".into()),
     };
     if let Err(e) = result {
@@ -504,6 +506,19 @@ fn ffmpeg(args: &[String]) -> Res<()> {
     }
     cmd.args(bash_args(cfg!(windows), &script, &prefix));
     run(cmd.current_dir(&root), "build the minimal static FFmpeg")
+}
+
+/// Writes the Android app's DTOs (see `kotlin_dtos`).
+fn kotlin_dtos() -> Res<()> {
+    let root = workspace_root();
+    let text = kotlin_dtos::generate_from(&root)?;
+    let out = root.join(kotlin_dtos::OUTPUT);
+    if let Some(dir) = out.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    }
+    std::fs::write(&out, text).map_err(|e| format!("{}: {e}", out.display()))?;
+    println!("wrote {}", kotlin_dtos::OUTPUT);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------- network

@@ -1,9 +1,16 @@
 //! The library end to end, as the app drives it: start through the C ABI, calls and events as JSON. The engine runs
 //! against the simulator (`PYXEE_SIM`, a developer build), so no audio device or network is needed.
+//!
+//! What it saw (every event, and the answer to each kind of call) is saved as the Android app's contract fixture
+//! (`SAMPLES`): the Kotlin tests read each sample with the generated classes, strictly, so a shape the two sides
+//! disagree on fails a test on one side or the other.
 
 use serde_json::{Value, json};
 use std::ffi::{CStr, CString};
 use std::time::{Duration, Instant};
+
+/// The fixture the Android engine module's tests read.
+const SAMPLES: &str = "../../android/engine/src/test/resources/engine-samples.json";
 
 fn take(p: *mut std::ffi::c_char) -> Option<Value> {
     if p.is_null() {
@@ -23,14 +30,19 @@ fn call(method: &str, arguments: &Value) -> Value {
     take(unsafe { pyxee::pyxee_call(m.as_ptr(), a.as_ptr()) }).unwrap()
 }
 
-/// Events until `wanted` matches one, or `None` after `within`.
-fn wait_for(within: Duration, wanted: impl Fn(&Value) -> bool) -> Option<Value> {
+/// Events until `wanted` matches one, or `None` after `within`. Every event read is kept in `seen`.
+fn wait_for(
+    seen: &mut Vec<Value>,
+    within: Duration,
+    wanted: impl Fn(&Value) -> bool,
+) -> Option<Value> {
     let end = Instant::now() + within;
     while Instant::now() < end {
-        if let Some(e) = take(pyxee::pyxee_next_event(100))
-            && wanted(&e)
-        {
-            return Some(e);
+        if let Some(e) = take(pyxee::pyxee_next_event(100)) {
+            seen.push(e.clone());
+            if wanted(&e) {
+                return Some(e);
+            }
         }
     }
     None
@@ -55,6 +67,8 @@ fn the_app_starts_the_engine_plays_saves_and_hears_back() {
         started
     );
 
+    let mut seen = Vec::new();
+    let mut answers = serde_json::Map::new();
     let state = call("state", &Value::Null);
     assert!(
         state["ok"]["queue"].as_array().unwrap().is_empty(),
@@ -71,12 +85,14 @@ fn the_app_starts_the_engine_plays_saves_and_hears_back() {
         &json!({ "command": { "type": "playTracks", "tracks": tracks, "start": 1 } }),
     );
     assert_eq!(played, json!({ "ok": null }));
-    let queued = wait_for(Duration::from_secs(5), |e| {
+    let queued = wait_for(&mut seen, Duration::from_secs(5), |e| {
         e["event"] == "player-state" && e["data"]["queue"].as_array().is_some_and(|q| q.len() == 3)
     });
     assert!(queued.is_some(), "the new queue reached the event stream");
     assert!(
-        wait_for(Duration::from_secs(5), |e| e["event"] == "player-position").is_some(),
+        wait_for(&mut seen, Duration::from_secs(5), |e| e["event"]
+            == "player-position")
+        .is_some(),
         "the position moves while it plays"
     );
 
@@ -87,7 +103,9 @@ fn the_app_starts_the_engine_plays_saves_and_hears_back() {
         1
     );
     assert!(
-        wait_for(Duration::from_secs(5), |e| e["event"] == "library-changed").is_some(),
+        wait_for(&mut seen, Duration::from_secs(5), |e| e["event"]
+            == "library-changed")
+        .is_some(),
         "saving a song tells the app the library changed"
     );
     let id = call(
@@ -112,6 +130,32 @@ fn the_app_starts_the_engine_plays_saves_and_hears_back() {
             .unwrap()
             .starts_with("setVolume:")
     );
+
+    answers.insert("state".into(), call("state", &Value::Null));
+    answers.insert("library".into(), call("library", &Value::Null));
+    answers.insert("home".into(), call("home", &Value::Null));
+    answers.insert("liked".into(), call("liked", &Value::Null));
+    answers.insert("playlist".into(), playlist);
+    answers.insert("searchFilters".into(), call("searchFilters", &Value::Null));
+    answers.insert("audioCache".into(), call("audioCache", &Value::Null));
+    answers.insert("error".into(), unknown);
+    // One of each kind of event is enough: positions and states come many times.
+    let mut kinds = std::collections::BTreeMap::new();
+    for e in seen {
+        kinds
+            .entry(e["event"].as_str().unwrap_or_default().to_string())
+            .or_insert(e);
+    }
+    let samples = json!({ "events": kinds.into_values().collect::<Vec<_>>(), "answers": answers });
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(SAMPLES);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(
+        &path,
+        serde_json::to_string_pretty(&samples).unwrap()
+            + "
+",
+    )
+    .unwrap();
 
     let _ = std::fs::remove_dir_all(&dir);
 }
