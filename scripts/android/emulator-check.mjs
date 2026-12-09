@@ -54,15 +54,21 @@ if (!pid) process.exit(1);
 const [device] = await android.devices();
 check(Boolean(device), 'adb sees the emulator');
 if (!device) process.exit(1);
+/** Rejects after `ms`: a step that hangs (the DevTools socket can stall) fails the check instead of the job's clock. */
+const within = (ms, what, promise) =>
+  Promise.race([promise, new Promise((_, reject) => setTimeout(() => reject(new Error(`${what}: no answer in ${ms / 1000} s`)), ms))]);
 let page = null;
-try {
-  const webview = await device.webView({ pkg: PACKAGE }, { timeout: 60_000 });
-  page = await webview.page();
-} catch (e) {
-  console.log(String(e));
+for (let attempt = 1; attempt <= 3 && !page; attempt++) {
+  try {
+    const webview = await within(60_000, 'the WebView', device.webView({ pkg: PACKAGE }, { timeout: 55_000 }));
+    page = await within(30_000, 'its page', webview.page());
+  } catch (e) {
+    console.log(`     attempt ${attempt}: ${String(e)}`);
+  }
 }
 check(Boolean(page), 'the WebView is reachable (debug build)');
 if (!page) process.exit(1);
+page.setDefaultTimeout(30_000);
 await page.waitForSelector('.island', { timeout: 60_000 });
 check((await page.evaluate(() => document.documentElement.dataset.os)) === 'android', 'the page knows it is on a phone');
 screenshot('01-home');

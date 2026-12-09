@@ -28,7 +28,8 @@ adb shell mkdir -p /sdcard/Music/PyxeeCheck
 adb push "$songs"/*.ogg /sdcard/Music/PyxeeCheck/
 adb shell content call --method scan_volume --uri content://media --arg external_primary
 adb shell monkey -p dev.pyxee.app -c android.intent.category.LAUNCHER 1
-if ! node "$driver/emulator-check.mjs" "$out"; then
+# A hard limit: whatever hangs in the check, the job goes on to collect the logs.
+if ! timeout 900 node "$driver/emulator-check.mjs" "$out"; then
   status=1
   # The app's own log lines, in the job's log (the artifact has all of it).
   pid="$(adb shell pidof dev.pyxee.app | tr -d '\r')"
