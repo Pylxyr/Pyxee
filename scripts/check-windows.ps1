@@ -445,7 +445,8 @@ function Test-ExploreGenres {
   $expect = { param([string]$name, [bool]$ok, [string]$detail) if ($ok) { Add-Result 'PASS' $name $detail } else { Add-Result 'FAIL' $name $detail } }
   $main = & $read 'crates\app\src\main.rs'
   & $expect 'genres-commands-registered' (($main -match 'commands::genres_get') -and ($main -match 'commands::genre_get') -and ($main -match 'commands::playlist_tracks_get')) 'genres_get, genre_get and playlist_tracks_get are registered with Tauri'
-  $yt = & $read 'crates\sources\src\ytmusic.rs'
+  # YouTube Music's requests and pages: every file of the ytmusic folder but its tests.
+  $yt = (Get-ChildItem -LiteralPath (Join-Path $Root 'crates\sources\src\ytmusic') -Filter '*.rs' -ErrorAction SilentlyContinue | Where-Object Name -ne 'tests.rs' | Sort-Object Name | ForEach-Object { Get-Content -LiteralPath $_.FullName -Raw }) -join "`n"
   & $expect 'genres-pages-asked-for' (($yt -match 'FEmusic_moods_and_genres"') -and ($yt -match 'FEmusic_moods_and_genres_category') -and ($yt -match 'format!\("VL\{id\}"\)')) 'the requests name the genres page, a genre page and a playlist (VL<id>)'
   & $expect 'genres-no-albums-on-genre-pages' (($yt -match 'Album shelves \("New albums", "New releases"\) are left out on purpose') -and ($yt -notmatch '(?s)pub fn parse_genre\(.{0,3000}ExploreShelf::Albums')) 'a genre page keeps playlists and songs and leaves album shelves out'
   $page = & $read 'ui\src\pages\Explore.svelte'
