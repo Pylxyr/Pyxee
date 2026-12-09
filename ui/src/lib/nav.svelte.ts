@@ -243,8 +243,15 @@ class NavStore {
       this.#show('artist', show);
     }
   }
+  /** Opens a release's page. From Now Playing (which covers the page) it closes onto the page. */
   openRelease(release: { id: string; title: string; subtitle: string; thumbnail: string | null; artist: string }) {
-    this.#show('release', () => (this.release = release), this.#sleeveFrom());
+    if (this.nowPlayingOpen) {
+      this.#remember();
+      this.release = release;
+      this.closeNowPlaying('release');
+    } else {
+      this.#show('release', () => (this.release = release), this.#sleeveFrom());
+    }
   }
   /** Opens one of Library's albums. */
   openAlbum(key: string) {

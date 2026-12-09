@@ -7,7 +7,7 @@
   import { library } from '$lib/library.svelte';
   import { snackbar } from '$lib/snackbar.svelte';
   import { playWithRelated } from '$lib/radio';
-  import { goToArtist } from '$lib/actions';
+  import { goToAlbum, goToArtist } from '$lib/actions';
   import { artistOf, titleOf } from '$lib/format';
   import { isLocalKey } from '$lib/keys';
   import { tossToQueue } from '$lib/toss';
@@ -21,6 +21,8 @@
   // pointer; anything else (a narrow window, touch) gets the in-page sheet. Never a native menu.
   // The notices name the song (\"Saturn will play next\"); a very long title is cut short.
   const short = (t: TrackDto) => (t.title.length > 48 ? `${t.title.slice(0, 47).trimEnd()}…` : t.title);
+  /** A YouTube song that names its album (a file's album is only its tags: it has no page of its own). */
+  const hasAlbum = (t: TrackDto) => !isLocalKey(t.key) && !!t.album?.title.trim();
   const startRadio = (t: TrackDto) => done(`Starting a radio from ${short(t)}`, () => void playWithRelated(t));
   function done(label: string, run: () => void, toss = false) {
     // The song is thrown at the queue before the menu closes, from the row the menu was opened on.
@@ -110,6 +112,9 @@
   {#if t.artist.trim()}
     <button class="ctx-item" {role} onclick={() => leave((track) => goToArtist(track.artist))}><Icon name="user" size={16} /><span>Go to artist</span></button>
   {/if}
+  {#if hasAlbum(t)}
+    <button class="ctx-item" {role} onclick={() => leave((track) => void goToAlbum(track))}><Icon name="album" size={16} /><span>Go to album</span></button>
+  {/if}
   {#if nav.menuQueue}
     {#if nav.menuExtras.some((x) => x.danger)}<div class="ctx-sep" role="separator"></div>{/if}
     {@render extraLines(role, true)}
@@ -154,6 +159,9 @@
       <MenuItem onclick={() => leave((track) => (nav.pickTrack = track))}>Add to playlist</MenuItem>
       {#if t.artist.trim()}
         <MenuItem onclick={() => leave((track) => goToArtist(track.artist))}>Go to artist</MenuItem>
+      {/if}
+      {#if hasAlbum(t)}
+        <MenuItem onclick={() => leave((track) => void goToAlbum(track))}>Go to album</MenuItem>
       {/if}
       {#each nav.menuExtras.filter((x) => (nav.menuQueue ? x.danger : true)) as x (x.label)}
         <MenuItem onclick={() => extra(x.run)}>{x.label}</MenuItem>

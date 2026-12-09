@@ -1306,6 +1306,16 @@ impl MusicSource for YtDlpSource {
         Ok(tracks)
     }
 
+    fn release_playlist(&self, id: &str) -> Result<Option<String>, SourceError> {
+        let Some(endpoint) = &self.browse_endpoint else {
+            return Err(SourceError::Unsupported("Albums".into()));
+        };
+        // Refused before it takes a turn in the gate: a bad argument must not hold up (or space out) real requests.
+        ytmusic::check_release_id(id)?;
+        self.gate
+            .direct("album", || ytmusic::fetch_release_playlist(endpoint, id))
+    }
+
     fn named_playlist(&self, id: &str) -> Result<(Option<String>, Vec<TrackInfo>), SourceError> {
         let Some(endpoint) = &self.browse_endpoint else {
             return Err(SourceError::Unsupported("Playlists".into()));

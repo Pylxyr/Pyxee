@@ -1,7 +1,6 @@
 import type { AlbumPageDto } from './bindings/AlbumPageDto';
 import type { AlbumsDto } from './bindings/AlbumsDto';
 import type { AlbumSummaryDto } from './bindings/AlbumSummaryDto';
-import type { SearchItemDto } from './bindings/SearchItemDto';
 import type { ChartsDto } from './bindings/ChartsDto';
 import type { CoverRefreshDto } from './bindings/CoverRefreshDto';
 import type { ArtistDto } from './bindings/ArtistDto';
@@ -294,8 +293,10 @@ export class MockLibrary implements LibraryBackend {
     const g = albumGroups(this.#saved(), this.#hasLocal() ? MOCK_LOCAL : []).find((x) => x.summary.key === key);
     return g ? clone({ album: g.summary, tracks: g.tracks }) : null;
   }
-  /** The demo backend knows no catalogue to look a release up in. */
-  async albumRelease(_title: string, _artist: string): Promise<SearchItemDto | null> { return null; }
+  /** The demo plays a demo album's songs as its release (`MPREb_demoN` -> `OLAK5uy_demoN`); others are not found. */
+  async albumPlaylist(_title: string, _artist: string, releaseId: string | null): Promise<string | null> {
+    return releaseId?.startsWith('MPREb_') ? `OLAK5uy_${releaseId.slice(6)}` : null;
+  }
   async historyGet(limit: number) { return clone(this.#history.slice(0, limit)); }
   async historyClear() {
     const all = this.#history;

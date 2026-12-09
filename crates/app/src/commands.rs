@@ -379,26 +379,53 @@ pub fn library_album(
     Ok(crate::albums::album(&key, &saved, &device))
 }
 
-/// The whole of a saved album on `YouTube` Music (the release page that lists every song of it), found by an albums
-/// search for its title and artist; `None` when no release is clearly that album.
+/// The playlist that plays a song's album whole (`OLAK5uy_...`), for the song menu's Go to album: read from the album's
+/// page when the song names it (`release_id`, `MPREb_...`), else found with an albums search for `title` by `artist`.
+/// `None` when neither finds it.
 #[tauri::command]
-pub async fn album_release(
+pub async fn album_playlist(
     state: State<'_, AppState>,
     title: String,
     artist: String,
-) -> Result<Option<SearchItemDto>, SearchErrorDto> {
+    release_id: Option<String>,
+) -> Result<Option<String>, SearchErrorDto> {
+    let failed = |e: tauri::Error| SearchErrorDto {
+        kind: crate::dto::SearchErrorKind::Other,
+        message: e.to_string(),
+    };
+    if let Some(id) = release_id {
+        let source = std::sync::Arc::clone(&state.source);
+        let page = tauri::async_runtime::spawn_blocking(move || source.release_playlist(&id))
+            .await
+            .map_err(failed)?;
+        match page {
+            Ok(Some(list)) => return Ok(Some(list)),
+            Ok(None) => log::info!("album: its page names no playlist, searching for it"),
+            // No network, or YouTube asked to slow down: a search would fare no better.
+            Err(
+                e @ (pyxee_sources::SourceError::Offline | pyxee_sources::SourceError::RateLimited),
+            ) => {
+                return Err(SearchErrorDto::from(&e));
+            }
+            Err(e) => log::info!("album: its page could not be read ({e}), searching for it"),
+        }
+    }
     let source = std::sync::Arc::clone(&state.source);
     let query = format!("{} {}", title.trim(), artist.trim());
     let found = tauri::async_runtime::spawn_blocking(move || {
         source.search(query.trim(), pyxee_sources::SearchFilter::Albums)
     })
     .await
-    .map_err(|e| SearchErrorDto {
-        kind: crate::dto::SearchErrorKind::Other,
-        message: e.to_string(),
-    })?
+    .map_err(failed)?
     .map_err(|e| SearchErrorDto::from(&e))?;
-    Ok(crate::albums::pick_release(&found, &title, &artist).map(SearchItemDto::from))
+    Ok(
+        crate::albums::pick_release(&found, &title, &artist).and_then(|item| {
+            let key = item.key();
+            key.split_once(':')
+                .map(|(_, id)| id.to_string())
+                .filter(|id| !id.is_empty())
+        }),
+    )
 }
 
 #[tauri::command(async)]

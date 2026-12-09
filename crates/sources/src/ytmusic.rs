@@ -465,6 +465,86 @@ pub fn fetch_artist_id(endpoint: &str, name: &str) -> Result<Option<String>, Sou
     Ok(find_artist_id(&body, name))
 }
 
+/// A release page's id (`MPREb_...`, from a song's album): it goes into a request body, so nothing else is let through.
+pub fn check_release_id(id: &str) -> Result<(), SourceError> {
+    is_release_id(id)
+        .then_some(())
+        .ok_or_else(|| SourceError::Failed("that is not an album id".into()))
+}
+
+/// Asks `YouTube` Music for the page of the release `id` (`MPREb_...`) and answers the playlist that plays it whole
+/// (`OLAK5uy_...`), the id the release page of Pyxee opens. `None` when the page names none.
+pub fn fetch_release_playlist(endpoint: &str, id: &str) -> Result<Option<String>, SourceError> {
+    check_release_id(id)?;
+    let body = post(endpoint, &artist_body(id, SystemTime::now()), "album")?;
+    parse_release_playlist(&body)
+}
+
+/// The playlist a release page plays: its canonical address (`...playlist?list=OLAK5uy_...`), else its
+/// `audioPlaylistId`, else the album playlist its play buttons and song rows name most. Only an album playlist's id is
+/// taken.
+pub fn parse_release_playlist(body: &str) -> Result<Option<String>, SourceError> {
+    let page: Value = serde_json::from_str(body).map_err(|e| SourceError::Parse(e.to_string()))?;
+    let album_list = |id: &str| {
+        (id.starts_with("OLAK5uy_") && plain_video_id(id).is_some()).then(|| id.to_string())
+    };
+    let canonical = page
+        .pointer("/microformat/microformatDataRenderer/urlCanonical")
+        .and_then(Value::as_str)
+        .and_then(|url| {
+            url.split_once("list=")
+                .map(|(_, rest)| rest.split('&').next().unwrap_or(rest))
+        })
+        .and_then(album_list);
+    if canonical.is_some() {
+        return Ok(canonical);
+    }
+    // Every song row and play button of the release carries its playlist; a card for another version of it carries
+    // another, once. So the one named most often is the release's (keys are not read in page order).
+    for key in ["audioPlaylistId", "playlistId"] {
+        let mut seen: Vec<(String, usize)> = Vec::new();
+        walk(&page, &mut |k, v| {
+            if k != key {
+                return;
+            }
+            if let Some(id) = v.as_str().and_then(album_list) {
+                match seen.iter_mut().find(|(s, _)| *s == id) {
+                    Some((_, n)) => *n += 1,
+                    None => seen.push((id, 1)),
+                }
+            }
+        });
+        let mut best: Option<(String, usize)> = None;
+        for (id, n) in seen {
+            if best.as_ref().is_none_or(|(_, m)| n > *m) {
+                best = Some((id, n));
+            }
+        }
+        if let Some((id, _)) = best {
+            return Ok(Some(id));
+        }
+    }
+    Ok(None)
+}
+
+/// Calls `visit` with every key and value of `value`, depth first.
+fn walk(value: &Value, visit: &mut impl FnMut(&str, &Value)) {
+    match value {
+        Value::Object(map) => {
+            for (k, v) in map {
+                visit(k, v);
+                walk(v, visit);
+            }
+        }
+        Value::Array(items) => {
+            for v in items {
+                walk(v, visit);
+            }
+        }
+        _ => {}
+    }
+}
+
 /// An artist's channel id (`UC...`): it goes into a request body, so nothing else is let through.
 pub fn check_artist_id(id: &str) -> Result<(), SourceError> {
     (id.starts_with("UC") && plain_video_id(id).is_some())
@@ -3318,6 +3398,61 @@ mod tests {
                 "Playlists by Radiohead"
             ]
         );
+    }
+
+    #[test]
+    fn a_release_page_plays_through_its_album_playlist() {
+        // The canonical address names it first.
+        let page = json!({
+            "microformat": { "microformatDataRenderer": {
+                "urlCanonical": "https://music.youtube.com/playlist?list=OLAK5uy_canonical1&feature=x"
+            } },
+            "header": { "playlistId": "OLAK5uy_elsewhere1" }
+        });
+        assert_eq!(
+            parse_release_playlist(&page.to_string())
+                .unwrap()
+                .as_deref(),
+            Some("OLAK5uy_canonical1")
+        );
+        // Without it, the page's audio playlist, then a play button's; another kind of playlist is not taken.
+        let page = json!({
+            "contents": [
+                { "watchPlaylistEndpoint": { "playlistId": "RDAMPLsomething" } },
+                { "watchPlaylistEndpoint": { "playlistId": "OLAK5uy_button001" } }
+            ],
+            "background": { "audioPlaylistId": "OLAK5uy_audio0001" }
+        });
+        assert_eq!(
+            parse_release_playlist(&page.to_string())
+                .unwrap()
+                .as_deref(),
+            Some("OLAK5uy_audio0001")
+        );
+        // A card for another version comes first in key order ("a..." before "z..."), but the release's own songs name
+        // its playlist more often.
+        let page = json!({
+            "a_other_versions": [ { "watchPlaylistEndpoint": { "playlistId": "OLAK5uy_deluxe001" } } ],
+            "z_songs": [
+                { "watchPlaylistEndpoint": { "playlistId": "RDAMPLsomething" } },
+                { "watchEndpoint": { "playlistId": "OLAK5uy_button001" } },
+                { "watchEndpoint": { "playlistId": "OLAK5uy_button001" } }
+            ]
+        });
+        assert_eq!(
+            parse_release_playlist(&page.to_string())
+                .unwrap()
+                .as_deref(),
+            Some("OLAK5uy_button001")
+        );
+        // Nothing usable, or something that is not a plain id: none.
+        let page =
+            json!({ "playlistId": "OLAK5uy_bad/../x", "x": { "playlistId": "PLnotanalbum" } });
+        assert_eq!(parse_release_playlist(&page.to_string()).unwrap(), None);
+        assert!(parse_release_playlist("not json").is_err());
+        assert!(check_release_id("MPREb_abc-_1").is_ok());
+        assert!(check_release_id("OLAK5uy_abc").is_err());
+        assert!(check_release_id("MPREb_a b").is_err());
     }
 
     #[test]

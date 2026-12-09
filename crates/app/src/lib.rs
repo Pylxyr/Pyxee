@@ -449,7 +449,7 @@ pub fn run() {
             commands::liked_get,
             commands::library_albums,
             commands::library_album,
-            commands::album_release,
+            commands::album_playlist,
             commands::playlist_create,
             commands::playlist_rename,
             commands::playlist_delete,

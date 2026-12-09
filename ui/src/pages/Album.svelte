@@ -44,19 +44,19 @@
     player.playTracks(tracks);
   }
 
-  // A saved album may hold a few of its songs: the whole release is looked up on YouTube Music by its title and artist.
+  // A saved album may hold a few of its songs: the whole release is opened on YouTube Music, from its own page when
+  // its songs name it, else found by its title and artist.
   let finding = $state(false);
   async function openWhole() {
     if (!album || finding) return;
     finding = true;
     try {
-      const found = await library.backend!.albumRelease(album.title, album.artist);
-      if (found?.type !== 'album') {
+      const id = await library.backend!.albumPlaylist(album.title, album.artist, album.releaseId);
+      if (!id) {
         snackbar.push(`YouTube Music has no album called “${album.title}” by ${album.artist}.`);
         return;
       }
-      const id = found.key.slice(found.key.indexOf(':') + 1);
-      if (id) nav.openRelease({ id, title: found.title, artist: found.artist, subtitle: found.subtitle, thumbnail: found.thumbnail ?? album.thumbnail });
+      nav.openRelease({ id, title: album.title, artist: album.artist, subtitle: album.year ? String(album.year) : '', thumbnail: album.thumbnail });
     } catch (e) {
       snackbar.push(toSearchError(e).message || messageOf(e));
     } finally {

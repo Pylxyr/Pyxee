@@ -1059,6 +1059,38 @@ describe('albums', () => {
     expect(nav.libraryTab).toBe('albums');
   });
 
+  it("a song's menu goes to its album on YouTube Music; songs with no album, and files, have no such line", async () => {
+    await openApp();
+    const asked = vi.spyOn(mock, 'albumPlaylist');
+    await fireEvent.click(await screen.findByRole('button', { name: 'More options for Neon Harbor' }));
+    await fireEvent.click(await screen.findByRole('button', { name: 'Go to album' }));
+    await waitFor(() => expect(nav.route).toBe('release'));
+    // The song names its album's page: that is what is read, with the title and artist for a search if it fails.
+    expect(asked).toHaveBeenCalledWith('Harbor Nights', 'Lowtide', 'MPREb_demo0');
+    expect(nav.release).toMatchObject({ id: 'OLAK5uy_demo0', title: 'Harbor Nights', artist: 'Lowtide' });
+    expect(await screen.findByRole('heading', { name: 'Harbor Nights' })).toBeTruthy();
+
+    // Not found: said, and the page stays.
+    mock.albumPlaylist = async () => null;
+    await fireEvent.click(await screen.findByRole('button', { name: /^Home/ }));
+    await fireEvent.click(await screen.findByRole('button', { name: 'More options for Paper Planes' }));
+    await fireEvent.click(await screen.findByRole('button', { name: 'Go to album' }));
+    await waitFor(() => expect(snackbar.items.at(-1)?.message).toBe('YouTube Music has no album called “Paper Weather” by Alma Vey.'));
+    expect(nav.route).toBe('home');
+
+    // A song that names no album has no line for it.
+    await fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    const PARADE = DEMO_TRACKS[6]!;
+    expect(PARADE.album).toBeUndefined();
+    openTrackMenu(PARADE);
+    await screen.findByRole('dialog', { name: 'Low Light Parade' });
+    expect(screen.queryByRole('button', { name: 'Go to album' })).toBeNull();
+    nav.closeMenu();
+    openTrackMenu({ key: 'file:C:\\Music\\a.flac', title: 'A file', artist: 'Me', durationMs: null, thumbnail: null, album: { title: 'Tags' } });
+    await screen.findByRole('dialog', { name: 'A file' });
+    expect(screen.queryByRole('button', { name: 'Go to album' })).toBeNull();
+  });
+
   it('an album whose songs are all unliked says it is gone', async () => {
     await mock.setLiked(NEON, true);
     await openApp();

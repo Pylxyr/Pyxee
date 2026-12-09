@@ -306,6 +306,11 @@ pub trait MusicSource: Send + Sync {
     fn playlist_tracks(&self, _id: &str) -> Result<Vec<TrackInfo>, SourceError> {
         Err(SourceError::Unsupported("Playlists".into()))
     }
+    /// The playlist that plays the release `id` (a song's album, `MPREb_...`) whole, to open its page; `None` when the
+    /// release names none.
+    fn release_playlist(&self, _id: &str) -> Result<Option<String>, SourceError> {
+        Err(SourceError::Unsupported("Albums".into()))
+    }
     /// The same songs with the playlist's name, when its page gives one (for an import, which names the new playlist).
     fn named_playlist(&self, id: &str) -> Result<(Option<String>, Vec<TrackInfo>), SourceError> {
         self.playlist_tracks(id).map(|songs| (None, songs))
@@ -394,6 +399,9 @@ impl MusicSource for CompositeSource {
     }
     fn playlist_tracks(&self, id: &str) -> Result<Vec<TrackInfo>, SourceError> {
         self.remote.playlist_tracks(id)
+    }
+    fn release_playlist(&self, id: &str) -> Result<Option<String>, SourceError> {
+        self.remote.release_playlist(id)
     }
     fn named_playlist(&self, id: &str) -> Result<(Option<String>, Vec<TrackInfo>), SourceError> {
         self.remote.named_playlist(id)

@@ -1,6 +1,6 @@
 import type { EntryDto } from './bindings/EntryDto';
 import type { TrackDto } from './bindings/TrackDto';
-import { messageOf } from './backend';
+import { messageOf, toSearchError } from './backend';
 import { creditedArtists } from './featured';
 import { titleOf } from './format';
 import { library } from './library.svelte';
@@ -149,6 +149,22 @@ export async function removeFromRecent(t: TrackDto) {
  * page, which falls back to the same artist results when YouTube Music has no artist of that name. From Now Playing
  * (which covers the page) it closes Now Playing onto the page, so the choice is never made behind it.
  */
+/**
+ * Opens the album a song is on, on YouTube Music: from the album's own page when the song names it, else from an albums
+ * search for its title and artist (`albumPlaylist`). Says so when it cannot be found.
+ */
+export async function goToAlbum(track: TrackDto) {
+  const album = track.album;
+  if (!album?.title.trim()) return;
+  try {
+    const id = await library.backend!.albumPlaylist(album.title, track.artist, album.id ?? null);
+    if (!id) return void snackbar.push(`YouTube Music has no album called “${album.title}” by ${track.artist}.`);
+    nav.openRelease({ id, title: album.title, artist: track.artist, subtitle: '', thumbnail: track.thumbnail ?? null });
+  } catch (e) {
+    snackbar.push(toSearchError(e).message || messageOf(e));
+  }
+}
+
 export async function goToArtist(credit: string) {
   const whole = credit.trim();
   if (creditedArtists(whole).length <= 1) return nav.openArtist(whole);
