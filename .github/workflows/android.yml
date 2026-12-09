@@ -1,9 +1,9 @@
 name: Android
 
 # The Android app (docs/android.md), on every push to the android branch: the desktop checks (ci.yml, unchanged), the
-# minimal FFmpeg for each Android ABI (cached), Rust lints for the Android targets, the APKs (arm64-v8a, armeabi-v7a
-# and both in one, uploaded as artifacts), and an emulator run: the Rust tests that can run on a phone, and playback
-# with the screen off driven through the media session.
+# APKs (android-build.yml: arm64-v8a, armeabi-v7a and both in one, uploaded as the `pyxee-android` artifact), and an
+# emulator run: the Rust tests that can run on a phone, and playback with the screen off driven through the media
+# session (scripts/android/emulator-check.mjs).
 
 on:
   push:
@@ -28,46 +28,23 @@ jobs:
   desktop:
     uses: ./.github/workflows/ci.yml
 
-  # The minimal static FFmpeg the decoder links (scripts/build-ffmpeg.sh, the desktop's configure flags, LGPL only, no
-  # programs), cross-compiled with the NDK for each ABI, cached on the script and the NDK version.
-  ffmpeg:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    strategy:
-      matrix:
-        target: [aarch64-linux-android, armv7-linux-androideabi, x86_64-linux-android]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: cache
-        with:
-          path: target/ffmpeg/${{ matrix.target }}
-          key: ffmpeg-${{ matrix.target }}-ndk${{ env.NDK_VERSION }}-${{ hashFiles('scripts/build-ffmpeg.sh') }}
-      - name: Android NDK
-        if: steps.cache.outputs.cache-hit != 'true'
-        run: |
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" > /dev/null
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
-      - name: Rust toolchain (from rust-toolchain.toml)
-        if: steps.cache.outputs.cache-hit != 'true'
-        run: rustup toolchain install
-      - name: Build FFmpeg for ${{ matrix.target }}
-        if: steps.cache.outputs.cache-hit != 'true'
-        run: |
-          sudo apt-get install -y --no-install-recommends nasm make
-          cargo xtask ffmpeg --target ${{ matrix.target }}
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ffmpeg-${{ matrix.target }}
-          path: target/ffmpeg/${{ matrix.target }}
-          if-no-files-found: error
-          retention-days: 1
-
-  # Lints and the APKs people install: arm64-v8a, armeabi-v7a, and one with both for whoever does not know which.
+  # Lints, the APKs people install and their Kotlin tests. Signed with the release key when the repository has one.
   apk:
-    needs: ffmpeg
+    uses: ./.github/workflows/android-build.yml
+    secrets:
+      PYXEE_ANDROID_KEYSTORE_BASE64: ${{ secrets.PYXEE_ANDROID_KEYSTORE_BASE64 }}
+      PYXEE_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.PYXEE_ANDROID_KEYSTORE_PASSWORD }}
+      PYXEE_ANDROID_KEY_ALIAS: ${{ secrets.PYXEE_ANDROID_KEY_ALIAS }}
+      PYXEE_ANDROID_KEY_PASSWORD: ${{ secrets.PYXEE_ANDROID_KEY_PASSWORD }}
+
+  # An x86_64 emulator (the runner's own architecture, with KVM): the Rust tests built for Android and run on it, then a
+  # debug build of the app (x86_64 only, never uploaded as an APK) driven like a phone. The screenshots and dumps are
+  # uploaded as `emulator`.
+  emulator:
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    env:
+      API_LEVEL: 36
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -84,71 +61,59 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: ui/package-lock.json
-      - name: Rust toolchain (from rust-toolchain.toml) and the Android targets
+      - name: Rust toolchain (from rust-toolchain.toml) and the x86_64 Android target
         run: |
           rustup toolchain install
-          rustup target add aarch64-linux-android armv7-linux-androideabi
+          rustup target add x86_64-linux-android
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
           echo "NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          shared-key: android
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+          shared-key: android-emulator
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: ffmpeg
         with:
-          name: ffmpeg-aarch64-linux-android
-          path: target/ffmpeg/aarch64-linux-android
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: ffmpeg-armv7-linux-androideabi
-          path: target/ffmpeg/armv7-linux-androideabi
+          path: target/ffmpeg/x86_64-linux-android
+          key: ffmpeg-x86_64-linux-android-ndk${{ env.NDK_VERSION }}-${{ hashFiles('scripts/build-ffmpeg.sh') }}
+      - name: FFmpeg for x86_64
+        if: steps.ffmpeg.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get install -y --no-install-recommends nasm make
+          cargo xtask ffmpeg --target x86_64-linux-android
       - run: npm ci --prefix ui
-      - run: npm run build --prefix ui # Tauri embeds ui/dist at compile time
-      - name: Clippy for Android (arm64 and armv7)
+      - run: npm run build --prefix ui
+      - name: Build the tests and the debug app (x86_64)
         run: |
-          for target in aarch64-linux-android armv7-linux-androideabi; do
-            eval "$(scripts/android/ndk-env.sh "$target")"
-            cargo clippy --workspace --all-targets --locked --target "$target" -- -D warnings
-          done
-      - name: Release signing key (when the repository has one)
-        env:
-          KEYSTORE_BASE64: ${{ secrets.PYXEE_ANDROID_KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.PYXEE_ANDROID_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.PYXEE_ANDROID_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.PYXEE_ANDROID_KEY_PASSWORD }}
+          eval "$(scripts/android/ndk-env.sh x86_64-linux-android)"
+          cargo test --workspace --exclude xtask --locked --target x86_64-linux-android --no-run
+          (cd crates/app && ../../ui/node_modules/.bin/tauri android build --ci --debug --apk --target x86_64)
+      - name: Songs for the phone and the page driver
         run: |
-          if [ -z "$KEYSTORE_BASE64" ]; then
-            echo "::notice::No release key in this repository: the APKs are signed with a throwaway debug key (installable, but they cannot update another build in place)."
-            exit 0
-          fi
-          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
-          {
-            echo "PYXEE_ANDROID_KEYSTORE=$RUNNER_TEMP/release.jks"
-            echo "PYXEE_ANDROID_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
-            echo "PYXEE_ANDROID_KEY_ALIAS=$KEY_ALIAS"
-            echo "PYXEE_ANDROID_KEY_PASSWORD=$KEY_PASSWORD"
-          } >> "$GITHUB_ENV"
-      - name: APKs (one per ABI, and universal)
-        working-directory: crates/app
+          command -v ffmpeg > /dev/null || sudo apt-get install -y --no-install-recommends ffmpeg
+          mkdir -p "$RUNNER_TEMP/songs" "$RUNNER_TEMP/driver"
+          ffmpeg -loglevel error -f lavfi -i "sine=frequency=440:duration=120" -metadata title="Pyxee check one" -metadata artist="Pyxee CI" "$RUNNER_TEMP/songs/one.ogg"
+          ffmpeg -loglevel error -f lavfi -i "sine=frequency=660:duration=120" -metadata title="Pyxee check two" -metadata artist="Pyxee CI" "$RUNNER_TEMP/songs/two.ogg"
+          npm install --prefix "$RUNNER_TEMP/driver" --no-save --no-audit --no-fund playwright-core@1.65.2
+          cp scripts/android/emulator-check.mjs "$RUNNER_TEMP/driver/"
+      - name: KVM
         run: |
-          ../../ui/node_modules/.bin/tauri android build --ci --apk --target aarch64 --target armv7 --split-per-abi
-          ../../ui/node_modules/.bin/tauri android build --ci --apk --target aarch64 --target armv7
-      - name: Kotlin unit tests
-        working-directory: crates/app/gen/android
-        run: ./gradlew --no-daemon :app:testUniversalReleaseUnitTest
-      - name: Collect the APKs
-        run: |
-          version="$(python3 scripts/bump_version.py --current)"
-          out=crates/app/gen/android/app/build/outputs/apk
-          find "$out" -name '*.apk'
-          mkdir -p dist/android
-          cp "$out/arm64/release/app-arm64-release.apk" "dist/android/Pyxee-$version-arm64-v8a.apk"
-          cp "$out/arm/release/app-arm-release.apk" "dist/android/Pyxee-$version-armeabi-v7a.apk"
-          cp "$out/universal/release/app-universal-release.apk" "dist/android/Pyxee-$version-universal.apk"
-          (cd dist/android && sha256sum *.apk | tee SHA256SUMS-android.txt)
-          ls -la dist/android
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: On the emulator
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
-          name: pyxee-android
-          path: dist/android
-          if-no-files-found: error
-          retention-days: 30
+          api-level: ${{ env.API_LEVEL }}
+          arch: x86_64
+          target: google_apis
+          # With sound (no -no-audio): playback runs through the emulator's audio device.
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -camera-back none
+          disable-animations: true
+          script: bash scripts/android/on-emulator.sh "$RUNNER_TEMP/songs" "$RUNNER_TEMP/driver" "$RUNNER_TEMP/emulator-out"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ always() }}
+        with:
+          name: emulator
+          path: ${{ runner.temp }}/emulator-out
+          if-no-files-found: warn
+          retention-days: 14

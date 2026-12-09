@@ -7,6 +7,9 @@ ROOT = Path(__file__).resolve().parents[2]
 RELEASE = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
 CUT = (ROOT / ".github/workflows/cut-release.yml").read_text(encoding="utf-8")
 SECRETS = ["PYXEE_DISCORD_CLIENT_ID", "PYXEE_LASTFM_API_KEY", "PYXEE_LASTFM_API_SECRET", "WINDOWS_CERT_PFX_BASE64", "WINDOWS_CERT_PASSWORD", "ANTHROPIC_API_KEY", "AI_API_KEY", "PYXEE_UPDATE_SIGNING_SEED"]
+ANDROID_SECRETS = ["PYXEE_ANDROID_KEYSTORE_BASE64", "PYXEE_ANDROID_KEYSTORE_PASSWORD", "PYXEE_ANDROID_KEY_ALIAS", "PYXEE_ANDROID_KEY_PASSWORD"]
+SECRETS += ANDROID_SECRETS
+ANDROID_BUILD = (ROOT / ".github/workflows/android-build.yml").read_text(encoding="utf-8")
 
 
 def block(text: str, header: str) -> str:
@@ -60,6 +63,29 @@ class SecretFlow(unittest.TestCase):
         self.assertIn("workflow_dispatch:", RELEASE)
         for name in SECRETS:
             self.assertIn(f"secrets.{name}", RELEASE)
+
+
+class AndroidRelease(unittest.TestCase):
+    def test_the_shared_android_build_declares_the_signing_secrets_it_reads(self):
+        declared = block(block(ANDROID_BUILD, "workflow_call:"), "secrets:")
+        names = re.findall(r"(?m)^\s{6}([A-Z0-9_]+):\s*$", declared)
+        self.assertEqual(sorted(names), sorted(ANDROID_SECRETS))
+        self.assertEqual(set(re.findall(r"secrets\.([A-Z0-9_]+)", ANDROID_BUILD)), set(ANDROID_SECRETS))
+
+    def test_a_release_refuses_apks_without_the_release_key_and_publishes_them(self):
+        job = block(RELEASE, "android:")
+        self.assertIn("uses: ./.github/workflows/android-build.yml", job)
+        self.assertIn("require_signing: ${{ inputs.release_version != '' || github.event_name == 'push' }}", job)
+        self.assertIn('if [ -z "$KEYSTORE_BASE64" ] && [ "$REQUIRE_KEY" = "true" ]; then', ANDROID_BUILD)
+        self.assertIn("needs: [version-guard, checks, build, android, tag]", RELEASE)
+        self.assertIn("needs.android.result == 'success'", RELEASE)
+        self.assertRegex(RELEASE, r"grep -E '\\\.\(exe\|zip\|apk\)\$'")
+
+    def test_the_release_notes_name_every_apk(self):
+        header = (ROOT / ".github/release-notes-header.md").read_text(encoding="utf-8")
+        for abi in ("universal", "arm64-v8a", "armeabi-v7a"):
+            self.assertIn(f"Pyxee-{{VERSION}}-{abi}.apk", header)
+            self.assertIn(f"Pyxee-$version-{abi}.apk", ANDROID_BUILD)
 
 
 if __name__ == "__main__":
