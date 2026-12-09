@@ -9,6 +9,7 @@ use crate::dto::{
 };
 use crate::sim::catalog;
 use crate::state::{AppState, now_ms, publish, with_library};
+use pyxee_sources::{MusicSource, SourceError};
 use tauri::{AppHandle, Manager, State};
 
 #[tauri::command]
@@ -46,6 +47,31 @@ pub fn dev_catalog() -> Vec<TrackDto> {
     }
 }
 
+/// Runs a call of the music source on a worker thread (it waits on the network), answering what the source answered.
+/// Only a worker that could not finish is an error here.
+async fn source_call<T: Send + 'static>(
+    state: &State<'_, AppState>,
+    call: impl FnOnce(&dyn MusicSource) -> Result<T, SourceError> + Send + 'static,
+) -> Result<Result<T, SourceError>, SearchErrorDto> {
+    let source = std::sync::Arc::clone(&state.source);
+    tauri::async_runtime::spawn_blocking(move || call(&*source))
+        .await
+        .map_err(|e| SearchErrorDto {
+            kind: crate::dto::SearchErrorKind::Other,
+            message: e.to_string(),
+        })
+}
+
+/// `source_call`, with the source's error as the typed error the window branches on (offline, rate limited...).
+async fn on_source<T: Send + 'static>(
+    state: &State<'_, AppState>,
+    call: impl FnOnce(&dyn MusicSource) -> Result<T, SourceError> + Send + 'static,
+) -> Result<T, SearchErrorDto> {
+    source_call(state, call)
+        .await?
+        .map_err(|e| SearchErrorDto::from(&e))
+}
+
 /// Searches the music source. Runs on a worker thread because yt-dlp can take seconds.
 #[tauri::command]
 pub async fn search(
@@ -53,17 +79,10 @@ pub async fn search(
     query: String,
     filter: SearchFilterDto,
 ) -> Result<SearchResponseDto, SearchErrorDto> {
-    let source = std::sync::Arc::clone(&state.source);
-    tauri::async_runtime::spawn_blocking(move || source.search(&query, filter.into()))
-        .await
-        .map_err(|e| SearchErrorDto {
-            kind: crate::dto::SearchErrorKind::Other,
-            message: e.to_string(),
-        })?
-        .map(|items| SearchResponseDto {
-            items: items.iter().map(SearchItemDto::from).collect(),
-        })
-        .map_err(|e| SearchErrorDto::from(&e))
+    let items = on_source(&state, move |source| source.search(&query, filter.into())).await?;
+    Ok(SearchResponseDto {
+        items: items.iter().map(SearchItemDto::from).collect(),
+    })
 }
 
 /// Names the song behind a pasted `YouTube` link: the video's title, artist, length and cover, from the same lookup
@@ -82,12 +101,8 @@ pub async fn link_track(
         return Err(other("That is not a link to a YouTube video."));
     };
     let key = pyxee_sources::key::youtube(id);
-    let source = std::sync::Arc::clone(&state.source);
     let wanted = key.clone();
-    let info = tauri::async_runtime::spawn_blocking(move || source.resolve_stream(&wanted))
-        .await
-        .map_err(|e| other(&e.to_string()))?
-        .map_err(|e| SearchErrorDto::from(&e))?;
+    let info = on_source(&state, move |source| source.resolve_stream(&wanted)).await?;
     let meta = info.meta;
     let text = |t: Option<String>| t.map(|t| t.trim().to_string()).filter(|t| !t.is_empty());
     let Some(title) = text(meta.title) else {
@@ -125,18 +140,12 @@ pub async fn related_get(
     key: String,
     count: u32,
 ) -> Result<Vec<TrackDto>, SearchErrorDto> {
-    let source = std::sync::Arc::clone(&state.source);
     let count = count.clamp(1, 30) as usize;
-    tauri::async_runtime::spawn_blocking(move || {
+    on_source(&state, move |source| {
         pyxee_sources::gate::background(|| source.related(&key, count))
     })
     .await
-    .map_err(|e| SearchErrorDto {
-        kind: crate::dto::SearchErrorKind::Other,
-        message: e.to_string(),
-    })?
     .map(|tracks| tracks.iter().map(TrackDto::from).collect())
-    .map_err(|e| SearchErrorDto::from(&e))
 }
 
 /// The video-only streams of a song's music video, at most `max_height` pixels tall, tallest first. Asked only when the
@@ -147,18 +156,12 @@ pub async fn video_streams_get(
     key: String,
     max_height: u32,
 ) -> Result<Vec<VideoStreamDto>, SearchErrorDto> {
-    let source = std::sync::Arc::clone(&state.source);
     let max_height = max_height.clamp(144, 2160);
-    tauri::async_runtime::spawn_blocking(move || {
+    on_source(&state, move |source| {
         pyxee_sources::gate::background(|| source.video_streams(&key, max_height))
     })
     .await
-    .map_err(|e| SearchErrorDto {
-        kind: crate::dto::SearchErrorKind::Other,
-        message: e.to_string(),
-    })?
     .map(|videos| videos.iter().map(VideoStreamDto::from).collect())
-    .map_err(|e| SearchErrorDto::from(&e))
 }
 
 /// The shelves of `YouTube` Music's Explore page (trending songs, new releases...). Like `related_get` it runs on a worker
@@ -167,34 +170,22 @@ pub async fn video_streams_get(
 pub async fn explore_get(
     state: State<'_, AppState>,
 ) -> Result<Vec<ExploreShelfDto>, SearchErrorDto> {
-    let source = std::sync::Arc::clone(&state.source);
-    tauri::async_runtime::spawn_blocking(move || {
+    on_source(&state, move |source| {
         pyxee_sources::gate::background(|| source.explore())
     })
     .await
-    .map_err(|e| SearchErrorDto {
-        kind: crate::dto::SearchErrorKind::Other,
-        message: e.to_string(),
-    })?
     .map(|shelves| shelves.iter().map(ExploreShelfDto::from).collect())
-    .map_err(|e| SearchErrorDto::from(&e))
 }
 
 /// `YouTube` Music's genres and moods (K-Pop, Anime, Chill...), for the chips on Explore. Same worker-thread shape as
 /// `explore_get`.
 #[tauri::command]
 pub async fn genres_get(state: State<'_, AppState>) -> Result<Vec<GenreDto>, SearchErrorDto> {
-    let source = std::sync::Arc::clone(&state.source);
-    tauri::async_runtime::spawn_blocking(move || {
+    on_source(&state, move |source| {
         pyxee_sources::gate::background(|| source.genres())
     })
     .await
-    .map_err(|e| SearchErrorDto {
-        kind: crate::dto::SearchErrorKind::Other,
-        message: e.to_string(),
-    })?
     .map(|genres| genres.iter().map(GenreDto::from).collect())
-    .map_err(|e| SearchErrorDto::from(&e))
 }
 
 /// The shelves of one genre (`params` from `genres_get`): `YouTube` Music's playlists and songs for it. The listener
@@ -204,15 +195,9 @@ pub async fn genre_get(
     state: State<'_, AppState>,
     params: String,
 ) -> Result<Vec<ExploreShelfDto>, SearchErrorDto> {
-    let source = std::sync::Arc::clone(&state.source);
-    tauri::async_runtime::spawn_blocking(move || source.genre(&params))
+    on_source(&state, move |source| source.genre(&params))
         .await
-        .map_err(|e| SearchErrorDto {
-            kind: crate::dto::SearchErrorKind::Other,
-            message: e.to_string(),
-        })?
         .map(|shelves| shelves.iter().map(ExploreShelfDto::from).collect())
-        .map_err(|e| SearchErrorDto::from(&e))
 }
 
 /// The songs of a `YouTube` Music playlist, to play. The listener asked for it, so it is not run at background priority.
@@ -221,15 +206,9 @@ pub async fn playlist_tracks_get(
     state: State<'_, AppState>,
     id: String,
 ) -> Result<Vec<TrackDto>, SearchErrorDto> {
-    let source = std::sync::Arc::clone(&state.source);
-    tauri::async_runtime::spawn_blocking(move || source.playlist_tracks(&id))
+    on_source(&state, move |source| source.playlist_tracks(&id))
         .await
-        .map_err(|e| SearchErrorDto {
-            kind: crate::dto::SearchErrorKind::Other,
-            message: e.to_string(),
-        })?
         .map(|tracks| tracks.iter().map(TrackDto::from).collect())
-        .map_err(|e| SearchErrorDto::from(&e))
 }
 
 /// The page of a `YouTube` Music artist (`id` from `artist_find` or an artist tile on another artist's page).
@@ -238,15 +217,9 @@ pub async fn artist_get(
     state: State<'_, AppState>,
     id: String,
 ) -> Result<ArtistDto, SearchErrorDto> {
-    let source = std::sync::Arc::clone(&state.source);
-    tauri::async_runtime::spawn_blocking(move || source.artist(&id))
+    on_source(&state, move |source| source.artist(&id))
         .await
-        .map_err(|e| SearchErrorDto {
-            kind: crate::dto::SearchErrorKind::Other,
-            message: e.to_string(),
-        })?
         .map(|page| ArtistDto::from(&page))
-        .map_err(|e| SearchErrorDto::from(&e))
 }
 
 /// `YouTube` Music's charts for `country` (an ISO code, `ZZ` for the world; none: the country it picks for the network).
@@ -256,15 +229,9 @@ pub async fn charts_get(
     state: State<'_, AppState>,
     country: Option<String>,
 ) -> Result<ChartsDto, SearchErrorDto> {
-    let source = std::sync::Arc::clone(&state.source);
-    tauri::async_runtime::spawn_blocking(move || source.charts(country.as_deref()))
+    on_source(&state, move |source| source.charts(country.as_deref()))
         .await
-        .map_err(|e| SearchErrorDto {
-            kind: crate::dto::SearchErrorKind::Other,
-            message: e.to_string(),
-        })?
         .map(|charts| ChartsDto::from(&charts))
-        .map_err(|e| SearchErrorDto::from(&e))
 }
 
 /// The songs of a station, to play: an artist's (`RDEM...`), or the radio of a playlist or release (its playlist id).
@@ -274,16 +241,10 @@ pub async fn station_get(
     id: String,
     count: u32,
 ) -> Result<Vec<TrackDto>, SearchErrorDto> {
-    let source = std::sync::Arc::clone(&state.source);
     let count = count.clamp(1, 50) as usize;
-    tauri::async_runtime::spawn_blocking(move || source.station(&id, count))
+    on_source(&state, move |source| source.station(&id, count))
         .await
-        .map_err(|e| SearchErrorDto {
-            kind: crate::dto::SearchErrorKind::Other,
-            message: e.to_string(),
-        })?
         .map(|tracks| tracks.iter().map(TrackDto::from).collect())
-        .map_err(|e| SearchErrorDto::from(&e))
 }
 
 /// The channel id of the artist called `name` (a song's artist is only text), or nothing when `YouTube` Music's song
@@ -293,14 +254,7 @@ pub async fn artist_find(
     state: State<'_, AppState>,
     name: String,
 ) -> Result<Option<String>, SearchErrorDto> {
-    let source = std::sync::Arc::clone(&state.source);
-    tauri::async_runtime::spawn_blocking(move || source.find_artist(&name))
-        .await
-        .map_err(|e| SearchErrorDto {
-            kind: crate::dto::SearchErrorKind::Other,
-            message: e.to_string(),
-        })?
-        .map_err(|e| SearchErrorDto::from(&e))
+    on_source(&state, move |source| source.find_artist(&name)).await
 }
 
 #[tauri::command]
@@ -389,16 +343,8 @@ pub async fn album_playlist(
     artist: String,
     release_id: Option<String>,
 ) -> Result<Option<String>, SearchErrorDto> {
-    let failed = |e: tauri::Error| SearchErrorDto {
-        kind: crate::dto::SearchErrorKind::Other,
-        message: e.to_string(),
-    };
     if let Some(id) = release_id {
-        let source = std::sync::Arc::clone(&state.source);
-        let page = tauri::async_runtime::spawn_blocking(move || source.release_playlist(&id))
-            .await
-            .map_err(failed)?;
-        match page {
+        match source_call(&state, move |source| source.release_playlist(&id)).await? {
             Ok(Some(list)) => return Ok(Some(list)),
             Ok(None) => log::info!("album: its page names no playlist, searching for it"),
             // No network, or YouTube asked to slow down: a search would fare no better.
@@ -410,14 +356,11 @@ pub async fn album_playlist(
             Err(e) => log::info!("album: its page could not be read ({e}), searching for it"),
         }
     }
-    let source = std::sync::Arc::clone(&state.source);
     let query = format!("{} {}", title.trim(), artist.trim());
-    let found = tauri::async_runtime::spawn_blocking(move || {
+    let found = on_source(&state, move |source| {
         source.search(query.trim(), pyxee_sources::SearchFilter::Albums)
     })
-    .await
-    .map_err(failed)?
-    .map_err(|e| SearchErrorDto::from(&e))?;
+    .await?;
     Ok(
         crate::albums::pick_release(&found, &title, &artist).and_then(|item| {
             let key = item.key();
