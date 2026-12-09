@@ -1,10 +1,11 @@
 //! Threads that drive an engine: the real one (which also watches the audio output device and rebuilds the stream
 //! when it is lost, comes back or is replaced as the default), and the simulator (`PYXEE_SIM=1`) for UI work without audio.
 
+use crate::dto::{NoticeDto, QualityDto, ShapeDto};
 use crate::engine::{Engine, Host};
 use crate::recorder::HistoryRecorder;
 use crate::sim::{Sim, SimOut, TICK_MS, catalog};
-use crate::state::{AppState, now_ms, publish, with_library};
+use crate::state::{AppState, UiEvent, now_ms, publish, with_library};
 use pyxee_audio::AudioError;
 use pyxee_audio::output::{DeviceIdent, DeviceInfo, Output, StreamStop, output_connected};
 use pyxee_core::{Command, Effect, EngineEvent, Failure};
@@ -16,17 +17,16 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Manager};
 
 struct AppHost {
-    app: AppHandle,
+    state: Arc<AppState>,
     recorder: Mutex<HistoryRecorder>,
 }
 
 impl AppHost {
-    fn new(app: AppHandle) -> Self {
+    fn new(state: Arc<AppState>) -> Self {
         Self {
-            app,
+            state,
             recorder: Mutex::new(HistoryRecorder::default()),
         }
     }
@@ -39,8 +39,7 @@ impl AppHost {
         match e {
             EngineEvent::Audible { id } => {
                 let track = self
-                    .app
-                    .state::<AppState>()
+                    .state
                     .player()
                     .queue()
                     .get(*id)
@@ -52,7 +51,8 @@ impl AppHost {
             EngineEvent::Position { id, ms } => {
                 if let Some(track) = rec.position(*id, *ms) {
                     drop(rec);
-                    if let Err(err) = with_library(&self.app, |l| l.record_play(&track, now_ms())) {
+                    if let Err(err) = with_library(&self.state, |l| l.record_play(&track, now_ms()))
+                    {
                         log::warn!("could not record play: {err}");
                     }
                 }
@@ -61,14 +61,13 @@ impl AppHost {
                 // The player has already filled the queue entry; keep a saved copy in step.
                 drop(rec);
                 let track = self
-                    .app
-                    .state::<AppState>()
+                    .state
                     .player()
                     .queue()
                     .get(*id)
                     .map(|entry| entry.track.clone());
                 if let Some(track) = track
-                    && let Err(err) = with_library(&self.app, |l| l.refresh_track(&track))
+                    && let Err(err) = with_library(&self.state, |l| l.refresh_track(&track))
                 {
                     log::warn!("could not update a saved song: {err}");
                 }
@@ -80,51 +79,35 @@ impl AppHost {
 
 impl Host for AppHost {
     fn engine_event(&self, e: EngineEvent) {
-        publish(&self.app, |p| p.engine(e.clone()));
+        publish(&self.state, |p| p.engine(e.clone()));
         self.record(&e);
-        crate::shell::on_engine_event(&self.app, &e);
+        self.state.ui().on_engine_event(&e);
     }
     fn notice(&self, message: String) {
         log::info!("notice shown to the listener: {message}");
-        if let Err(e) = crate::shell::emit_noted(
-            &self.app,
-            crate::state::NOTICE_EVENT,
-            crate::dto::NoticeDto { message },
-        ) {
-            log::warn!("could not send a notice to the window: {e}");
-        }
+        self.state.emit(UiEvent::Notice(NoticeDto { message }));
     }
 
     fn quality(&self, id: u64, label: String) {
-        if let Err(e) = crate::shell::emit_noted(
-            &self.app,
-            crate::state::QUALITY_EVENT,
-            crate::dto::QualityDto { id, label },
-        ) {
-            log::warn!("could not send a stream's quality to the window: {e}");
-        }
+        self.state.emit(UiEvent::Quality(QualityDto { id, label }));
     }
 
     fn shape(&self, id: u64, bins: Vec<u8>) {
-        if let Err(e) = crate::shell::emit_noted(
-            &self.app,
-            crate::state::SHAPE_EVENT,
-            crate::dto::ShapeDto { id, bins },
-        ) {
-            log::warn!("could not send a song's shape to the window: {e}");
-        }
+        self.state.emit(UiEvent::Shape(ShapeDto { id, bins }));
     }
 
     fn command(&self, c: Command) {
-        publish(&self.app, |p| p.command(c));
+        publish(&self.state, |p| p.command(c));
     }
 }
 
-pub fn spawn(app: AppHandle, rx: Receiver<Effect>) {
-    if crate::commands::DEV_TOOLS && std::env::var_os("PYXEE_SIM").is_some() {
-        spawn_sim(app, rx);
+/// Starts the thread that drives the engine (or the simulator in a developer build with `PYXEE_SIM`). It runs until
+/// the sender of `rx` (the state's `engine`) is dropped.
+pub fn spawn(state: Arc<AppState>, rx: Receiver<Effect>) {
+    if crate::DEV_TOOLS && std::env::var_os("PYXEE_SIM").is_some() {
+        spawn_sim(state, rx);
     } else {
-        spawn_real(app, rx);
+        spawn_real(state, rx);
     }
 }
 
@@ -137,13 +120,6 @@ const CHOSEN_CHECK_EVERY: Duration = Duration::from_secs(2);
 const FALLBACK_RATE: u32 = 48_000;
 /// After a device that is listed could not be opened (earbuds that have only just connected), the next try waits this long.
 const HOLD_AFTER_MISS: Duration = Duration::from_secs(3);
-
-/// The output device chosen in Settings (the system's id for it); `None` follows the system default.
-fn chosen_output(app: &AppHandle) -> Option<String> {
-    let shell = app.try_state::<crate::shell::ShellState>()?;
-    let settings = shell.settings.lock().ok()?;
-    settings.output_device.clone()
-}
 
 /// The watcher tells devices apart by cpal's stable id, which the audio crate hands over as a [`DeviceIdent`].
 fn watched(d: &DeviceIdent) -> DeviceRef {
@@ -169,14 +145,14 @@ fn open_output(
     })
 }
 
-fn spawn_real(app: AppHandle, rx: Receiver<Effect>) {
+fn spawn_real(state: Arc<AppState>, rx: Receiver<Effect>) {
     thread::spawn(move || {
-        let host = Arc::new(AppHost::new(app.clone()));
+        let host = Arc::new(AppHost::new(Arc::clone(&state)));
         // A panic in the engine loop would end this thread and leave every command unanswered, with the window still
         // showing a player. Catch it, record it and tell the listener (the panic hook has logged the backtrace).
         let loop_host = Arc::clone(&host);
         if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
-            run_real(app, loop_host, rx);
+            run_real(&state, loop_host, rx);
         })) {
             let message = pyxee_audio::pipeline::panic_message(payload.as_ref());
             log::error!("the audio engine thread panicked: {message}");
@@ -188,13 +164,13 @@ fn spawn_real(app: AppHandle, rx: Receiver<Effect>) {
 }
 
 /// The engine thread's work: owns the engine and the output stream until the app's command channel closes.
-// The engine thread owns the handle, the host and the channel for its whole life, so they are passed by value.
+// The engine thread owns the host and the channel for its whole life, so they are passed by value.
 #[allow(clippy::needless_pass_by_value)]
-fn run_real(app: AppHandle, host: Arc<AppHost>, rx: Receiver<Effect>) {
+fn run_real(state: &AppState, host: Arc<AppHost>, rx: Receiver<Effect>) {
     {
-        let source = Arc::clone(&app.state::<AppState>().source);
+        let source = Arc::clone(&state.source);
         // What Settings says, and what is really looked for: the chosen device, else the one the stream lost by itself.
-        let mut chosen = chosen_output(&app);
+        let mut chosen = state.ui().chosen_output();
         let mut preferred = chosen.clone();
         let mut comeback = ComeBack::default();
         // After a way back that ended on another device (the earbuds are listed but cannot be opened yet) the next
@@ -206,18 +182,16 @@ fn run_real(app: AppHandle, host: Arc<AppHost>, rx: Receiver<Effect>) {
             host.clone(),
             source,
             rate,
-            app.state::<AppState>().volume.clone(),
-            app.state::<AppState>().crossfade.clone(),
-            app.state::<AppState>().eq.clone(),
-            app.state::<AppState>().tune.clone(),
+            state.volume.clone(),
+            state.crossfade.clone(),
+            state.eq.clone(),
+            state.tune.clone(),
         );
-        engine.set_sponsorblock(app.state::<AppState>().sponsorblock.clone());
-        engine.set_leveling(app.state::<AppState>().leveling.clone());
-        engine.set_fetch_ahead(app.state::<AppState>().fetch_ahead.clone());
-        engine.set_analyzer(Arc::clone(&app.state::<Arc<crate::analyzer::Analyzer>>()));
-        engine.set_audio_cache(Arc::clone(
-            &app.state::<Arc<crate::audio_cache::AudioCache>>(),
-        ));
+        engine.set_sponsorblock(state.sponsorblock.clone());
+        engine.set_leveling(state.leveling.clone());
+        engine.set_fetch_ahead(state.fetch_ahead.clone());
+        engine.set_analyzer(Arc::clone(&state.analyzer));
+        engine.set_audio_cache(Arc::clone(&state.audio_cache));
         let (err_tx, err_rx) = channel::<StreamStop>();
         let clock = Instant::now();
         let since_start = || clock.elapsed().as_millis() as u64;
@@ -281,7 +255,7 @@ fn run_real(app: AppHandle, host: Arc<AppHost>, rx: Receiver<Effect>) {
             }
             if last_check.elapsed() >= DEVICE_CHECK_EVERY {
                 last_check = Instant::now();
-                let now_chosen = chosen_output(&app);
+                let now_chosen = state.ui().chosen_output();
                 if now_chosen != chosen {
                     comeback.chose();
                     chosen = now_chosen;
@@ -375,7 +349,7 @@ fn run_real(app: AppHandle, host: Arc<AppHost>, rx: Receiver<Effect>) {
     }
 }
 
-fn spawn_sim(app: AppHandle, rx: Receiver<Effect>) {
+fn spawn_sim(state: Arc<AppState>, rx: Receiver<Effect>) {
     thread::spawn(move || {
         let mut sim = Sim::new(catalog());
         let tick = Duration::from_millis(TICK_MS);
@@ -388,11 +362,11 @@ fn spawn_sim(app: AppHandle, rx: Receiver<Effect>) {
                     next_tick += tick;
                     for out in sim.tick(TICK_MS) {
                         match out {
-                            SimOut::Engine(e) => publish(&app, |p| p.engine(e)),
+                            SimOut::Engine(e) => publish(&state, |p| p.engine(e)),
                             SimOut::Radio(t) => {
-                                publish(&app, |p| p.command(Command::AppendRadio(t)));
+                                publish(&state, |p| p.command(Command::AppendRadio(t)));
                             }
-                            SimOut::Command(c) => publish(&app, |p| p.command(c)),
+                            SimOut::Command(c) => publish(&state, |p| p.command(c)),
                         }
                     }
                 }

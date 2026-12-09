@@ -162,7 +162,6 @@ impl From<&ShellSettings> for ShellSettingsDto {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
-#[cfg(desktop)]
 pub struct AudioDeviceDto {
     /// The system's own id for the device; it is what is saved and sent back to choose it.
     pub id: String,
@@ -174,7 +173,6 @@ pub struct AudioDeviceDto {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
-#[cfg(desktop)]
 pub struct AudioDevicesDto {
     pub devices: Vec<AudioDeviceDto>,
     pub selected: Option<String>,

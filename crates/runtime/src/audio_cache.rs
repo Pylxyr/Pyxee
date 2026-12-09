@@ -17,7 +17,6 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::SystemTime;
-use tauri::State;
 
 /// What a song is kept as: what `YouTube` serves for it, which is also all the player has to read.
 const EXTENSIONS: [&str; 2] = ["webm", "m4a"];
@@ -406,24 +405,6 @@ impl From<Usage> for AudioCacheDto {
             limit_mb: u.limit_mb,
         }
     }
-}
-
-#[tauri::command(async)]
-pub fn audio_cache_get(cache: State<Arc<AudioCache>>) -> AudioCacheDto {
-    cache.usage().into()
-}
-
-/// 0 turns the cache off and empties it.
-#[tauri::command(async)]
-pub fn audio_cache_set_limit(cache: State<Arc<AudioCache>>, limit_mb: u32) -> AudioCacheDto {
-    cache.set_limit_mb(limit_mb);
-    cache.usage().into()
-}
-
-#[tauri::command(async)]
-pub fn audio_cache_clear(cache: State<Arc<AudioCache>>) -> AudioCacheDto {
-    cache.clear();
-    cache.usage().into()
 }
 
 #[cfg(test)]

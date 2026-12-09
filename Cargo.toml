@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/lyrics", "crates/shell", "crates/audio", "crates/sources", "crates/spike", "crates/app", "crates/library", "crates/net", "xtask"]
+members = ["crates/core", "crates/lyrics", "crates/shell", "crates/audio", "crates/sources", "crates/spike", "crates/app", "crates/library", "crates/net", "crates/runtime", "xtask"]
 
 [workspace.package]
 version = "0.9.4"
@@ -16,6 +16,7 @@ categories = ["multimedia::audio"]
 # Versions that more than one crate uses are written here, once; a crate asks for them with `name.workspace = true`
 # (and adds its own features: features only ever add up).
 pyxee-core = { path = "crates/core" }
+pyxee-runtime = { path = "crates/runtime" }
 pyxee-audio = { path = "crates/audio" }
 pyxee-library = { path = "crates/library" }
 pyxee-lyrics = { path = "crates/lyrics" }

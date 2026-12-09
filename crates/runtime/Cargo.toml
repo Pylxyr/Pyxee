@@ -1,0 +1,36 @@
+[package]
+name = "pyxee-runtime"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Pyxee music player: the player, engine, library and session put together, shared by the desktop and Android apps (no UI toolkit)"
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]
+log = { workspace = true, features = ["std"] }
+pyxee-core.workspace = true
+pyxee-audio.workspace = true
+pyxee-library.workspace = true
+pyxee-sources.workspace = true
+pyxee-lyrics.workspace = true
+pyxee-shell.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+# The DTOs are also written out as TypeScript for the desktop UI (`cargo test` writes `ui/src/lib/bindings`).
+ts-rs = { version = "12.0.1", features = ["serde-compat"] }
+
+[features]
+# Developer tools in a release build (see `DEV_TOOLS`).
+dev-tools = []
+
+[dev-dependencies]
+# The engine tests serve audio from a local `http` server, which the stream agent otherwise refuses.
+pyxee-audio = { workspace = true, features = ["allow-insecure-http"] }
+
+[lints]
+workspace = true

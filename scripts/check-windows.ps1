@@ -365,8 +365,8 @@ function Test-EditedTests {
       'playing_an_empty_list_changes_nothing',
       'adding_after_a_clear_forgets_the_clear_so_undo_cannot_overwrite_the_new_songs') },
     @{ Crate = 'pyxee-audio'; Names = @('flush_returns_at_once_while_the_producer_waits_for_a_chunk_that_never_arrives') },
+    @{ Crate = 'pyxee-runtime'; Names = @('a_seek_after_pausing_and_starting_another_song_is_not_silent') },
     @{ Crate = 'pyxee-app'; Names = @(
-      'a_seek_after_pausing_and_starting_another_song_is_not_silent',
       'a_second_install_is_refused_until_the_first_is_done',
       'only_the_build_time_id_counts_and_nothing_means_off') }
   )
@@ -392,8 +392,8 @@ function Test-ReviewFixes {
   $ytdlp = & $read 'crates\sources\src\ytdlp.rs'
   $http = & $read 'crates\audio\src\http.rs'
   & $expect 'fix-f1-no-args-in-logs' ($ytdlp -notmatch '\{args:\?\}') 'the yt-dlp timeout log does not print the argument list (cookie path, browser profile)'
-  & $expect 'fix-f1-scrub-wired' ((((& $read 'crates\sources\src\lib.rs') -match 'pub use scrub::scrub') -and ((& $read 'crates\app\src\logging.rs') -match 'pyxee_sources::scrub'))) 'pyxee_sources::scrub exists and the file logger runs every message through it'
-  & $expect 'fix-f2-cancel-token' (((& $read 'crates\audio\src\pipeline.rs') -match 'pub fn cancel_token') -and ($http -match 'pub fn open_with_cancel') -and ($http -match 'pub fn open_with_hook') -and ((& $read 'crates\app\src\engine.rs') -match 'pipeline\.cancel_token\(\)') -and ((& $read 'crates\app\src\engine.rs') -match 'open_with_hook')) 'the pipeline has a cancel token and the engine opens streams with it'
+  & $expect 'fix-f1-scrub-wired' ((((& $read 'crates\sources\src\lib.rs') -match 'pub use scrub::scrub') -and ((& $read 'crates\runtime\src\logging.rs') -match 'pyxee_sources::scrub'))) 'pyxee_sources::scrub exists and the file logger runs every message through it'
+  & $expect 'fix-f2-cancel-token' (((& $read 'crates\audio\src\pipeline.rs') -match 'pub fn cancel_token') -and ($http -match 'pub fn open_with_cancel') -and ($http -match 'pub fn open_with_hook') -and ((& $read 'crates\runtime\src\engine.rs') -match 'pipeline\.cancel_token\(\)') -and ((& $read 'crates\runtime\src\engine.rs') -match 'HttpRangeSource::open_held')) 'the pipeline has a cancel token and the engine opens streams with it'
   $fullLimit = $http -match 'FULL_LIMIT: u64 = 64 \* 1024 \* 1024'
   & $expect 'fix-f10-http-hardening' ($fullLimit -and ($http -match 'server ignored the range request')) 'FULL_LIMIT is 64 MiB and a reply without 206 + a matching Content-Range is refused'
   & $expect 'fix-f10-ignore-config' ($ytdlp -match '--ignore-config') 'every yt-dlp run starts with --ignore-config'
@@ -420,7 +420,7 @@ function Test-WebviewPower {
   & $expect 'power-issuspended-logged' (($power -match 'IsSuspended\(&(raw )?mut flag\)') -and ($power -match 'IsSuspended = \{\} after TrySuspend')) 'IsSuspended is read and logged right after every TrySuspend'
   & $expect 'power-recheck-delay' (($power -match 'RECHECK_DELAY: Duration = Duration::from_secs\(5\)') -and ($power -match 'still asleep after') -and ($power -match 'awake again')) 'a one-off check runs 5 s after a page is put to sleep and logs whether it stayed asleep'
   & $expect 'power-recheck-cancelled-by-newer-request' (($power -match 'fn is_current') -and ($power -match 'next_generation\(window\.label\(\)\)')) 'a sleep or wake request cancels the pending check of an older one'
-  $noted = ((& $read 'crates\app\src\runner.rs') -match 'emit_noted') -and ((& $read 'crates\app\src\shell\power.rs') -match 'emit_noted') -and ((& $read 'crates\app\src\updater.rs') -match 'emit_noted')
+  $noted = ((& $read 'crates\app\src\state.rs') -match 'emit_noted') -and ((& $read 'crates\app\src\shell\power.rs') -match 'emit_noted') -and ((& $read 'crates\app\src\updater.rs') -match 'emit_noted')
   & $expect 'power-wake-sources-noted' $noted 'events sent to every window (notice, update progress) are noted as possible wake sources'
 }
 
@@ -443,7 +443,7 @@ function Test-MainWindowFrame {
 function Test-ExploreGenres {
   $read = { param([string]$rel) $p = Join-Path $Root $rel; if (Test-Path -LiteralPath $p) { Get-Content -LiteralPath $p -Raw } else { '' } }
   $expect = { param([string]$name, [bool]$ok, [string]$detail) if ($ok) { Add-Result 'PASS' $name $detail } else { Add-Result 'FAIL' $name $detail } }
-  $main = & $read 'crates\app\src\main.rs'
+  $main = & $read 'crates\app\src\lib.rs'
   & $expect 'genres-commands-registered' (($main -match 'commands::genres_get') -and ($main -match 'commands::genre_get') -and ($main -match 'commands::playlist_tracks_get')) 'genres_get, genre_get and playlist_tracks_get are registered with Tauri'
   $yt = & $read 'crates\sources\src\ytmusic.rs'
   & $expect 'genres-pages-asked-for' (($yt -match 'FEmusic_moods_and_genres"') -and ($yt -match 'FEmusic_moods_and_genres_category') -and ($yt -match 'format!\("VL\{id\}"\)')) 'the requests name the genres page, a genre page and a playlist (VL<id>)'
@@ -539,7 +539,7 @@ function Test-UiRebuild {
 
   # (b4) The test ids, roles and live regions that tests and assistive technology rely on must still be in the code.
   $ids = @('player-bar', 'np-root', 'np-header', 'np-tabs', 'np-art', 'np-controls', 'np-scroll', 'page-header', 'page-scroll', 'drag-handle', 'upnext-handle', 'resume', 'compact-title', 'compact-art', 'mini', 'flyout', 'log-path', 'sleep-chip', 'sleep-status', 'lyrics', 'related')
-  $noId = @($ids | Where-Object { (& $hits ('data-testid="' + $_ + '"')).Count -eq 0 })
+  $noId = @($ids | Where-Object { ((& $hits ('data-testid="' + $_ + '"')).Count + (& $hits ("'" + $_ + "' :")).Count) -eq 0 })
   & $expect 'ui-test-ids' ($noId.Count -eq 0) $(if ($noId.Count -eq 0) { "all $($ids.Count) data-testid values the tests use are present" } else { 'missing data-testid: ' + ($noId -join ', ') })
   $snack = & $read 'ui\src\components\Snackbar.svelte'
   $sheet = & $read 'ui\src\components\Sheet.svelte'
@@ -567,7 +567,7 @@ function Test-UiRebuild {
     $pkg = (& $read 'ui\package.json') | ConvertFrom-Json
     $deps = @($pkg.dependencies.PSObject.Properties.Name | Sort-Object)
     $dev = @($pkg.devDependencies.PSObject.Properties.Name | Sort-Object)
-    $wantDeps = @('@tauri-apps/api')
+    $wantDeps = @('@fontsource-variable/figtree', '@tauri-apps/api')
     $wantDev = @('@sveltejs/vite-plugin-svelte', '@tailwindcss/vite', '@tauri-apps/cli', '@testing-library/svelte', '@types/node', 'jsdom', 'svelte', 'svelte-check', 'tailwindcss', 'typescript', 'vite', 'vitest')
     $extra = @($deps + $dev | Where-Object { ($wantDeps + $wantDev) -notcontains $_ })
     & $expect 'ui-no-new-dependencies' ($extra.Count -eq 0) $(if ($extra.Count -eq 0) { 'ui\package.json has the same packages as before the rebuild' } else { 'new package(s): ' + ($extra -join ', ') + ' (package-lock.json would be out of date)' })

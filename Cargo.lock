@@ -3352,18 +3352,16 @@ dependencies = [
  "base64 0.23.1",
  "discord-rich-presence",
  "getrandom 0.4.3",
- "jni 0.22.4",
  "log",
  "md-5",
- "ndk-context",
  "pyxee-audio",
  "pyxee-core",
  "pyxee-library",
  "pyxee-lyrics",
  "pyxee-net",
+ "pyxee-runtime",
  "pyxee-shell",
  "pyxee-sources",
- "rustls-platform-verifier",
  "serde",
  "serde_json",
  "sha2",
@@ -3433,6 +3431,23 @@ version = "0.9.4"
 dependencies = [
  "log",
  "ureq",
+]
+
+[[package]]
+name = "pyxee-runtime"
+version = "0.9.4"
+dependencies = [
+ "log",
+ "pyxee-audio",
+ "pyxee-core",
+ "pyxee-library",
+ "pyxee-lyrics",
+ "pyxee-shell",
+ "pyxee-sources",
+ "serde",
+ "serde_json",
+ "sha2",
+ "ts-rs",
 ]
 
 [[package]]

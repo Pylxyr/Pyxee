@@ -76,7 +76,7 @@ class CodePatterns(unittest.TestCase):
     def test_the_patterns_for_cancel_token_and_page_power_still_match(self):
         self.assertIn("pub fn cancel_token", text("crates/audio/src/pipeline.rs"))
         self.assertIn("pub fn open_with_hook", text("crates/audio/src/http.rs"))
-        self.assertRegex(text("crates/app/src/engine.rs"), r"pipeline\.cancel_token\(\)")
+        self.assertRegex(text("crates/runtime/src/engine.rs"), r"pipeline\.cancel_token\(\)")
         power = text("crates/app/src/shell/webview_power.rs")
         self.assertRegex(power, r"IsSuspended\(&(raw )?mut flag\)")
         self.assertIn("IsSuspended = {} after TrySuspend", power)

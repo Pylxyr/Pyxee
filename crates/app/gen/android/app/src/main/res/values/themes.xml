@@ -1,6 +1,0 @@
-<resources>
-    <!-- The page draws everything; the window only shows the page's background colour until it has. -->
-    <style name="Theme.pyxee_app" parent="Theme.AppCompat.DayNight.NoActionBar">
-        <item name="android:windowBackground">@color/window_background</item>
-    </style>
-</resources>

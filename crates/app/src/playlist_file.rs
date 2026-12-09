@@ -210,7 +210,6 @@ fn read_capped(path: &Path) -> Result<String, String> {
 static PLAYLIST_FILE: picker::Filter = picker::Filter {
     name: "Pyxee playlist",
     extensions: &["json"],
-    mime_types: &["application/json"],
 };
 
 /// What can be imported: a Pyxee playlist or a song list.
@@ -219,15 +218,6 @@ static IMPORTABLE: picker::Filter = picker::Filter {
     extensions: &["json", "csv", "txt", "m3u", "m3u8"],
     // Document providers label these files loosely (a CSV can come as text/plain, an M3U as application/octet-stream),
     // so the picker offers them all and the file's own first bytes decide.
-    mime_types: &[
-        "application/json",
-        "text/*",
-        "audio/x-mpegurl",
-        "audio/mpegurl",
-        "application/vnd.apple.mpegurl",
-        "application/x-mpegurl",
-        "application/octet-stream",
-    ],
 };
 
 /// Playlist > Export: writes the playlist to a `.json` file chosen in the system's save dialog. Resolves to what to

@@ -248,13 +248,9 @@ fn install_panic_report(dir: &Path) {
 /// the app still runs (console only) and the reason is returned.
 pub fn init(dir: &Path) -> (LogInfo, Option<String>) {
     let file = dir.join("pyxee.log");
-    let perf =
-        crate::commands::DEV_TOOLS && std::env::var("PYXEE_PERF").is_ok_and(|v| v.trim() == "1");
-    // An Android app cannot be given environment variables, so a developer build there logs at `info` by itself
-    // (read with `adb shell run-as dev.pyxee.app cat files/logs/pyxee.log`). A release build never logs on its own.
-    let requested = std::env::var("PYXEE_LOG").ok().or_else(|| {
-        (cfg!(target_os = "android") && crate::commands::DEV_TOOLS).then(|| "info".to_owned())
-    });
+    let perf = crate::DEV_TOOLS && std::env::var("PYXEE_PERF").is_ok_and(|v| v.trim() == "1");
+    // A release build never logs on its own.
+    let requested = std::env::var("PYXEE_LOG").ok();
     let level = effective_level(level_from(requested.as_deref()), perf);
     let info = LogInfo {
         dir: dir.to_path_buf(),
@@ -291,13 +287,6 @@ pub fn init(dir: &Path) -> (LogInfo, Option<String>) {
             )),
         ),
     }
-}
-
-/// Opens the folder in the system file manager.
-#[cfg(desktop)]
-pub fn open_folder(dir: &Path) -> Result<(), String> {
-    fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
-    crate::opener::open_folder(dir)
 }
 
 #[cfg(test)]

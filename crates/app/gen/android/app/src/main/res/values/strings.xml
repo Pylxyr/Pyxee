@@ -1,6 +1,0 @@
-<resources>
-    <string name="app_name">Pyxee</string>
-    <string name="main_activity_title">Pyxee</string>
-    <!-- The notification channel of the playback notification, as Settings > Notifications lists it. -->
-    <string name="playback_channel">Now playing</string>
-</resources>

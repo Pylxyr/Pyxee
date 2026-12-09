@@ -3,21 +3,16 @@
 // Tauri hands a command its arguments by value (`State`, `AppHandle`, the deserialised payload): the signature is not ours to change.
 #![allow(clippy::needless_pass_by_value)]
 
-#[cfg(desktop)]
 use super::dto::{AudioDeviceDto, AudioDevicesDto};
 use super::dto::{
     EqDto, LyricsDto, ShellSettingsDto, SleepSettingDto, SleepStateDto, SleepStatusDto,
     SponsorBlockDto, TuneDto,
 };
 use super::{ShellState, UiPrefsState, sleep};
-#[cfg(desktop)]
 use super::{flyout, mini};
-use crate::audio_cache::AudioCache;
 use crate::state::{AppState, now_ms};
-#[cfg(desktop)]
 use pyxee_audio::output::{DeviceIdent, list_outputs};
 use pyxee_lyrics::{LRCLIB, Lyrics, Query, fetch};
-#[cfg(desktop)]
 use pyxee_shell::settings::OUTPUT_DEVICE_ID_MAX;
 use pyxee_shell::settings::{EqSettings, SponsorBlockSettings, TuneSettings};
 use std::collections::BTreeMap;
@@ -114,7 +109,7 @@ pub async fn lyrics_get(
     if let Some(hit) = shell.lyrics.lock().ok().and_then(|c| c.get(&key).cloned()) {
         return hit.into();
     }
-    let kept = Arc::clone(&app.state::<Arc<AudioCache>>());
+    let kept = Arc::clone(&app.state::<crate::state::AppState>().audio_cache);
     if kept.enabled() {
         let (store, wanted) = (Arc::clone(&kept), key.clone());
         let on_disk =
@@ -232,7 +227,6 @@ pub fn shell_set(app: AppHandle, settings: ShellSettingsDto) -> Result<ShellSett
         s.check_prereleases = settings.check_prereleases;
     }
     shell.save_settings();
-    #[cfg(desktop)]
     {
         super::sync_autostart(&app);
         super::tray_buttons::sync(&app, settings.tray_controls);
@@ -243,7 +237,6 @@ pub fn shell_set(app: AppHandle, settings: ShellSettingsDto) -> Result<ShellSett
 }
 
 /// The devices as the window shows them, with the choice that is saved.
-#[cfg(desktop)]
 fn devices_dto(app: &AppHandle, found: Vec<(DeviceIdent, bool)>) -> AudioDevicesDto {
     let selected = app.try_state::<ShellState>().and_then(|shell| {
         shell
@@ -269,7 +262,6 @@ fn devices_dto(app: &AppHandle, found: Vec<(DeviceIdent, bool)>) -> AudioDevices
 /// system, so it runs off the window's thread.
 // Tauri hands a command its `AppHandle` by value: the signature is not ours to change.
 #[allow(clippy::needless_pass_by_value)]
-#[cfg(desktop)]
 #[tauri::command]
 pub async fn audio_devices_get(app: AppHandle) -> Result<AudioDevicesDto, String> {
     let found = tauri::async_runtime::spawn_blocking(list_outputs)
@@ -282,7 +274,6 @@ pub async fn audio_devices_get(app: AppHandle) -> Result<AudioDevicesDto, String
 /// accepted, so nothing but what the system itself listed is ever saved. The audio thread follows the change within a
 /// moment. Resolves to the list as it is now.
 #[allow(clippy::needless_pass_by_value)]
-#[cfg(desktop)]
 #[tauri::command]
 pub async fn audio_device_set(
     app: AppHandle,
@@ -429,14 +420,12 @@ pub fn sponsorblock_set(
     Ok(SponsorBlockDto::from(&saved))
 }
 
-#[cfg(desktop)]
 #[tauri::command]
 pub fn flyout_hide(app: AppHandle) {
     flyout::hide(&app);
 }
 
 /// "Open Pyxee" from the flyout.
-#[cfg(desktop)]
 #[tauri::command]
 pub fn flyout_open_main(app: AppHandle) {
     flyout::hide(&app);
@@ -445,13 +434,11 @@ pub fn flyout_open_main(app: AppHandle) {
 
 /// Async, so it runs off the main thread: building the mini player's window from a synchronous command (on the main
 /// thread) hangs on Windows, as Tauri documents, and the player bar's Mini player button is the first caller that builds it.
-#[cfg(desktop)]
 #[tauri::command]
 pub async fn mini_toggle(app: AppHandle) {
     mini::toggle(&app);
 }
 
-#[cfg(desktop)]
 #[tauri::command]
 pub fn main_show(app: AppHandle) {
     super::show_main(&app);

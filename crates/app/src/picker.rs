@@ -1,6 +1,5 @@
-//! Asking the listener for a file: the system's file dialogs on the desktop, the system's document picker on Android.
-//! What comes back is a path, or on Android a `content://` address held in a `PathBuf` (`pyxee_sources::content` opens
-//! both), with the name the listener sees.
+//! Asking the listener for a file through the system's file dialogs. What comes back is a path, with the name the
+//! listener sees.
 
 use std::path::PathBuf;
 use tauri::AppHandle;
@@ -13,26 +12,12 @@ pub struct Picked {
     pub name: String,
 }
 
-/// What may be chosen: the desktop filters by extension, Android by media type.
+/// What may be chosen, by extension.
 pub struct Filter {
-    #[cfg_attr(
-        mobile,
-        expect(dead_code, reason = "Android's picker shows no filter name")
-    )]
     pub name: &'static str,
-    #[cfg_attr(
-        mobile,
-        expect(dead_code, reason = "Android's picker filters by media type")
-    )]
     pub extensions: &'static [&'static str],
-    #[cfg_attr(
-        desktop,
-        expect(dead_code, reason = "the desktop's dialogs filter by extension")
-    )]
-    pub mime_types: &'static [&'static str],
 }
 
-#[cfg(desktop)]
 mod imp {
     use super::{Filter, Picked};
     use tauri::AppHandle;
@@ -89,52 +74,6 @@ mod imp {
     }
 }
 
-#[cfg(mobile)]
-mod imp {
-    use super::{Filter, Picked};
-    use crate::shell::android::{self, Document};
-    use std::path::PathBuf;
-    use tauri::AppHandle;
-
-    fn picked(d: Document) -> Picked {
-        Picked {
-            name: d.name.unwrap_or_else(|| "the file".to_string()),
-            path: PathBuf::from(d.uri),
-        }
-    }
-
-    pub async fn open(
-        _app: &AppHandle,
-        _title: &'static str,
-        filter: &'static Filter,
-        persist: bool,
-    ) -> Result<Option<Picked>, String> {
-        let docs = android::pick_documents(filter.mime_types, false, persist).await?;
-        Ok(docs.into_iter().next().map(picked))
-    }
-
-    pub async fn open_many(filter: &'static Filter) -> Result<Vec<Picked>, String> {
-        let docs = android::pick_documents(filter.mime_types, true, true).await?;
-        Ok(docs.into_iter().map(picked).collect())
-    }
-
-    pub async fn save(
-        _app: &AppHandle,
-        _title: &'static str,
-        file_name: String,
-        filter: &'static Filter,
-    ) -> Result<Option<Picked>, String> {
-        let mime = filter
-            .mime_types
-            .first()
-            .copied()
-            .unwrap_or("application/octet-stream");
-        Ok(android::create_document(&file_name, mime)
-            .await?
-            .map(picked))
-    }
-}
-
 /// Asks for one file. `persist`: the app will read it again after a restart (Android keeps the permission then).
 /// `None` when the listener closed the picker.
 pub async fn open(
@@ -144,12 +83,6 @@ pub async fn open(
     persist: bool,
 ) -> Result<Option<Picked>, String> {
     imp::open(app, title, filter, persist).await
-}
-
-/// Asks for any number of files, kept readable after a restart (songs added to the library on Android).
-#[cfg(mobile)]
-pub async fn open_many(filter: &'static Filter) -> Result<Vec<Picked>, String> {
-    imp::open_many(filter).await
 }
 
 /// Asks where to save a file offered as `file_name`. `None` when the listener closed the picker.
