@@ -230,7 +230,7 @@ pub const ANDROID_TARGETS: [&str; 3] = [
     "armv7-linux-androideabi",
     "x86_64-linux-android",
 ];
-/// The lowest Android API level the app runs on: `minSdk` in `crates/app/gen/android/app/build.gradle.kts`.
+/// The lowest Android API level the app runs on: `minSdk` in `android/app/build.gradle.kts`.
 pub const ANDROID_MIN_API: u32 = 26;
 
 /// What `cargo xtask ffmpeg` was asked to build for: `None` for this computer, or an Android target triple.
@@ -457,7 +457,18 @@ fn ffmpeg(args: &[String]) -> Res<()> {
     let script = root.join("scripts/build-ffmpeg.sh");
     let mut cmd;
     if let Some(target) = &target {
-        cmd = Command::new("bash");
+        // On Windows the NDK's own clang does the compiling; MSYS2 gives configure and make their shell.
+        cmd = if cfg!(windows) {
+            let mut c = Command::new(locate_bash(
+                std::env::var("PYXEE_BASH").ok(),
+                std::path::Path::is_file,
+            )?);
+            c.env("MSYS2_PATH_TYPE", "inherit")
+                .env("CHERE_INVOKING", "1");
+            c
+        } else {
+            Command::new("bash")
+        };
         cmd.env("PYXEE_FF_TARGET", target)
             .env("PYXEE_FF_NDK", android_ndk()?)
             .env("PYXEE_FF_API", ANDROID_MIN_API.to_string());
