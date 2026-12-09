@@ -1,5 +1,6 @@
 <script lang="ts">
   import { titleOf } from '$lib/format';
+  import { deletePlaylist } from '$lib/actions';
   import { library } from '$lib/library.svelte';
   import { nav } from '$lib/nav.svelte';
   import { player } from '$lib/player.svelte';
@@ -78,17 +79,8 @@
     }
   }
 
-  async function remove() {
-    const p = pl;
-    if (!p) return;
-    try {
-      const snap = await library.backend!.playlistDelete(p.id);
-      nav.libraryTab = 'playlists';
-      nav.go('library');
-      snackbar.push(`Deleted "${p.name}"`, { action: { label: 'Undo', run: () => void library.backend!.playlistRestore(snap) } });
-    } catch (e) {
-      snackbar.push(messageOf(e));
-    }
+  function remove() {
+    if (pl) void deletePlaylist(pl.id, pl.name);
   }
 
   async function removeEntry(entryId: number, title: string, from: Element | null) {

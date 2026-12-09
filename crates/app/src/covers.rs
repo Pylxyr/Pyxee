@@ -28,17 +28,23 @@ pub struct Refreshed {
 /// Looks up the cover of each song in `songs` and hands each new one to `save` (song key, cover; `true` when it
 /// changed), and each new album to `save_album` likewise. A song with no song version, or whose song version has no
 /// artwork (only a still of a video), keeps its cover; one whose song version names no album keeps its album. A rate
-/// limit or no network stops the refresh: the songs not reached keep theirs and can be refreshed later.
+/// limit or no network stops the refresh: the songs not reached keep theirs and can be refreshed later. `progress` hears
+/// how many songs have been checked of all: none at the start, then after each song.
 pub fn refresh(
     source: &dyn MusicSource,
     songs: &[Track],
     pause: Duration,
     mut save: impl FnMut(&str, &str) -> bool,
     mut save_album: impl FnMut(&str, &Album) -> bool,
+    mut progress: impl FnMut(u32, u32),
 ) -> Refreshed {
     let mut done = Refreshed::default();
+    let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
+    let total = count(songs.len());
+    progress(0, total);
     for (i, song) in songs.iter().enumerate() {
         if i > 0 {
+            progress(count(done.checked), total);
             std::thread::sleep(pause);
         }
         done.checked += 1;
@@ -74,6 +80,9 @@ pub fn refresh(
             }
             Err(e) => log::info!("cover of {} not refreshed: {e}", song.key),
         }
+    }
+    if done.stopped.is_none() {
+        progress(count(done.checked), total);
     }
     done
 }
@@ -173,6 +182,7 @@ mod tests {
             saved("yt:broken0001", COMPILATION),
         ];
         let mut saves = Vec::new();
+        let mut steps = Vec::new();
         let done = refresh(
             &source,
             &songs,
@@ -182,8 +192,14 @@ mod tests {
                 true
             },
             |_, _| false,
+            |done, total| steps.push((done, total)),
         );
         assert_eq!(done.checked, 5, "one failure does not stop the rest");
+        assert_eq!(
+            steps,
+            [(0, 5), (1, 5), (2, 5), (3, 5), (4, 5), (5, 5)],
+            "the window hears of every song checked, from none to all"
+        );
         assert_eq!(
             done.updated,
             [("yt:compilation".to_string(), ART.to_string())]
@@ -209,7 +225,14 @@ mod tests {
             saved("yt:limited001", COMPILATION),
             saved("yt:notreached", COMPILATION),
         ];
-        let done = refresh(&source, &songs, Duration::ZERO, |_, _| true, |_, _| false);
+        let done = refresh(
+            &source,
+            &songs,
+            Duration::ZERO,
+            |_, _| true,
+            |_, _| false,
+            |_, _| {},
+        );
         assert_eq!(done.checked, 2);
         assert_eq!(done.updated.len(), 1);
         assert!(done.stopped.is_some());
@@ -234,6 +257,7 @@ mod tests {
             Duration::ZERO,
             |_, _| false,
             |_, _| false,
+            |_, _| {},
         );
         assert_eq!(done.updated, Vec::<(String, String)>::new());
     }
@@ -291,6 +315,7 @@ mod tests {
                 stored.push((k.to_string(), a.clone()));
                 true
             },
+            |_, _| {},
         );
         let want = vec![(
             "yt:noalbum0001".to_string(),

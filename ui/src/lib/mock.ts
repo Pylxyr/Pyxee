@@ -217,6 +217,24 @@ export class MockBackend extends MockLibrary implements Backend {
   emitImportProgress(p: ImportProgressDto) {
     for (const cb of this.#importListeners) cb(p);
   }
+  #coverListeners = new Set<(p: ImportProgressDto) => void>();
+  async onCoverProgress(cb: (p: ImportProgressDto) => void) {
+    this.#coverListeners.add(cb);
+    return () => void this.#coverListeners.delete(cb);
+  }
+  emitCoverProgress(p: ImportProgressDto) {
+    for (const cb of this.#coverListeners) cb(p);
+  }
+  /** The demo refresh checks each saved song a moment apart, as the real one does, and says how far it is. */
+  override async libraryRefreshCovers() {
+    const done = await super.libraryRefreshCovers();
+    const step = this.searchLatencyMs > 0 ? 120 : 0;
+    for (let i = 0; i <= done.checked; i++) {
+      this.emitCoverProgress({ done: i, total: done.checked });
+      if (step && i < done.checked) await new Promise((r) => setTimeout(r, step));
+    }
+    return done;
+  }
   #noticeListeners = new Set<(m: string) => void>();
   async onNotice(cb: (m: string) => void) {
     this.#noticeListeners.add(cb);

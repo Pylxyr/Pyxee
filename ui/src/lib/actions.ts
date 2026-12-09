@@ -4,7 +4,9 @@ import { messageOf } from './backend';
 import { creditedArtists } from './featured';
 import { titleOf } from './format';
 import { library } from './library.svelte';
-import { nav, type MenuExtra } from './nav.svelte';
+import { nav, type MenuExtra, type MenuPoint } from './nav.svelte';
+import { feel } from './haptics';
+import { popupMenus } from './menu';
 import { player } from './player.svelte';
 import { search } from './search.svelte';
 import { snackbar } from './snackbar.svelte';
@@ -26,6 +28,70 @@ export function showNotice(message: string) {
     );
   };
   snackbar.push(message, { timeoutMs: 120_000, action: { label: 'Copy link', run: copy } });
+}
+
+/** One of the person's playlists, as the library lists it. */
+interface SavedPlaylist {
+  id: number;
+  name: string;
+  thumbnail: string | null;
+  trackCount: number;
+}
+
+/**
+ * Opens a playlist's menu (Play, Shuffle, Rename, Delete): a pop-up at the right-click or under the "More" button where
+ * there is room and a mouse, the sheet elsewhere.
+ */
+export function openPlaylistMenu(p: SavedPlaylist, { event, button }: { event?: MouseEvent; button?: HTMLElement | null } = {}) {
+  event?.preventDefault();
+  if (event?.type === 'contextmenu') feel('press');
+  let at: MenuPoint | null = null;
+  if (popupMenus() && event) at = { x: event.clientX, y: event.clientY, align: 'start' };
+  else if (popupMenus() && button) {
+    const r = button.getBoundingClientRect();
+    at = { x: r.right, y: r.bottom + 4, align: 'end' };
+  }
+  const opener = button ?? (event?.currentTarget instanceof HTMLElement ? (event.currentTarget.querySelector<HTMLElement>('button') ?? event.currentTarget) : null);
+  nav.playlistMenu = { id: p.id, name: p.name, thumbnail: p.thumbnail, trackCount: p.trackCount, at, opener };
+}
+
+/** Plays a saved playlist from its first song (shuffled when asked). */
+export async function playPlaylist(id: number, shuffle: boolean) {
+  try {
+    const tracks = (await library.backend!.playlistGet(id)).entries.map((e) => e.track);
+    if (tracks.length === 0) return void snackbar.push('This playlist has no songs yet.');
+    if (shuffle !== player.state.shuffle) player.toggleShuffle();
+    await player.playTracks(tracks);
+  } catch (e) {
+    snackbar.push(messageOf(e));
+  }
+}
+
+/** Asks for a playlist's new name in the in-page prompt. */
+export function renamePlaylist(id: number, name: string) {
+  nav.namePrompt = {
+    title: 'Rename playlist',
+    initial: name,
+    confirm: 'Save',
+    run: (to) => library.backend!.playlistRename(id, to).catch((e) => Promise.reject(messageOf(e))),
+  };
+}
+
+/**
+ * Deletes a playlist and offers Undo, which brings it back whole (its songs in their order). A page showing it goes back
+ * to Library's playlists.
+ */
+export async function deletePlaylist(id: number, name: string) {
+  try {
+    const snap = await library.backend!.playlistDelete(id);
+    if (nav.route === 'playlist' && nav.playlistId === id) {
+      nav.libraryTab = 'playlists';
+      nav.go('library');
+    }
+    snackbar.push(`Deleted "${name}"`, { action: { label: 'Undo', run: () => void library.backend!.playlistRestore(snap) } });
+  } catch (e) {
+    snackbar.push(messageOf(e));
+  }
 }
 
 /** Removes a queue entry and offers Undo (in-page, never a native confirm). */

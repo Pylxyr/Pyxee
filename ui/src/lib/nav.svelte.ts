@@ -89,6 +89,8 @@ class NavStore {
   sleepSheetOpen = $state(false);
   /** The theme editor (opened from the Settings sheet). */
   themeEditorOpen = $state(false);
+  /** The playlist whose menu is open (Library's tiles, the sidebar), and where: a pop-up at `at`, or a sheet when null. */
+  playlistMenu = $state.raw<{ id: number; name: string; thumbnail: string | null; trackCount: number; at: MenuPoint | null; opener: HTMLElement | null } | null>(null);
   /** Song being added to a playlist (opens the playlist picker). */
   pickTrack = $state<TrackDto | null>(null);
   namePrompt = $state<NamePrompt | null>(null);

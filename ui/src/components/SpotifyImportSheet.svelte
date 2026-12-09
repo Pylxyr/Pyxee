@@ -8,6 +8,7 @@
   import type { ImportProgressDto } from '$lib/bindings/ImportProgressDto';
   import type { SpotifyPlaylistDto } from '$lib/bindings/SpotifyPlaylistDto';
   import Button from './Button.svelte';
+  import TaskProgress from './TaskProgress.svelte';
   import Sheet from './Sheet.svelte';
   import Skeleton from './Skeleton.svelte';
   import Thumb from './Thumb.svelte';
@@ -78,9 +79,11 @@
     {:else if spotify.playlists.length === 0}
       <p class="muted">Your Spotify account has no playlists Pyxee can read.</p>
     {:else}
-      <p class="setting-hint mb-2" role="status">
-        {#if working && progress}Finding {progress.done} of {progress.total} on YouTube Music…{:else if working}Reading the songs from Spotify…{:else}Pick one to make a Pyxee playlist of it.{/if}
-      </p>
+      {#if working}
+        <TaskProgress class="mb-3" label={progress ? 'Finding the songs on YouTube Music' : 'Reading the songs from Spotify'} done={progress?.done} total={progress?.total ?? null} />
+      {:else}
+        <p class="setting-hint mb-2">Pick one to make a Pyxee playlist of it.</p>
+      {/if}
       <ul class="sp-list" aria-label="Your Spotify playlists" aria-busy={working !== null}>
         {#each spotify.playlists as p (p.id)}
           {@const shared = p.total !== null}

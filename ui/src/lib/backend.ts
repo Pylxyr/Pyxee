@@ -187,6 +187,8 @@ export interface Backend extends LibraryBackend {
   onUpdateProgress(cb: (p: UpdateProgressDto) => void): Promise<() => void>;
   /** How far the matching of an imported song list is (one event per listed song). */
   onImportProgress(cb: (p: ImportProgressDto) => void): Promise<() => void>;
+  /** How far Refresh covers is: songs checked of all (none at the start, then one event per song). */
+  onCoverProgress(cb: (p: ImportProgressDto) => void): Promise<() => void>;
   /** Messages for the listener that are not player state (a song was skipped, a stream was cut off). */
   onNotice(cb: (message: string) => void): Promise<() => void>;
   /** What audio a queue entry's stream carries (for example "Opus · 139 kbps"), sent when its stream has opened. */
@@ -288,6 +290,7 @@ export const QUALITY_EVENT = 'stream-quality';
 export const SHAPE_EVENT = 'song-shape';
 export const UPDATE_PROGRESS_EVENT = 'update-progress';
 export const IMPORT_PROGRESS_EVENT = 'import-progress';
+export const COVER_PROGRESS_EVENT = 'cover-progress';
 export const SLEEP_EVENT = 'sleep-state';
 
 /** Error text from a rejected call: Rust sends plain strings; anything else gets a generic sentence. */
@@ -347,6 +350,7 @@ export async function tauriBackend(): Promise<Backend> {
     updateInstallYtdlp: () => invoke<string>('update_install_ytdlp'),
     onUpdateProgress: async (cb) => listen<UpdateProgressDto>(UPDATE_PROGRESS_EVENT, (e) => cb(e.payload)),
     onImportProgress: async (cb) => listen<ImportProgressDto>(IMPORT_PROGRESS_EVENT, (e) => cb(e.payload)),
+    onCoverProgress: async (cb) => listen<ImportProgressDto>(COVER_PROGRESS_EVENT, (e) => cb(e.payload)),
     onNotice: async (cb) => listen<NoticeDto>(NOTICE_EVENT, (e) => cb(e.payload.message)),
     onQuality: async (cb) => listen<QualityDto>(QUALITY_EVENT, (e) => cb(e.payload)),
     onShape: async (cb) => listen<ShapeDto>(SHAPE_EVENT, (e) => cb(e.payload)),

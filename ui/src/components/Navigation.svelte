@@ -6,7 +6,7 @@
   import { player } from '$lib/player.svelte';
   import { network } from '$lib/network.svelte';
   import { prefs } from '$lib/prefs.svelte';
-  import { newPlaylist } from '$lib/actions';
+  import { newPlaylist, openPlaylistMenu } from '$lib/actions';
   import { flipList } from '$lib/flip';
   import type { AudioCacheDto } from '$lib/bindings/AudioCacheDto';
   import Icon from './Icon.svelte';
@@ -110,7 +110,7 @@
             </li>
           {/each}
           {#each library.playlists as p (p.id)}
-            <li>
+            <li oncontextmenu={(e) => openPlaylistMenu(p, { event: e })}>
               <button class="side-pl" title={p.name} aria-current={nav.route === 'playlist' && nav.playlistId === p.id ? 'page' : undefined} onclick={() => nav.openPlaylist(p.id)}>
                 <span class="side-pl-art"><Thumb src={p.thumbnail} seed={`playlist:${p.id}`} size={40} fill rounded="r-sm" /></span>
                 <span class="side-pl-text"><span class="side-pl-name" dir="auto">{p.name}</span><span class="side-pl-sub nums">{p.trackCount} {p.trackCount === 1 ? 'song' : 'songs'}</span></span>

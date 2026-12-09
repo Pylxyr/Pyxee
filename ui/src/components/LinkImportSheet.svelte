@@ -6,6 +6,7 @@
   import { snackbar } from '$lib/snackbar.svelte';
   import type { ImportProgressDto } from '$lib/bindings/ImportProgressDto';
   import Button from './Button.svelte';
+  import TaskProgress from './TaskProgress.svelte';
   import Sheet from './Sheet.svelte';
 
   /**
@@ -90,7 +91,7 @@
     </label>
     <p class="setting-hint mt-2">A public playlist on YouTube, YouTube Music or Deezer. Copy its link with Share, then paste it here. Deezer's songs are found on YouTube Music.</p>
     {#if working}
-      <p class="setting-hint mt-2" role="status">{progress ? `Finding ${progress.done} of ${progress.total} on YouTube Music…` : 'Reading the playlist…'}</p>
+      <TaskProgress class="mt-3" label={progress ? 'Finding the songs on YouTube Music' : 'Reading the playlist'} done={progress?.done} total={progress?.total ?? null} />
     {:else if error}
       <p class="accent-text mt-2" role="alert">{error}</p>
     {/if}

@@ -40,6 +40,7 @@
   import { network } from '$lib/network.svelte';
   import Snackbar from './components/Snackbar.svelte';
   import TrackMenu from './components/TrackMenu.svelte';
+  import PlaylistMenu from './components/PlaylistMenu.svelte';
   import SettingsSheet from './components/SettingsSheet.svelte';
   import NameSheet from './components/NameSheet.svelte';
   import ThemeEditor from './components/ThemeEditor.svelte';
@@ -320,6 +321,7 @@
 <NowPlaying />
 <Snackbar />
 <TrackMenu />
+<PlaylistMenu />
 <PlaylistPicker />
 <NameSheet />
 <ThemeEditor />

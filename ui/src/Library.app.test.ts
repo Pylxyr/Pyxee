@@ -173,6 +173,63 @@ describe('playlists', () => {
     expect(screen.getByText('This playlist is empty')).toBeTruthy();
   });
 
+  it("a playlist tile's More button opens its menu; Delete takes it away and Undo brings it back whole", async () => {
+    const id = await mock.playlistCreate('Road trip', [NEON, PAPER]);
+    await openApp();
+    await go(/Library/);
+    await fireEvent.click(await screen.findByRole('tab', { name: 'Playlists' }));
+    await fireEvent.click(await screen.findByRole('button', { name: 'More options for Road trip' }));
+    // A narrow window gets the sheet.
+    const sheet = await screen.findByRole('dialog', { name: 'Road trip' });
+    await fireEvent.click(within(sheet).getByRole('button', { name: 'Delete playlist' }));
+    await waitFor(() => expect(library.playlists).toHaveLength(0));
+    expect(await screen.findByText('No playlists yet')).toBeTruthy();
+    const note = snackbar.items.at(-1)!;
+    expect(note.message).toBe('Deleted "Road trip"');
+    note.action!.run();
+    await waitFor(() => expect(library.playlists.map((p) => p.name)).toEqual(['Road trip']));
+    expect((await mock.playlistGet(id)).entries.map((e) => e.track.key)).toEqual([NEON.key, PAPER.key]);
+  });
+
+  it("a right-click on a playlist in the sidebar opens its menu beside the pointer: Play, Rename and Delete", async () => {
+    setWide(true);
+    await mock.playlistCreate('Road trip', [NEON, PAPER]);
+    await openApp();
+    const side = within(screen.getByRole('navigation', { name: 'Main' }));
+    const entry = await side.findByRole('button', { name: /^Road trip/ });
+    await fireEvent.contextMenu(entry, { clientX: 40, clientY: 300 });
+    let menu = await screen.findByRole('menu', { name: 'Road trip' });
+    expect(within(menu).getAllByRole('menuitem').map((b) => b.textContent)).toEqual(['Play', 'Shuffle', 'Rename', 'Delete playlist']);
+    await fireEvent.click(within(menu).getByRole('menuitem', { name: 'Play' }));
+    await waitFor(() => expect(player.state.queue.map((e) => e.track.key)).toEqual([NEON.key, PAPER.key]));
+    expect(screen.queryByRole('menu')).toBeNull();
+
+    await fireEvent.contextMenu(entry, { clientX: 40, clientY: 300 });
+    menu = await screen.findByRole('menu', { name: 'Road trip' });
+    await fireEvent.click(within(menu).getByRole('menuitem', { name: 'Rename' }));
+    await nameAndConfirm('Rename playlist', 'Long drive', 'Save');
+    await waitFor(() => expect(library.playlists.map((p) => p.name)).toEqual(['Long drive']));
+
+    // An empty playlist has nothing to play: the menu starts on Rename, and Escape closes it.
+    await mock.playlistCreate('Empty', []);
+    await fireEvent.contextMenu(await side.findByRole('button', { name: /^Empty/ }), { clientX: 40, clientY: 300 });
+    menu = await screen.findByRole('menu', { name: 'Empty' });
+    expect(within(menu).getAllByRole('menuitem').map((b) => b.textContent)).toEqual(['Rename', 'Delete playlist']);
+    await waitFor(() => expect(document.activeElement?.textContent).toBe('Rename'));
+    await fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    await mock.playlistDelete(library.playlists.find((p) => p.name === 'Empty')!.id);
+
+    // Deleting the playlist that is open leaves its page for Library's playlists.
+    await fireEvent.click(side.getByRole('button', { name: /^Long drive/ }));
+    await screen.findByRole('heading', { name: 'Long drive' });
+    await fireEvent.contextMenu(side.getByRole('button', { name: /^Long drive/ }), { clientX: 40, clientY: 300 });
+    await fireEvent.click(within(await screen.findByRole('menu', { name: 'Long drive' })).getByRole('menuitem', { name: 'Delete playlist' }));
+    await waitFor(() => expect(nav.route).toBe('library'));
+    expect(nav.libraryTab).toBe('playlists');
+    expect(library.playlists).toHaveLength(0);
+  });
+
   async function openPlaylist(name: string) {
     await go(/Library/);
     await fireEvent.click(await screen.findByRole('tab', { name: 'Playlists' }));
@@ -295,6 +352,10 @@ describe('playlists', () => {
     mock.emitImportProgress({ done: 3, total: 10 });
     const busy = await screen.findByRole('button', { name: 'Matching 3 of 10…' });
     expect((busy as HTMLButtonElement).disabled).toBe(true);
+    // A bar above the page says how far it is, whichever tab is open.
+    expect(within(screen.getByTestId('import-progress')).getByRole('progressbar').getAttribute('aria-valuetext')).toBe(
+      "Finding the playlist's songs on YouTube Music: 3 of 10",
+    );
     finish({ id, name: 'From a list', songs: 3, skipped: 1, stopped: 'YouTube is limiting requests right now.' });
     expect(await screen.findByRole('heading', { name: 'From a list' })).toBeTruthy();
     expect(snackbar.items.at(-1)?.message).toBe(
@@ -420,7 +481,10 @@ describe('playlists', () => {
       await paste(sheet, 'https://www.deezer.com/en/playlist/3155776842');
       expect((await within(sheet).findByRole('status')).textContent).toBe('Reading the playlist…');
       mock.emitImportProgress({ done: 2, total: 9 });
-      await waitFor(() => expect(within(sheet).getByRole('status').textContent).toBe('Finding 2 of 9 on YouTube Music…'));
+      await waitFor(() => expect(within(sheet).getByRole('status').textContent).toBe('Finding the songs on YouTube Music…'));
+      const bar = within(sheet).getByRole('progressbar');
+      expect([bar.getAttribute('aria-valuenow'), bar.getAttribute('aria-valuemax')]).toEqual(['2', '9']);
+      expect(bar.getAttribute('aria-valuetext')).toBe('Finding the songs on YouTube Music: 2 of 9');
       expect((within(sheet).getByRole('button', { name: 'Import' }) as HTMLButtonElement).disabled).toBe(true);
       finish({ id, name: 'Road trip', songs: 8, skipped: 1, stopped: null });
       expect(await screen.findByRole('heading', { name: 'Road trip' })).toBeTruthy();
@@ -510,8 +574,17 @@ describe('history and Home', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Refreshing covers…' }).hasAttribute('disabled')).toBe(true));
     await fireEvent.click(screen.getByRole('button', { name: 'Refreshing covers…' }));
     expect(calls).toHaveBeenCalledTimes(1);
+    // The bar runs without an end until the first count, then fills song by song; it stays when the tab changes.
+    const bar = () => within(screen.getByTestId('cover-progress')).getByRole('progressbar');
+    expect(bar().getAttribute('aria-valuenow')).toBeNull();
+    mock.emitCoverProgress({ done: 0, total: 1 });
+    await waitFor(() => expect(bar().getAttribute('aria-valuetext')).toBe('Refreshing covers and albums: 0 of 1'));
+    await fireEvent.click(screen.getByRole('tab', { name: 'Albums' }));
+    expect(bar()).toBeTruthy();
     finish();
     await waitFor(() => expect(snackbar.items.at(-1)?.message).toBe('Checked 1 song: every cover was already right.'));
+    expect(screen.queryByTestId('cover-progress')).toBeNull();
+    await fireEvent.click(screen.getByRole('tab', { name: 'Liked songs' }));
     expect(screen.getByRole('button', { name: 'Refresh covers' }).hasAttribute('disabled')).toBe(false);
   });
 

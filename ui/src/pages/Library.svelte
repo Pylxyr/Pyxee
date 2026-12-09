@@ -5,8 +5,8 @@
   import { player } from '$lib/player.svelte';
   import { snackbar } from '$lib/snackbar.svelte';
   import { messageOf } from '$lib/backend';
-  import { newPlaylist } from '$lib/actions';
-  import { coverRefreshMessage } from '$lib/covers';
+  import { newPlaylist, openPlaylistMenu } from '$lib/actions';
+  import { coverRefresh } from '$lib/coverrefresh.svelte';
   import { formatSpan, groupByDay } from '$lib/format';
   import { coverColorsOf } from '$lib/covercolors.svelte';
   import { heroTones } from '$lib/color';
@@ -29,6 +29,7 @@
   import TrackList from '../components/TrackList.svelte';
   import LocalMusic from '../components/LocalMusic.svelte';
   import LibraryAlbums from '../components/LibraryAlbums.svelte';
+  import TaskProgress from '../components/TaskProgress.svelte';
   import OfflineCache from '../components/OfflineCache.svelte';
   import SpotifyImportSheet from '../components/SpotifyImportSheet.svelte';
   import LinkImportSheet from '../components/LinkImportSheet.svelte';
@@ -110,18 +111,8 @@
     }
   }
 
-  let refreshingCovers = $state(false);
-  async function refreshCovers() {
-    if (refreshingCovers || !library.backend) return;
-    refreshingCovers = true;
-    try {
-      snackbar.push(coverRefreshMessage(await library.backend.libraryRefreshCovers()));
-    } catch (e) {
-      snackbar.push(messageOf(e));
-    } finally {
-      refreshingCovers = false;
-    }
-  }
+  const refreshingCovers = $derived(coverRefresh.running);
+  const refreshCovers = () => void coverRefresh.run();
 
   async function clearHistory() {
     try {
@@ -145,6 +136,14 @@
       <Segmented items={tabs} value={nav.libraryTab} onselect={(id) => (nav.libraryTab = id)} label="Library sections" />
     </PageHeader>
   {/snippet}
+
+  <!-- Long jobs show how far they are on every tab, so leaving the tab that started one does not hide it. -->
+  {#if coverRefresh.running}
+    <TaskProgress class="mb-4" label="Refreshing covers and albums" done={coverRefresh.progress?.done} total={coverRefresh.progress?.total ?? null} testid="cover-progress" />
+  {/if}
+  {#if importing}
+    <TaskProgress class="mb-4" label="Finding the playlist's songs on YouTube Music" done={importing.done} total={importing.total} testid="import-progress" />
+  {/if}
 
   {#if nav.libraryTab === 'liked'}
     {#if likedSource.error}<p class="accent-text mb-3" role="alert">{likedSource.error}</p>{/if}
@@ -184,12 +183,13 @@
     {:else}
       <ul class="cover-grid mt-4" aria-label="Playlists">
         {#each library.playlists as p (p.id)}
-          <li use:reveal>
+          <li class="pl-tile" use:reveal oncontextmenu={(e) => openPlaylistMenu(p, { event: e })}>
             <button class="cover-tile" onclick={() => nav.openPlaylist(p.id)}>
               <span class="cover-art block"><Thumb src={p.thumbnail} seed={`pl:${p.id}`} size={160} fill rounded="r-sm" /></span>
-              <span class="trow-title mt-2 block">{p.name}</span>
+              <span class="trow-title mt-2 block" dir="auto">{p.name}</span>
               <span class="trow-artist block">{songs(p.trackCount)}</span>
             </button>
+            <button class="pl-more" aria-label="More options for {p.name}" title="More options" onclick={(e) => openPlaylistMenu(p, { button: e.currentTarget })}><Icon name="more" size={18} /></button>
           </li>
         {/each}
       </ul>
@@ -271,6 +271,34 @@
   }
   .diary {
     --trow-idx: 64px;
+  }
+  /* A playlist tile's "More" button sits on the cover's corner: shown on hover or focus with a mouse, always on touch. */
+  .pl-tile {
+    position: relative;
+  }
+  .pl-more {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    background: color-mix(in oklab, var(--solid-2) 88%, transparent);
+    color: var(--fg);
+    box-shadow: 0 2px 8px -2px rgb(0 0 0 / 0.35);
+    opacity: 0;
+    transition: opacity var(--dur-fast) var(--ease-out);
+  }
+  .pl-tile:hover .pl-more,
+  .pl-more:focus-visible {
+    opacity: 1;
+  }
+  @media (pointer: coarse) {
+    .pl-more {
+      opacity: 1;
+    }
   }
   .diary :global(.trow-stamp) {
     font-size: 12px;
