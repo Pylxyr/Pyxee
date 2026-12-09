@@ -24,7 +24,6 @@ use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
-use std::thread;
 use std::time::{Duration, Instant};
 
 const URL_TTL: Duration = Duration::from_mins(15);
@@ -660,7 +659,7 @@ impl Engine {
             }
             Effect::NeedRadio { seed, count } => {
                 let (source, tx) = (Arc::clone(&self.source), self.work_tx.clone());
-                thread::spawn(move || {
+                crate::spawn_named("pyxee-radio", move || {
                     let _ = tx.send(Work::Radio(pyxee_sources::gate::background(|| {
                         source.related(&seed.key, count)
                     })));
@@ -901,7 +900,7 @@ impl Engine {
                 analyzer: Arc::clone(a),
                 done: self.work_tx.clone(),
             });
-        thread::spawn(move || {
+        crate::spawn_named("pyxee-load", move || {
             let details_tx = tx.clone();
             let on_meta = move |meta: StreamMeta| {
                 let _ = details_tx.send(Work::Details { id, meta });

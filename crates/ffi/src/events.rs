@@ -5,8 +5,10 @@
 //! the library, the audio quality, the song's shape) is held once, the newest replacing the one waiting; notices, which
 //! each say something different, wait in order, at most [`MAX_NOTICES`] of them (the oldest go first).
 
+use pyxee_runtime::state::POSITION_EVENT;
 use pyxee_runtime::{Ui, UiEvent};
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -54,6 +56,10 @@ struct Inner {
 pub struct Events {
     inner: Mutex<Inner>,
     ready: Condvar,
+    /// Whether position events are wanted: only while a seek bar or the media session shows the position. Off, they
+    /// are dropped here, before the JSON, the JNI hop and the app's parsing (about a third of a playing app's CPU in
+    /// the background, measured in the bake-off). Snapshots of the player state carry the position either way.
+    positions: AtomicBool,
 }
 
 impl Events {
@@ -61,8 +67,20 @@ impl Events {
         self.inner.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Queues `event`: a snapshot replaces the waiting one of its kind, a notice joins the end.
+    /// Turns position events on or off. Off also drops one already waiting.
+    pub fn set_positions(&self, on: bool) {
+        self.positions.store(on, Ordering::Relaxed);
+        if !on {
+            self.lock().queue.retain(|(_, q)| q.name != POSITION_EVENT);
+        }
+    }
+
+    /// Queues `event`: a snapshot replaces the waiting one of its kind, a notice joins the end. A position is dropped
+    /// while nobody wants positions ([`Events::set_positions`]).
     pub fn push(&self, event: &UiEvent) {
+        if matches!(event, UiEvent::Position(_)) && !self.positions.load(Ordering::Relaxed) {
+            return;
+        }
         let snapshot = !matches!(event, UiEvent::Notice(_));
         let Some(item) = Queued::of(event) else {
             return;
@@ -156,9 +174,35 @@ mod tests {
         })
     }
 
+    /// A queue that wants positions, as while a seek bar shows.
+    fn listening() -> Events {
+        let e = Events::default();
+        e.set_positions(true);
+        e
+    }
+
+    #[test]
+    fn positions_are_dropped_until_wanted_and_again_once_not() {
+        let e = Events::default();
+        e.push(&position(1));
+        assert_eq!(e.len(), 0, "nobody asked for positions");
+        e.set_positions(true);
+        e.push(&position(2));
+        e.push(&notice("a"));
+        assert_eq!(e.len(), 2);
+        e.set_positions(false);
+        assert_eq!(e.len(), 1, "the waiting position goes with the wish");
+        assert_eq!(
+            e.next(Duration::ZERO).unwrap().name,
+            pyxee_runtime::state::NOTICE_EVENT
+        );
+        e.push(&position(3));
+        assert_eq!(e.next(Duration::ZERO), None);
+    }
+
     #[test]
     fn a_newer_snapshot_replaces_the_waiting_one_of_its_kind() {
-        let e = Events::default();
+        let e = listening();
         e.push(&position(1));
         e.push(&notice("a"));
         e.push(&position(2));
@@ -190,7 +234,7 @@ mod tests {
 
     #[test]
     fn an_event_wakes_a_waiting_reader_and_closing_ends_the_wait() {
-        let e = std::sync::Arc::new(Events::default());
+        let e = std::sync::Arc::new(listening());
         let reader = {
             let e = std::sync::Arc::clone(&e);
             std::thread::spawn(move || e.next(Duration::from_secs(10)))

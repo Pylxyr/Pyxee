@@ -408,7 +408,7 @@ impl HttpRangeSource {
         };
         let for_thread = Arc::clone(&shared);
         std::thread::Builder::new()
-            .name("pyxee-http-prefetch".into())
+            .name("pyxee-prefetch".into())
             .spawn(move || download_loop(for_thread, fetcher, hook))
             .map_err(net)?;
         Ok(Self {

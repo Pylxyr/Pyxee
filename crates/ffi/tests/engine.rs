@@ -90,10 +90,21 @@ fn the_app_starts_the_engine_plays_saves_and_hears_back() {
     });
     assert!(queued.is_some(), "the new queue reached the event stream");
     assert!(
+        seen.iter().all(|e| e["event"] != "player-position"),
+        "no positions before the app asks for them"
+    );
+    let listening = call("positionEvents", &json!({ "on": true }));
+    assert_eq!(listening, json!({ "ok": null }));
+    answers.insert("positionEvents".into(), listening);
+    assert!(
         wait_for(&mut seen, Duration::from_secs(5), |e| e["event"]
             == "player-position")
         .is_some(),
-        "the position moves while it plays"
+        "the position moves while it plays, once asked for"
+    );
+    assert_eq!(
+        call("positionEvents", &json!({ "on": false })),
+        json!({ "ok": null })
     );
 
     let liked = call("setLiked", &json!({ "track": tracks[0], "liked": true }));

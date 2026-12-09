@@ -11,6 +11,25 @@ pub mod audio_cache;
 pub mod covers;
 pub mod dto;
 pub mod engine;
+
+/// Starts a thread with a name, which traces, `top -H` and crash reports show. Linux keeps 15 bytes of it, so names stay
+/// that short; and a Rust thread without one takes its creator's (on Android, `DefaultDispatch`), hiding the engine.
+/// Failing to start a thread means the system is out of resources: as with `thread::spawn`, that panics, naming it.
+pub(crate) fn spawn_named<F, T>(name: &'static str, f: F) -> std::thread::JoinHandle<T>
+where
+    F: FnOnce() -> T + Send + 'static,
+    T: Send + 'static,
+{
+    debug_assert!(
+        name.len() <= 15,
+        "thread name {name} is longer than Linux keeps"
+    );
+    std::thread::Builder::new()
+        .name(name.into())
+        .spawn(f)
+        .unwrap_or_else(|e| panic!("cannot start the {name} thread: {e}"))
+}
+
 #[cfg(test)]
 mod engine_tests;
 pub mod leveling;
@@ -172,7 +191,7 @@ pub fn start(config: Config) -> Arc<AppState> {
     {
         let state = Arc::clone(&state);
         std::thread::Builder::new()
-            .name("session-writer".into())
+            .name("pyxee-session".into())
             .spawn(move || {
                 loop {
                     if save_signal.wait(std::time::Duration::from_hours(1)) {

@@ -142,7 +142,7 @@ impl SponsorBlock {
             (c.categories.clone(), c.api.clone())
         };
         let spawned = std::thread::Builder::new()
-            .name("sponsorblock".into())
+            .name("pyxee-sponsor".into())
             .spawn(move || {
                 let found = (this.inner.fetch)(&api, &id, &categories, length_ms);
                 if this.version() != version {

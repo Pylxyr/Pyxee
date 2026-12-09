@@ -2,6 +2,7 @@
 //! its answer as JSON: `{"ok": <value>}` or `{"err": {"kind": .., "message": ..}}`. Each is one function of
 //! `pyxee_runtime::api`, the same the desktop's commands call.
 
+use crate::events::Events;
 use pyxee_runtime::AppState;
 use pyxee_runtime::api;
 use pyxee_runtime::dto::{
@@ -235,6 +236,7 @@ struct Items {
 /// The names [`call`] answers to, for the app's tests and for a clear error.
 pub const METHODS: &[&str] = &[
     "dispatch",
+    "positionEvents",
     "state",
     "setVolume",
     "setLeveling",
@@ -279,9 +281,21 @@ pub const METHODS: &[&str] = &[
 ];
 
 /// Runs the call `method` with `arguments` (a JSON object; `null` for none).
-pub fn call(state: &AppState, method: &str, arguments: Value) -> Result<Value, CallError> {
+///
+/// `positionEvents` `{on}` is the app saying whether it shows the position: the queue drops position events while
+/// nothing does ([`Events::set_positions`]).
+pub fn call(
+    state: &AppState,
+    events: &Events,
+    method: &str,
+    arguments: Value,
+) -> Result<Value, CallError> {
     let a = arguments;
     match method {
+        "positionEvents" => {
+            events.set_positions(args::<On>(method, a)?.on);
+            ok(())
+        }
         "dispatch" => {
             let c: Command = args(method, a)?;
             api::dispatch(state, c.command);
@@ -405,14 +419,14 @@ pub fn call(state: &AppState, method: &str, arguments: Value) -> Result<Value, C
 
 /// [`call`] with its answer written as the app reads it.
 #[must_use]
-pub fn call_json(state: &AppState, method: &str, arguments: &str) -> String {
+pub fn call_json(state: &AppState, events: &Events, method: &str, arguments: &str) -> String {
     let parsed = if arguments.trim().is_empty() {
         Ok(Value::Null)
     } else {
         serde_json::from_str(arguments)
     };
     let answer = match parsed {
-        Ok(a) => call(state, method, a),
+        Ok(a) => call(state, events, method, a),
         Err(e) => Err(CallError::new("arguments", format!("{method}: {e}"))),
     };
     match answer {

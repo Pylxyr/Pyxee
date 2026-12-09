@@ -15,7 +15,6 @@ use pyxee_shell::audiodev::{
 use std::collections::VecDeque;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex};
-use std::thread;
 use std::time::{Duration, Instant};
 
 struct AppHost {
@@ -146,7 +145,7 @@ fn open_output(
 }
 
 fn spawn_real(state: Arc<AppState>, rx: Receiver<Effect>) {
-    thread::spawn(move || {
+    crate::spawn_named("pyxee-engine", move || {
         let host = Arc::new(AppHost::new(Arc::clone(&state)));
         // A panic in the engine loop would end this thread and leave every command unanswered, with the window still
         // showing a player. Catch it, record it and tell the listener (the panic hook has logged the backtrace).
@@ -350,7 +349,7 @@ fn run_real(state: &AppState, host: Arc<AppHost>, rx: Receiver<Effect>) {
 }
 
 fn spawn_sim(state: Arc<AppState>, rx: Receiver<Effect>) {
-    thread::spawn(move || {
+    crate::spawn_named("pyxee-sim", move || {
         let mut sim = Sim::new(catalog());
         let tick = Duration::from_millis(TICK_MS);
         let mut next_tick = Instant::now() + tick;

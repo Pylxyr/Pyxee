@@ -90,7 +90,7 @@ fn engine() -> Result<&'static Engine, String> {
 #[must_use]
 pub fn call(method: &str, arguments: &str) -> String {
     match engine() {
-        Ok(e) => calls::call_json(&e.state, method, arguments),
+        Ok(e) => calls::call_json(&e.state, &e.events, method, arguments),
         Err(message) => {
             serde_json::json!({ "err": { "kind": "unknown", "message": message } }).to_string()
         }

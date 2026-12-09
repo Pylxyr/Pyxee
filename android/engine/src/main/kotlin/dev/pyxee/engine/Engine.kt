@@ -2,7 +2,15 @@ package dev.pyxee.engine
 
 import android.content.Context
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -63,7 +71,12 @@ private object NativeBridge : Bridge {
  * costs nothing while nothing happens (no polling: a minute between wake-ups when idle, which Doze does not mind).
  * The engine keeps only the newest snapshot of each kind while nobody reads, so a backgrounded app builds no backlog.
  */
-class Engine(private val bridge: Bridge, private val io: CoroutineDispatcher = Dispatchers.IO) {
+class Engine(
+  private val bridge: Bridge,
+  private val io: CoroutineDispatcher = Dispatchers.IO,
+  /** How long positions keep coming after the last collector of [positionMs] goes (a rotation must not toggle them). */
+  private val positionsOffAfterMs: Long = POSITIONS_OFF_AFTER_MS,
+) {
   private val _state = MutableStateFlow<PlayerStateDto?>(null)
   private val _positionMs = MutableStateFlow(0L)
   private val _library = MutableStateFlow<LibrarySnapshotDto?>(null)
@@ -74,7 +87,13 @@ class Engine(private val bridge: Bridge, private val io: CoroutineDispatcher = D
   /** The player, newest first: a state that arrives late (lower `seq`) is dropped. Not updated by position ticks. */
   val state: StateFlow<PlayerStateDto?> = _state.asStateFlow()
 
-  /** The playback position, apart from [state] so a tick redraws only what shows the time. */
+  /**
+   * The playback position, apart from [state] so a tick redraws only what shows the time.
+   *
+   * The engine sends position ticks only while this has a collector (a visible seek bar, the media session): with
+   * none, ticks cost a JSON write, a JNI hop and a parse for nothing, which the bake-off measured at about a third of
+   * a playing app's CPU in the background. Collect it with the lifecycle (`collectAsStateWithLifecycle`).
+   */
   val positionMs: StateFlow<Long> = _positionMs.asStateFlow()
 
   /** Which songs are liked and the playlists, kept in step with the library. */
@@ -82,6 +101,34 @@ class Engine(private val bridge: Bridge, private val io: CoroutineDispatcher = D
 
   /** Every event, for what wants more than the snapshots (notices, quality, the song's shape). */
   val events: SharedFlow<EngineEvent> = _events.asSharedFlow()
+
+  private val scope = CoroutineScope(SupervisorJob() + io)
+
+  init {
+    scope.launch { followPositionCollectors() }
+  }
+
+  /** Turns the engine's position ticks on while [positionMs] has collectors, and off a moment after the last goes. */
+  @OptIn(FlowPreview::class)
+  private suspend fun followPositionCollectors() {
+    _positionMs.subscriptionCount
+      .map { it > 0 }
+      .distinctUntilChanged()
+      .debounce { wanted -> if (wanted) 0L else positionsOffAfterMs }
+      .distinctUntilChanged()
+      .collect { wanted ->
+        try {
+          run("positionEvents", buildJsonObject { put("on", wanted) })
+          // Ticks only say what changed from now on: catch up with where playback is.
+          if (wanted) playerState()
+        } catch (e: CancellationException) {
+          throw e
+        } catch (e: Exception) {
+          // Before the engine has started, or an answer that does not read: the next change of collectors tries again.
+          android.util.Log.w("pyxee", "position events: ${e.message}")
+        }
+      }
+  }
 
   /** Applies one event to the flows. Public for tests; the reader thread calls it. */
   fun apply(event: EngineEvent) {
@@ -189,6 +236,9 @@ class Engine(private val bridge: Bridge, private val io: CoroutineDispatcher = D
   companion object {
     /** A minute: the reader re-checks this often when the engine is silent. */
     const val IDLE_WAIT_MS = 60_000
+
+    /** See [positionsOffAfterMs]. */
+    const val POSITIONS_OFF_AFTER_MS = 2_000L
 
     /** Strict on purpose: the classes are generated from the same Rust, so an unknown key is a bug to see. */
     val json = Json { explicitNulls = false }

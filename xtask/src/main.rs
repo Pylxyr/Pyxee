@@ -1102,9 +1102,24 @@ mod tests {
 
     #[test]
     fn the_ffmpeg_api_level_is_the_apps_minimum() {
-        // The native Android app (android/) is not in the tree yet; until it is, this pins
-        // the minimum the port keeps (API 26, so 0.9.4 users on Android 8 can update).
-        assert_eq!(ANDROID_MIN_API, 26);
+        // FFmpeg, the engine's Rust (linked in android/engine) and the app must agree on the
+        // lowest API level: code built for a newer one fails to load on older phones.
+        // Whole lines, trimmed: a Windows checkout may end them with CRLF.
+        let has = |text: &str, line: String| text.lines().any(|l| l.trim() == line);
+        assert!(
+            has(
+                include_str!("../../android/app/build.gradle.kts"),
+                format!("minSdk = {ANDROID_MIN_API}")
+            ),
+            "android/app/build.gradle.kts: minSdk is not {ANDROID_MIN_API}"
+        );
+        assert!(
+            has(
+                include_str!("../../android/engine/build.gradle.kts"),
+                format!("val minApi = {ANDROID_MIN_API}")
+            ),
+            "android/engine/build.gradle.kts: minApi is not {ANDROID_MIN_API}"
+        );
     }
 
     #[test]

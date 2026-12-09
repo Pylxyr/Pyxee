@@ -48,7 +48,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -116,7 +116,7 @@ fun ProtoApp(engine: Engine?, onDrawn: () -> Unit, startTab: String? = null) {
 private fun Shell(engine: Engine, onDrawn: () -> Unit, startTab: String?) {
   // `startTab` comes from the launch intent (`-e tab grid`): the benchmarks open a tab without tapping.
   var tab by remember { mutableStateOf(Tab.entries.firstOrNull { it.name.equals(startTab, ignoreCase = true) } ?: Tab.Home) }
-  val state by engine.state.collectAsState()
+  val state by engine.state.collectAsStateWithLifecycle()
   val scope = rememberCoroutineScope()
   val play: (List<TrackDto>, Int) -> Unit = { tracks, start ->
     scope.launch { runCatching { engine.dispatch(CommandDto.PlayTracks(tracks, start.toLong())) } }
@@ -408,7 +408,7 @@ private fun PlayerSheet(
 
 @Composable
 private fun Seek(engine: Engine, durationMs: Long) {
-  val position by engine.positionMs.collectAsState()
+  val position by engine.positionMs.collectAsStateWithLifecycle()
   var dragging by remember { mutableStateOf(false) }
   var dragValue by remember { mutableFloatStateOf(0f) }
   val scope = rememberCoroutineScope()
