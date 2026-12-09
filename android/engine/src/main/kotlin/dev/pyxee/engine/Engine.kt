@@ -204,19 +204,34 @@ class Engine(private val bridge: Bridge, private val io: CoroutineDispatcher = D
         ?: synchronized(this) {
           instance
             ?: run {
-              val app = context.applicationContext
-              Native.init(app)
-              val config = buildJsonObject {
-                put("dataDir", app.filesDir.absolutePath)
-                put("cacheDir", app.cacheDir.absolutePath)
-              }
-              decodeAnswer(Native.start(config.toString()), JsonElement.serializer())
+              prepare(context)
               Engine(NativeBridge).also {
                 it.startReading()
                 instance = it
               }
             }
         }
+
+    @Volatile private var prepared = false
+
+    /**
+     * Loads the native library, hands it the JVM and the application context, and starts the engine with the app's
+     * folders, without reading its events. [get] does this first; a UI that talks to the library's C ABI itself (the
+     * Flutter bake-off prototype) calls only this.
+     */
+    @JvmStatic
+    fun prepare(context: Context) =
+      synchronized(this) {
+        if (prepared) return@synchronized
+        val app = context.applicationContext
+        Native.init(app)
+        val config = buildJsonObject {
+          put("dataDir", app.filesDir.absolutePath)
+          put("cacheDir", app.cacheDir.absolutePath)
+        }
+        decodeAnswer(Native.start(config.toString()), JsonElement.serializer())
+        prepared = true
+      }
 
     /** Reads `{"ok": ..}` as [answer], or throws the `{"err": ..}`. */
     fun <T> decodeAnswer(text: String, answer: KSerializer<T>): T {

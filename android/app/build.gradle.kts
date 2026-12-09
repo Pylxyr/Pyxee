@@ -12,6 +12,12 @@ android {
     targetSdk = 37
     versionCode = 1
     versionName = "0.0.0-proto"
+    // The ABIs the engine is built for (engine/build.gradle.kts): native code of other ABIs that libraries bring would
+    // only add size, with no engine beside it to run.
+    ndk {
+      abiFilters +=
+        (providers.gradleProperty("pyxee.abis").orNull ?: "arm64-v8a,x86_64").split(',').map { it.trim() }
+    }
   }
   buildTypes {
     debug {
@@ -24,6 +30,13 @@ android {
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       // The bake-off measures a release build; it is signed with the debug key only on this machine.
       signingConfig = signingConfigs.getByName("debug")
+    }
+    // A release build (R8, no debugger) that installs as the debug app: what performance is measured on, on a phone
+    // that may also have a real release installed.
+    create("benchmark") {
+      initWith(getByName("release"))
+      applicationIdSuffix = ".debug"
+      matchingFallbacks += "release"
     }
   }
   compileOptions {

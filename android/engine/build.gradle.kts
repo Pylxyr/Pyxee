@@ -1,3 +1,6 @@
+import javax.inject.Inject
+import org.gradle.process.ExecOperations
+
 // The engine as an Android library: the Rust core (crates/ffi, built here with cargo for each ABI as libpyxee.so) and
 // the Kotlin that talks to it (dev.pyxee.engine). The app depends on this module; nothing else touches the JNI.
 
@@ -34,7 +37,6 @@ android {
     sourceCompatibility = JavaVersion.VERSION_17
     targetCompatibility = JavaVersion.VERSION_17
   }
-  sourceSets["main"].jniLibs.directories.add(layout.buildDirectory.dir("rustJniLibs").get().asFile.path)
   testOptions { unitTests.isReturnDefaultValues = true }
 }
 
@@ -50,46 +52,77 @@ val hostTag: String =
   }
 
 /**
- * One cargo build per ABI. Debug builds of the app use `release-quick` (optimised, no whole-program pass: decoding at
- * opt-level 0 would stutter); release builds use the shipped `release` profile.
+ * Builds libpyxee.so with cargo for each ABI into [outputDir], which holds exactly those ABIs: it is cleared first, so
+ * an ABI built earlier never rides along. Each variant has its own task and folder (see onVariants below).
  */
-fun cargoTask(variant: String, profile: String) =
-  abis.map { abi ->
-    val target = rustTargets[abi] ?: error("no Rust target for ABI $abi")
-    tasks.register<Exec>("cargo${variant}${abi.replace("-", "").replaceFirstChar { it.uppercase() }}") {
-      group = "rust"
-      description = "Builds libpyxee.so for $abi ($profile)"
-      val ndk = androidComponents.sdkComponents.ndkDirectory.get().asFile
-      val bin = ndk.resolve("toolchains/llvm/prebuilt/$hostTag/bin")
-      val cmd = if (hostTag.startsWith("windows")) ".cmd" else ""
-      val exe = if (hostTag.startsWith("windows")) ".exe" else ""
+abstract class CargoJniLibs @Inject constructor(private val exec: ExecOperations, private val fs: FileSystemOperations) :
+  DefaultTask() {
+  /** Cargo profile: `release-quick` for debug builds (optimised, no whole-program pass), `release` otherwise. */
+  @get:Input abstract val profile: Property<String>
+  /** Android ABI to Rust target triple. */
+  @get:Input abstract val targets: MapProperty<String, String>
+  @get:Input abstract val minApi: Property<Int>
+  @get:Input abstract val hostTag: Property<String>
+  @get:Input abstract val ndkPath: Property<String>
+  @get:Internal abstract val workspace: DirectoryProperty
+  @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE) abstract val sources: ConfigurableFileCollection
+  @get:OutputDirectory abstract val outputDir: DirectoryProperty
+
+  @TaskAction
+  fun build() {
+    val out = outputDir.get().asFile
+    fs.delete { delete(out) }
+    val windows = hostTag.get().startsWith("windows")
+    val bin = File(ndkPath.get(), "toolchains/llvm/prebuilt/${hostTag.get()}/bin")
+    val cmd = if (windows) ".cmd" else ""
+    val exe = if (windows) ".exe" else ""
+    val root = workspace.get().asFile
+    for ((abi, target) in targets.get()) {
       val clangTarget = if (target.startsWith("armv7")) "armv7a-linux-androideabi" else target
-      val clang = bin.resolve("$clangTarget$minApi-clang$cmd").path
+      val clang = bin.resolve("$clangTarget${minApi.get()}-clang$cmd").path
       val under = target.replace('-', '_')
-      workingDir = workspace
-      environment("CC_$under", clang)
-      environment("CXX_$under", bin.resolve("$clangTarget$minApi-clang++$cmd").path)
-      environment("AR_$under", bin.resolve("llvm-ar$exe").path)
-      environment("CARGO_TARGET_${under.uppercase()}_LINKER", clang)
-      environment("ANDROID_NDK_HOME", ndk.path)
-      commandLine("cargo", "build", "--locked", "-p", "pyxee-ffi", "--target", target, "--profile", profile)
-      inputs.files(fileTree(workspace.resolve("crates")) { include("**/*.rs", "**/Cargo.toml", "**/*.c", "**/*.h", "**/build.rs") })
-      inputs.file(workspace.resolve("Cargo.lock"))
-      val out = layout.buildDirectory.file("rustJniLibs/$abi/libpyxee.so")
-      outputs.file(out)
-      val built = workspace.resolve("target/$target/$profile/libpyxee.so")
-      doLast { built.copyTo(out.get().asFile, overwrite = true) }
+      exec.exec {
+        workingDir = root
+        environment("CC_$under", clang)
+        environment("CXX_$under", bin.resolve("$clangTarget${minApi.get()}-clang++$cmd").path)
+        environment("AR_$under", bin.resolve("llvm-ar$exe").path)
+        environment("CARGO_TARGET_${under.uppercase()}_LINKER", clang)
+        environment("ANDROID_NDK_HOME", ndkPath.get())
+        commandLine("cargo", "build", "--locked", "-p", "pyxee-ffi", "--target", target, "--profile", profile.get())
+      }
+      fs.copy {
+        from(root.resolve("target/$target/${profile.get()}/libpyxee.so"))
+        into(out.resolve(abi))
+      }
     }
   }
+}
 
-val cargoDebug = cargoTask("Debug", "release-quick")
-val cargoRelease = cargoTask("Release", "release")
-
-tasks.configureEach {
-  when (name) {
-    "mergeDebugJniLibFolders" -> dependsOn(cargoDebug)
-    "mergeReleaseJniLibFolders" -> dependsOn(cargoRelease)
-  }
+androidComponents.onVariants { variant ->
+  // The script's values under other names: inside the task's configuration, `minApi` and the rest are its properties.
+  val api = minApi
+  val host = hostTag
+  val root = workspace
+  val task =
+    tasks.register<CargoJniLibs>("cargo${variant.name.replaceFirstChar { it.uppercase() }}") {
+      group = "rust"
+      description = "Builds libpyxee.so for ${abis.joinToString()} (${variant.name})"
+      profile.set(if (variant.buildType == "debug") "release-quick" else "release")
+      targets.set(abis.associateWith { rustTargets[it] ?: error("no Rust target for ABI $it") })
+      minApi.set(api)
+      hostTag.set(host)
+      ndkPath.set(androidComponents.sdkComponents.ndkDirectory.map { it.asFile.path })
+      workspace.set(root)
+      sources.from(
+        fileTree(root.resolve("crates")) {
+          include("**/*.rs", "**/Cargo.toml", "**/*.c", "**/*.h", "**/build.rs")
+        },
+        root.resolve("Cargo.lock"),
+        root.resolve("Cargo.toml"),
+      )
+      outputDir.set(layout.buildDirectory.dir("rustJniLibs/${variant.name}"))
+    }
+  variant.sources.jniLibs?.addGeneratedSourceDirectory(task, CargoJniLibs::outputDir)
 }
 
 /**

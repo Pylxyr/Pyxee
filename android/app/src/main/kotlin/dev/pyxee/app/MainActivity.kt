@@ -25,6 +25,7 @@ class MainActivity : ComponentActivity() {
     lifecycleScope.launch {
       engine = withContext(Dispatchers.Default) { Engine.get(applicationContext) }
     }
-    setContent { ProtoApp(engine, onDrawn = { reportFullyDrawn() }) }
+    val startTab = intent.getStringExtra("tab")
+    setContent { ProtoApp(engine, onDrawn = { reportFullyDrawn() }, startTab = startTab) }
   }
 }

@@ -12,6 +12,8 @@
         android:supportsRtl="true"
         android:enableOnBackInvokedCallback="true"
         android:theme="@style/Theme.Pyxee">
+        <!-- Lets Perfetto and the benchmark tools profile release builds; it grants nothing else. -->
+        <profileable android:shell="true" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

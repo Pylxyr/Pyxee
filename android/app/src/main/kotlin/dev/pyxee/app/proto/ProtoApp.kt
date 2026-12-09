@@ -99,13 +99,13 @@ private enum class Tab(val label: String) {
 private val MiniHeight = 72.dp
 
 @Composable
-fun ProtoApp(engine: Engine?, onDrawn: () -> Unit) {
+fun ProtoApp(engine: Engine?, onDrawn: () -> Unit, startTab: String? = null) {
   MaterialTheme(colorScheme = darkColorScheme()) {
     Box(Modifier.fillMaxSize().background(Color(0xFF0E0E11))) {
       if (engine == null) {
         Text("Starting…", Modifier.align(Alignment.Center), color = Color.White)
       } else {
-        Shell(engine, onDrawn)
+        Shell(engine, onDrawn, startTab)
       }
     }
   }
@@ -113,8 +113,9 @@ fun ProtoApp(engine: Engine?, onDrawn: () -> Unit) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Shell(engine: Engine, onDrawn: () -> Unit) {
-  var tab by remember { mutableStateOf(Tab.Home) }
+private fun Shell(engine: Engine, onDrawn: () -> Unit, startTab: String?) {
+  // `startTab` comes from the launch intent (`-e tab grid`): the benchmarks open a tab without tapping.
+  var tab by remember { mutableStateOf(Tab.entries.firstOrNull { it.name.equals(startTab, ignoreCase = true) } ?: Tab.Home) }
   val state by engine.state.collectAsState()
   val scope = rememberCoroutineScope()
   val play: (List<TrackDto>, Int) -> Unit = { tracks, start ->
@@ -134,6 +135,16 @@ private fun Shell(engine: Engine, onDrawn: () -> Unit) {
           Sheet.Expanded at 0f
         }
       )
+    }
+    // `-e tab nowplaying`: plays the first song shelf and opens Now Playing (the idle-cost benchmark).
+    if (startTab == "nowplaying") {
+      LaunchedEffect(Unit) {
+        val songs = runCatching { engine.explore() }.getOrNull()?.firstNotNullOfOrNull { it as? ExploreShelfDto.Songs }
+        if (songs != null) {
+          play(songs.tracks, 0)
+          sheet.animateTo(Sheet.Expanded)
+        }
+      }
     }
     val progress by remember {
       derivedStateOf {
@@ -319,7 +330,7 @@ private fun CoverGrid(engine: Engine) {
   }
   if (covers.isEmpty()) return
   LazyVerticalGrid(
-    columns = GridCells.Adaptive(112.dp),
+    columns = GridCells.Fixed(4),
     contentPadding = PaddingValues(12.dp),
     horizontalArrangement = Arrangement.spacedBy(8.dp),
     verticalArrangement = Arrangement.spacedBy(8.dp),
