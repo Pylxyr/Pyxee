@@ -97,6 +97,10 @@ jobs:
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       AI_API_KEY: ${{ secrets.AI_API_KEY }}
       PYXEE_UPDATE_SIGNING_SEED: ${{ secrets.PYXEE_UPDATE_SIGNING_SEED }}
+      PYXEE_ANDROID_KEYSTORE_BASE64: ${{ secrets.PYXEE_ANDROID_KEYSTORE_BASE64 }}
+      PYXEE_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.PYXEE_ANDROID_KEYSTORE_PASSWORD }}
+      PYXEE_ANDROID_KEY_ALIAS: ${{ secrets.PYXEE_ANDROID_KEY_ALIAS }}
+      PYXEE_ANDROID_KEY_PASSWORD: ${{ secrets.PYXEE_ANDROID_KEY_PASSWORD }}
 
   # The last word on whether this worked. A skipped or failed release job must never look like success: this job
   # checks that a published (non-draft) release exists for the tag, and says what to do when it does not.

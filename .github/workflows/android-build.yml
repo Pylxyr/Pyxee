@@ -1,0 +1,188 @@
+name: Android build
+
+# The Android APKs (docs/android.md), shared by android.yml (every push to the android branch) and release.yml (a
+# release): the minimal FFmpeg for each ABI (cached), Rust lints for the Android targets, the APKs (arm64-v8a,
+# armeabi-v7a, and both in one for whoever does not know which), the Kotlin unit tests, and the APKs with their
+# checksums as an artifact.
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: "What to build; empty is the calling commit"
+        type: string
+        default: ""
+      release_version:
+        description: "A release's version, set in the checkout before building (release.yml); empty keeps the files' version"
+        type: string
+        default: ""
+      require_signing:
+        description: "Fail without the release key (a release: APKs signed with a throwaway key could never be updated)"
+        type: boolean
+        default: false
+      artifact:
+        description: "Name of the artifact the APKs are uploaded as"
+        type: string
+        default: pyxee-android
+    secrets:
+      PYXEE_ANDROID_KEYSTORE_BASE64:
+        description: "Base64 of the release keystore (.jks); unset means a throwaway debug key, refused for a release"
+        required: false
+      PYXEE_ANDROID_KEYSTORE_PASSWORD:
+        required: false
+      PYXEE_ANDROID_KEY_ALIAS:
+        required: false
+      PYXEE_ANDROID_KEY_PASSWORD:
+        required: false
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+  # The NDK Tauri 2's current release supports. The SDK platform (compileSdk) is fetched by the Android Gradle Plugin.
+  NDK_VERSION: "29.0.14206865"
+
+jobs:
+  # The minimal static FFmpeg the decoder links (scripts/build-ffmpeg.sh, the desktop's configure flags, LGPL only, no
+  # programs), cross-compiled with the NDK for each ABI, cached on the script and the NDK version.
+  ffmpeg:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      matrix:
+        target: [aarch64-linux-android, armv7-linux-androideabi]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: cache
+        with:
+          path: target/ffmpeg/${{ matrix.target }}
+          key: ffmpeg-${{ matrix.target }}-ndk${{ env.NDK_VERSION }}-${{ hashFiles('scripts/build-ffmpeg.sh') }}
+      - name: Android NDK
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" > /dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+      - name: Rust toolchain (from rust-toolchain.toml)
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: rustup toolchain install
+      - name: Build FFmpeg for ${{ matrix.target }}
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get install -y --no-install-recommends nasm make
+          cargo xtask ffmpeg --target ${{ matrix.target }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ffmpeg-${{ matrix.target }}
+          path: target/ffmpeg/${{ matrix.target }}
+          if-no-files-found: error
+          retention-days: 1
+
+  # Lints and the APKs people install: arm64-v8a, armeabi-v7a, and one with both for whoever does not know which.
+  apk:
+    needs: ffmpeg
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+      # A release sets its version in the checkout, exactly as release.yml's own build does (the APK's versionName and
+      # versionCode come from crates/app/tauri.conf.json).
+      - name: Set the release version
+        if: ${{ inputs.release_version != '' }}
+        run: |
+          python3 scripts/bump_version.py "$RELEASE_VERSION"
+          python3 scripts/bump_version.py --check "v$RELEASE_VERSION"
+        env:
+          RELEASE_VERSION: ${{ inputs.release_version }}
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          packages: ndk;${{ env.NDK_VERSION }}
+          log-accepted-android-sdk-licenses: false
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - name: Rust toolchain (from rust-toolchain.toml) and the Android targets
+        run: |
+          rustup toolchain install
+          rustup target add aarch64-linux-android armv7-linux-androideabi
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+          echo "NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: android
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ffmpeg-aarch64-linux-android
+          path: target/ffmpeg/aarch64-linux-android
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ffmpeg-armv7-linux-androideabi
+          path: target/ffmpeg/armv7-linux-androideabi
+      - run: npm ci --prefix ui
+      - run: npm run build --prefix ui # Tauri embeds ui/dist at compile time
+      - name: Clippy for Android (arm64 and armv7)
+        run: |
+          for target in aarch64-linux-android armv7-linux-androideabi; do
+            eval "$(scripts/android/ndk-env.sh "$target")"
+            cargo clippy --workspace --all-targets --locked --target "$target" -- -D warnings
+          done
+      - name: Release signing key
+        env:
+          REQUIRE_KEY: ${{ inputs.require_signing }}
+          KEYSTORE_BASE64: ${{ secrets.PYXEE_ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.PYXEE_ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.PYXEE_ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.PYXEE_ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] && [ "$REQUIRE_KEY" = "true" ]; then
+            echo "::error::A release needs the PYXEE_ANDROID_KEYSTORE_BASE64, PYXEE_ANDROID_KEYSTORE_PASSWORD, PYXEE_ANDROID_KEY_ALIAS and PYXEE_ANDROID_KEY_PASSWORD secrets (docs/android.md, \"Signing\"). APKs signed with a throwaway key could never be updated in place, so none are published."
+            exit 1
+          fi
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::notice::No release key in this repository: the APKs are signed with a throwaway debug key (installable, but they cannot update another build in place)."
+            exit 0
+          fi
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          keytool -list -keystore "$RUNNER_TEMP/release.jks" -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" > /dev/null
+          {
+            echo "PYXEE_ANDROID_KEYSTORE=$RUNNER_TEMP/release.jks"
+            echo "PYXEE_ANDROID_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+            echo "PYXEE_ANDROID_KEY_ALIAS=$KEY_ALIAS"
+            echo "PYXEE_ANDROID_KEY_PASSWORD=$KEY_PASSWORD"
+          } >> "$GITHUB_ENV"
+      - name: APKs (one per ABI, and universal)
+        working-directory: crates/app
+        run: |
+          ../../ui/node_modules/.bin/tauri android build --ci --apk --target aarch64 --target armv7 --split-per-abi
+          ../../ui/node_modules/.bin/tauri android build --ci --apk --target aarch64 --target armv7
+      - name: Kotlin unit tests
+        working-directory: crates/app/gen/android
+        run: ./gradlew --no-daemon :app:testUniversalDebugUnitTest
+      - name: Collect the APKs
+        run: |
+          version="$(python3 scripts/bump_version.py --current)"
+          out=crates/app/gen/android/app/build/outputs/apk
+          find "$out" -name '*.apk'
+          mkdir -p dist/android
+          cp "$out/arm64/release/app-arm64-release.apk" "dist/android/Pyxee-$version-arm64-v8a.apk"
+          cp "$out/arm/release/app-arm-release.apk" "dist/android/Pyxee-$version-armeabi-v7a.apk"
+          cp "$out/universal/release/app-universal-release.apk" "dist/android/Pyxee-$version-universal.apk"
+          (cd dist/android && sha256sum *.apk | tee SHA256SUMS-android.txt)
+          ls -la dist/android
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ inputs.artifact }}
+          path: dist/android
+          if-no-files-found: error
+          retention-days: 30
