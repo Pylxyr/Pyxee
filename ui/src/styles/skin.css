@@ -1,0 +1,316 @@
+/* =====================================================================================================================
+   The 1.0 skin: colourful, rounded and floating. Unlayered, so it wins over the layered rules above. Everything here is
+   drawn once (gradients, shadows) or reacts to the pointer and then stops; nothing runs on its own.
+   ===================================================================================================================== */
+
+:root {
+  --r-sm: 9px;
+  --r-md: 14px;
+  --r-lg: 22px;
+  --r-xl: 30px;
+  --r-art: 26px;
+  /* Pills (buttons, tabs, chips, the top bar): fully round, or as the Corners setting says. */
+  --r-pill: 9999px;
+  /* A second colour a step around the colour wheel from the accent: it follows every theme (and the cover's colour).
+     A yellow or gold accent (OKLCH hue 72-125) steps the other way, toward amber, because the step forward is green. */
+  --accent-2: var(--t-accent-2, var(--accent));
+  --gradient-accent: linear-gradient(120deg, var(--accent), var(--accent-2));
+  /* "Several colours" from the cover (--t-accent-2, --t-accent-3): the secondary is the second stop of gradients, and
+     fills that run (the seek bar, the volume, switches that are on) wear it; the tertiary is for small highlights (the
+     heart, the playing marker, toasts). Without them, a theme, or a cover's one colour, both are the accent as before. */
+  --accent-fill: var(--t-accent-2, var(--accent));
+  --accent-3: var(--t-accent-3, var(--accent));
+  --on-accent-fill: var(--t-on-accent-2, var(--on-accent));
+}
+@supports (color: oklch(from red l c h)) {
+  :root {
+    --accent-2: var(--t-accent-2, oklch(from var(--accent) l c calc(h + 58 - 88 * clamp(0, (h - 71) * 100, 1) * clamp(0, (126 - h) * 100, 1))));
+  }
+}
+
+/* A soft wash of both colours behind everything. */
+.shell {
+  background:
+    radial-gradient(54rem 36rem at 4% -10%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 70%),
+    radial-gradient(48rem 34rem at 104% 4%, color-mix(in srgb, var(--accent-2) 18%, transparent), transparent 70%),
+    var(--bg);
+}
+
+/* Wide windows: the sidebar, the page, the queue lane and the player are separate rounded cards with room between them; the search box rides above the page. */
+.shell[data-layout='wide'] {
+  gap: 12px;
+  padding: 2px 14px 14px;
+}
+.shell[data-layout='wide'] .page {
+  overflow: hidden;
+  border: 1px solid var(--rule);
+  border-radius: var(--r-lg);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 9%, var(--layer)), var(--layer) 380px);
+}
+.shell[data-layout='wide'] .lane {
+  overflow: hidden;
+  border: 1px solid var(--rule);
+  border-radius: var(--r-lg);
+}
+.shell[data-layout='wide'] .deck {
+  --deck-pad: 26px;
+  padding: 0 var(--deck-pad);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-xl);
+  background: linear-gradient(
+    100deg,
+    color-mix(in srgb, var(--accent) 18%, var(--surface)),
+    var(--surface) 46%,
+    color-mix(in srgb, var(--accent-2) 12%, var(--surface))
+  );
+  box-shadow: 0 24px 48px -32px var(--glow);
+}
+.shell[data-layout='wide'] .deck-seek {
+  /* The line runs along what the deck holds: from the left edge of the cover (the deck's side padding) to the right edge
+     of the expand icon. That icon is 20 px in a 32 px button and its drawing stops 3.3 px short of its box, so the
+     line ends 6 + 3.3, about 9 px, in from the content's right edge. A strip cut to the card's rounded corners sliced the
+     line diagonally, so nothing clips it (the thumb's ring is not cut either) and it keeps its own round ends. It is 20 px
+     tall with the 6 px track in the middle (7 px down); `top: -5px` puts the track 2 px under the card's edge and 3 px
+     above the 64 px cover (the cover starts 11 px down). */
+  inset-inline: var(--deck-pad) calc(var(--deck-pad) + 9px);
+  top: -5px;
+  height: 20px;
+}
+.shell[data-layout='narrow'] .page {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 8%, var(--layer)), var(--layer) 320px);
+}
+
+.wordmark {
+  background: linear-gradient(100deg, var(--fg) 30%, var(--accent-ink));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* Search: a pill that lights up. */
+.search-box {
+  height: 42px;
+  padding: 0 18px;
+  border-color: var(--rule);
+  border-radius: var(--r-pill);
+}
+.search-box:focus-within {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 28%, transparent);
+}
+
+/* Buttons: pills; the main one is the two-colour gradient. */
+.btn {
+  min-height: 38px;
+  padding: 0 20px;
+  border-radius: var(--r-pill);
+}
+.btn-primary,
+.btn-primary:hover,
+.btn-primary:active {
+  background: var(--gradient-accent);
+  box-shadow: 0 10px 22px -12px var(--glow);
+}
+.play-btn {
+  border-radius: var(--r-pill);
+  background: var(--gradient-accent);
+  box-shadow: 0 12px 24px -10px var(--glow);
+}
+.chip {
+  border-radius: var(--r-pill);
+}
+.chip[aria-pressed='true'] {
+  background: var(--gradient-accent);
+  border-color: transparent;
+  color: var(--on-accent);
+}
+.page-head {
+  border-bottom: 0;
+}
+.page-head .t-title {
+  background: linear-gradient(100deg, var(--fg) 25%, var(--accent-ink) 70%, color-mix(in srgb, var(--accent-2) 70%, var(--fg)));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  font-weight: var(--w-display-soft);
+}
+.section-head > .flex-1 {
+  background: linear-gradient(90deg, var(--rule), transparent);
+}
+
+/* Rows: rounded and without hairlines; the playing one is washed with the accent. */
+.trow {
+  margin: 2px 0;
+  border-bottom: 0;
+  border-radius: var(--r-md);
+}
+.trow[data-current='true'] {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 24%, transparent), color-mix(in srgb, var(--accent-2) 6%, transparent) 70%, transparent);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.row-edit {
+  border-radius: var(--r-md);
+}
+.tracklist-head {
+  border-bottom: 0;
+}
+
+/* Cover tiles: they lift, tip and glow under the pointer. */
+.cover-tile .cover-art {
+  border-radius: var(--r-lg);
+  transition: transform 360ms var(--spring-pop);
+}
+@media (hover: hover) {
+  .cover-tile:hover .cover-art {
+    transform: translateY(-6px) rotate(-1.4deg) scale(1.03);
+  }
+}
+.cover-tile .cover-play {
+  border-radius: var(--r-pill);
+  background: var(--gradient-accent);
+}
+
+/* Home: "Tune in", the cards that start a radio. Each takes its colours from its song. */
+.mix-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.mix-card {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 2px;
+  width: 100%;
+  min-height: 156px;
+  padding: 16px 18px;
+  overflow: hidden;
+  border-radius: var(--r-lg);
+  background: linear-gradient(135deg, hsl(var(--mix-h) 68% 34%), hsl(calc(var(--mix-h) + 48) 72% 24%));
+  box-shadow: 0 18px 30px -22px hsl(var(--mix-h) 80% 40%);
+  color: #fff;
+  text-align: left;
+  transition: transform 360ms var(--spring-pop);
+}
+/* The bottom of the card is darker, so the words stay readable on any colour. */
+.mix-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(to top, rgb(0 0 0 / 0.38), transparent 62%);
+}
+.mix-card:active {
+  transform: scale(0.97);
+  transition-duration: 70ms;
+}
+@media (hover: hover) {
+  .mix-card:hover {
+    transform: translateY(-5px) rotate(-0.8deg);
+  }
+  .mix-card:hover .mix-art {
+    transform: rotate(3deg) scale(1.07);
+  }
+}
+.mix-art {
+  position: absolute;
+  top: -12px;
+  right: -12px;
+  width: 112px;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: var(--r-art);
+  box-shadow: 0 12px 24px -8px rgb(0 0 0 / 0.55);
+  transform: rotate(9deg);
+  transition: transform 400ms var(--spring-pop);
+}
+.mix-kicker {
+  position: absolute;
+  top: 14px;
+  left: 16px;
+  padding: 3px 10px;
+  border-radius: var(--r-pill);
+  background: rgb(255 255 255 / 0.2);
+  font-size: 12px;
+  font-weight: 600;
+}
+.mix-title {
+  display: -webkit-box;
+  max-width: calc(100% - 44px);
+  overflow: hidden;
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: var(--w-display-soft);
+  line-height: 1.15;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.mix-sub {
+  overflow: hidden;
+  max-width: calc(100% - 44px);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0.88;
+}
+.mix-play {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--r-pill);
+  background: #fff;
+  color: hsl(var(--mix-h) 70% 30%);
+  opacity: 0;
+  transform: translateY(8px) scale(0.6);
+  transition: opacity var(--dur-fast) var(--ease), transform 380ms var(--spring-pop);
+}
+.mix-card:hover .mix-play,
+.mix-card:focus-visible .mix-play {
+  opacity: 1;
+  transform: none;
+}
+.mix-surprise {
+  background: var(--gradient-accent);
+  box-shadow: 0 18px 30px -22px var(--glow);
+  color: var(--on-accent);
+}
+.mix-surprise::before {
+  background: linear-gradient(to top, rgb(0 0 0 / 0.18), transparent 62%);
+}
+.mix-surprise .mix-play {
+  color: var(--accent-ink);
+}
+.mix-dice {
+  position: absolute;
+  top: 16px;
+  right: 18px;
+  opacity: 0.9;
+  transform: rotate(12deg);
+  transition: transform 460ms var(--spring-pop);
+}
+@media (hover: hover) {
+  .mix-surprise:hover .mix-dice {
+    transform: rotate(-14deg) scale(1.15);
+  }
+}
+
+/* Short windows: a lower feature card, so "Tune in" is in view. Small windows: the card stacks, the cover on top. */
+
+@media (min-width: 900px) and (max-height: 760px) {
+  .page-head {
+    padding-top: 14px;
+  }
+  .deck-art {
+    width: 52px;
+    height: 52px;
+  }
+}

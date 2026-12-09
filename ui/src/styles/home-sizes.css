@@ -1,0 +1,43 @@
+/* =====================================================================================================================
+   Home at every size. "Tune in" is one row that scrolls sideways, like Recently played, so both are in view together
+   (the buttons in the headings page them). In windows that are not tall the feature card and the heading shrink, so
+   a glance at the page shows the card, a row of Tune in and the top of Recently played.
+   ===================================================================================================================== */
+.shelves .mix-grid {
+  grid-template-columns: none;
+  grid-auto-flow: column;
+  grid-auto-columns: clamp(210px, 17vw, 270px);
+  margin-inline: calc(var(--bleed, 0px) * -1);
+  padding: 4px var(--bleed, 0px) 14px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+  scroll-padding-inline: var(--bleed, 0px);
+  scrollbar-width: none;
+}
+.shelves .mix-grid::-webkit-scrollbar {
+  display: none;
+}
+.shelves .mix-grid > li {
+  scroll-snap-align: start;
+}
+@media (max-height: 960px) {
+  .page-head {
+    margin-bottom: 4px;
+    padding-top: 10px;
+    padding-bottom: 6px;
+  }
+  .page-head .t-title {
+    font-size: clamp(28px, 2.6vw, 34px);
+  }
+  .shelves .mix-card {
+    min-height: 116px;
+    padding: 12px 16px;
+  }
+  .shelves .mix-art {
+    width: 84px;
+  }
+  .shelves .mix-grid + * {
+    margin-bottom: 6px;
+  }
+}

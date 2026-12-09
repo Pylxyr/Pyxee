@@ -1,0 +1,733 @@
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-line: var(--line);
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+  --color-solid: var(--solid);
+  --color-solid-2: var(--solid-2);
+  --color-on-fg: var(--on-fg);
+  --font-sans: 'Segoe UI Variable Text', 'Segoe UI', system-ui, 'Inter', 'Noto Sans', 'Cantarell', 'Roboto', 'DejaVu Sans', sans-serif;
+}
+
+/*
+ * DESIGN TOKENS, in three tiers.
+ *   1. Theme colours: the seven a theme is made of. `theme.apply()` writes them onto <html> as `--t-*` variables; the
+ *      fallbacks below are the built-in Dark and Light themes, so the page is right before any script has run.
+ *   2. Semantic tokens: what a colour is FOR (layer, hover, selected, focus). They are mixed from tier 1 at run time,
+ *      so every built-in and custom theme gets them, and Windows 11 Mica (a transparent page) keeps working.
+ *   3. Component classes (the `@layer components` section further down) read tier 2 only, never a raw colour.
+ * The sizes follow the Windows 11 type ramp and its 4 px geometry; see the notes on each group.
+ */
+:root {
+  color-scheme: dark;
+  --bg: var(--t-bg, #0e0c15);
+  --surface: var(--t-surface, #171421);
+  --surface-2: var(--t-surface-2, #221e2e);
+  --line: var(--t-line, #2f2a3d);
+  --fg: var(--t-fg, #f5f2fa);
+  --muted: var(--t-muted, #a09bb0);
+  --accent: var(--t-accent, #ff6b5e);
+  --on-accent: var(--t-on-accent, #1a0a08);
+  /* Opaque colours that Mica never makes transparent: overlays, menus, and text on solid-fg buttons. */
+  --solid: var(--t-solid, #0e0c15);
+  --solid-2: var(--t-solid-2, #221e2e);
+  --on-fg: var(--t-on-fg, #0f0f0f);
+
+  /* Tier 2. The content layer sits on the base layer (the page background, or Mica) the way Windows 11 stacks them. */
+  --layer: var(--surface);
+  --hover: color-mix(in srgb, var(--fg) 7%, transparent);
+  --press: color-mix(in srgb, var(--fg) 11%, transparent);
+  --selected: color-mix(in srgb, var(--accent) 16%, transparent);
+  --stage-wash: color-mix(in srgb, var(--accent) 22%, transparent);
+  --rule: color-mix(in srgb, var(--fg) 10%, transparent);
+  --glow: color-mix(in srgb, var(--accent) 38%, transparent);
+  /* The accent as TEXT: pulled toward the text colour so it keeps 4.5:1 on the selected row's tint (the plain accent is for
+     fills, bars and icons). */
+  --accent-ink: color-mix(in srgb, var(--accent) 75%, var(--fg));
+  --focus: var(--accent);
+  --shadow-pop: 0 10px 30px rgb(0 0 0 / 0.3), 0 0 0 1px var(--line);
+  --shadow-art: 0 14px 34px rgb(0 0 0 / 0.34);
+
+  /* Type: Segoe UI Variable (optical sizes switch on by themselves), one family, sentence case, regular and semibold. */
+  --font-text: 'Segoe UI Variable Text', 'Segoe UI', system-ui, 'Inter', 'Noto Sans', 'Cantarell', 'Roboto', 'DejaVu Sans', sans-serif;
+  /* Headings, titles and lyrics are set in Figtree, kept to a medium weight: at its heaviest it reads as a cartoon. */
+  --w-display: 650;
+  --w-display-soft: 600;
+  --font-display: 'Figtree Variable', 'Segoe UI Variable Display', 'Segoe UI', system-ui, 'Inter', 'Noto Sans', 'Cantarell', 'Roboto', 'DejaVu Sans', sans-serif;
+
+  /* Geometry: 6 px for small controls and thumbnails, 10 px for buttons, cards and tiles, 16 px for the big cover and the hero panel. */
+  --r-sm: 6px;
+  --r-md: 10px;
+  --r-lg: 16px;
+
+  /* Motion: 120 ms for feedback, 200 ms for changes of state, 360 ms for the few big moments (a cover settling in,
+     the accent following the cover). Things arrive on --ease-out (fast, then settling) and leave faster than they came. */
+  --dur-fast: 120ms;
+  --dur-base: 200ms;
+  --dur-slow: 360ms;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  /* Springs (sampled from a damped spring, so they settle with a small overshoot): soft for things that travel, pop for small ones. */
+  --spring: linear(0, 0.277, 0.531, 0.739, 0.893, 0.995, 1.055, 1.082, 1.087, 1.078, 1.063, 1.046, 1.03, 1.017, 1.008, 1.001, 0.997, 0.995, 0.995, 0.995, 0.996, 0.997, 0.998, 0.999, 0.999, 1, 1, 1, 1, 1);
+  --spring-pop: linear(0, 0.261, 0.524, 0.752, 0.928, 1.046, 1.112, 1.138, 1.134, 1.114, 1.085, 1.056, 1.03, 1.01, 0.996, 0.988, 0.985, 0.985, 0.987, 0.99, 0.993, 0.996, 0.999, 1, 1.001, 1.002, 1.002, 1.001, 1.001, 1);
+
+  /* Layout: the deck is the player along the bottom; the lane (from 1440 px) is the queue beside the page. */
+  --deck-h: 88px;
+  --lane-w: clamp(320px, 22vw, 480px);
+  --page-pad: 24px;
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+  --bg: var(--t-bg, #f5f2ec);
+  --surface: var(--t-surface, #ece7df);
+  --surface-2: var(--t-surface-2, #e0dacf);
+  --line: var(--t-line, #cfc8bb);
+  --fg: var(--t-fg, #1a1720);
+  --muted: var(--t-muted, #5a5560);
+  --accent: var(--t-accent, #a63d12);
+  --solid: var(--t-solid, #f5f2ec);
+  --solid-2: var(--t-solid-2, #e0dacf);
+  --on-fg: var(--t-on-fg, #ffffff);
+  --hover: color-mix(in srgb, var(--fg) 6%, transparent);
+  --press: color-mix(in srgb, var(--fg) 10%, transparent);
+  --shadow-pop: 0 10px 30px rgb(0 0 0 / 0.16), 0 0 0 1px var(--line);
+  --shadow-art: 0 12px 28px rgb(0 0 0 / 0.2);
+}
+
+/* Before the theme is applied (no data-theme yet) a light system gets the light fallbacks, so there is no dark flash. */
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) {
+    color-scheme: light;
+    --bg: var(--t-bg, #f5f2ec);
+    --surface: var(--t-surface, #ece7df);
+    --surface-2: var(--t-surface-2, #e0dacf);
+    --line: var(--t-line, #cfc8bb);
+    --fg: var(--t-fg, #1a1720);
+    --muted: var(--t-muted, #5a5560);
+    --accent: var(--t-accent, #a63d12);
+    --solid: var(--t-solid, #f5f2ec);
+    --solid-2: var(--t-solid-2, #e0dacf);
+    --on-fg: var(--t-on-fg, #ffffff);
+  }
+}
+
+/*
+ * Windows 11 Mica: the page lets the system backdrop show through; panels get a light veil of the text colour.
+ * A theme with a coloured background tints the backdrop with it (`--t-mica-tint`), so a blue theme is not grey.
+ */
+:root[data-backdrop='mica'] {
+  --bg: color-mix(in srgb, var(--t-bg, #0e0c15) var(--t-mica-tint, 0%), transparent);
+  --surface: color-mix(in srgb, var(--t-fg, #f5f2fa) 5%, transparent);
+  --surface-2: color-mix(in srgb, var(--t-fg, #f5f2fa) 10%, transparent);
+  --line: color-mix(in srgb, var(--t-fg, #f5f2fa) 12%, transparent);
+}
+:root[data-backdrop='mica'][data-theme='light'] {
+  --surface: color-mix(in srgb, var(--t-fg, #000000) 4%, transparent);
+  --surface-2: color-mix(in srgb, var(--t-fg, #000000) 8%, transparent);
+  --line: color-mix(in srgb, var(--t-fg, #000000) 10%, transparent);
+}
+
+/* Narrow windows get the 12 px margins Windows uses for its minimal navigation; roomy ones the tab bar's full width. */
+@media (max-width: 899px) {
+  :root {
+    --page-pad: 12px;
+  }
+}
+/* Roomy windows get roomier margins, so the page does not stop short of the lane. */
+@media (min-width: 1600px) {
+  :root {
+    --page-pad: 32px;
+  }
+}
+@media (min-width: 1920px) {
+  :root {
+    --page-pad: 40px;
+  }
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-text);
+  font-size: 14px;
+  line-height: 20px;
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+button {
+  cursor: pointer;
+}
+
+/*
+ * Scroll bars, drawn to match the app: a slim rounded thumb tinted from the text colour at rest, so it follows every
+ * theme (and Mica's veil); over a list it takes the accent and grows, over the thumb itself it grows again, and while
+ * dragged it is the full accent. Native scrolling is kept (wheel, touch pad, keyboard, drag), only the look is ours.
+ * WebView2 is Chromium: since Chrome 121 `scrollbar-width` and `scrollbar-color` replace the -webkit- parts wherever
+ * they are set, so the standard properties are only used by an engine that has no -webkit- scroll bars at all.
+ */
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--accent) 45%, transparent) transparent;
+  }
+}
+::-webkit-scrollbar {
+  width: 14px;
+  height: 14px;
+}
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+::-webkit-scrollbar-track:hover {
+  background: color-mix(in srgb, var(--fg) 6%, transparent);
+}
+::-webkit-scrollbar-thumb {
+  min-width: 40px;
+  min-height: 40px;
+  border: 5px solid transparent;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--fg) 24%, transparent);
+  background-clip: content-box;
+}
+:hover::-webkit-scrollbar-thumb {
+  border-width: 4px;
+  background: color-mix(in srgb, var(--accent) 42%, transparent);
+  background-clip: content-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  border-width: 3px;
+  background: color-mix(in srgb, var(--accent) 72%, transparent);
+  background-clip: content-box;
+}
+::-webkit-scrollbar-thumb:active {
+  border-width: 3px;
+  background: var(--accent);
+  background-clip: content-box;
+}
+/* A scroll area reached with the keyboard shows where focus is without the heavy outline. */
+[data-scroll]:focus-visible {
+  outline-offset: -2px;
+  border-radius: 6px;
+}
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+/* The search box shows focus on its frame (the accent border), so the field inside needs no outline of its own. The
+   rule above is not in a layer, so Tailwind's outline-none utility loses to it; this one is more specific. */
+.search-input:focus-visible {
+  outline: none;
+}
+
+/* Seek / volume sliders: a real <input type=range> (keyboard + screen reader friendly), styled thin. */
+input[type='range'].slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 20px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+  --pct: 0%;
+}
+input[type='range'].slider::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(to right, var(--fg) var(--pct), var(--surface-2) var(--pct));
+}
+input[type='range'].slider.accent::-webkit-slider-runnable-track {
+  background: linear-gradient(to right, var(--accent-fill) var(--pct), var(--surface-2) var(--pct));
+}
+/* The thumb is a round dot with a soft ring, shown on hover or focus (a tall bar looked clumsy on a thin line).
+   Its centre sits on the track: margin-top = (track height - thumb height) / 2. */
+input[type='range'].slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--fg);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--fg) 22%, transparent), 0 1px 4px rgb(0 0 0 / 0.35);
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease), transform 300ms var(--spring-pop);
+}
+input[type='range'].slider.accent::-webkit-slider-thumb {
+  background: var(--accent-fill);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-fill) 28%, transparent), 0 1px 4px rgb(0 0 0 / 0.35);
+}
+input[type='range'].slider:hover::-webkit-slider-thumb,
+input[type='range'].slider:focus-visible::-webkit-slider-thumb {
+  opacity: 1;
+  transform: scale(1.1);
+}
+input[type='range'].slider:active::-webkit-slider-thumb {
+  transform: scale(1.25);
+}
+/* The smooth seek-bar modes (PYXEE_SEEK_MODE=glide|steps): the fill is its own rectangle, scaled from the left by one
+   Web Animations transform animation (compositor only, finite: it ends with the song). The range input on top is
+   transparent so it only brings the thumb, keyboard and screen-reader behaviour. */
+.seek-wrap {
+  position: relative;
+  width: 100%;
+  height: 20px;
+}
+.seek-clip {
+  position: absolute;
+  inset: 8px 0 auto 0;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--surface-2);
+  pointer-events: none;
+}
+.seek-fill {
+  width: 100%;
+  height: 100%;
+  background: var(--fg);
+  transform: scaleX(0);
+  transform-origin: left center;
+}
+.seek-fill.accent {
+  background: var(--accent-fill);
+}
+input[type='range'].slider.glide {
+  position: absolute;
+  inset: 0;
+}
+input[type='range'].slider.glide::-webkit-slider-runnable-track {
+  background: transparent;
+}
+input[type='range'].slider:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+/* A seek line drawn as the song's waveform (Now Playing; see waveform.ts). The picture is a mask (--wave, one static SVG)
+   over the same colours the plain line uses: the unplayed part in a soft tone of the text colour, the played part in the
+   accent. In `glide` the colour is still the scaled rectangle inside .seek-clip; otherwise it is the range's own track, so
+   nothing here adds a frame to playing. The thumb becomes a thin playhead that shows on hover and focus, as it did. */
+.seek-host.waved {
+  --wave-h: 44px;
+  --wave-dim: color-mix(in srgb, var(--fg) 34%, transparent);
+}
+.seek-host.waved .seek-wrap,
+.seek-host.waved input[type='range'].slider {
+  height: var(--wave-h);
+}
+.seek-host.waved .seek-clip {
+  inset: 0;
+  height: auto;
+  border-radius: 0;
+  background: var(--wave-dim);
+  -webkit-mask: var(--wave) center / 100% 100% no-repeat;
+  mask: var(--wave) center / 100% 100% no-repeat;
+}
+.seek-host.waved input[type='range'].slider:not(.glide)::-webkit-slider-runnable-track {
+  height: var(--wave-h);
+  border-radius: 0;
+  background: linear-gradient(to right, var(--fg) var(--pct), var(--wave-dim) var(--pct));
+  -webkit-mask: var(--wave) center / 100% 100% no-repeat;
+  mask: var(--wave) center / 100% 100% no-repeat;
+}
+.seek-host.waved input[type='range'].slider.accent:not(.glide)::-webkit-slider-runnable-track {
+  background: linear-gradient(to right, var(--accent-fill) var(--pct), var(--wave-dim) var(--pct));
+}
+/* In `glide` the range's own track is transparent and 4 px tall: it gets the waveform's height too, so the playhead (which
+   starts at the track's top) runs exactly over the waveform instead of hanging half below it. */
+.seek-host.waved input[type='range'].slider.glide::-webkit-slider-runnable-track {
+  height: var(--wave-h);
+}
+.seek-host.waved input[type='range'].slider::-webkit-slider-thumb {
+  width: 3px;
+  height: var(--wave-h);
+  margin-top: 0;
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--bg) 60%, transparent);
+}
+.seek-host.waved input[type='range'].slider:hover::-webkit-slider-thumb,
+.seek-host.waved input[type='range'].slider:focus-visible::-webkit-slider-thumb,
+.seek-host.waved input[type='range'].slider:active::-webkit-slider-thumb {
+  transform: none;
+}
+@media (forced-colors: active) {
+  .seek-host.waved {
+    --wave-dim: GrayText;
+  }
+  .seek-host.waved .seek-fill {
+    background: Highlight;
+  }
+  .seek-host.waved input[type='range'].slider:not(.glide)::-webkit-slider-runnable-track {
+    background: linear-gradient(to right, Highlight var(--pct), GrayText var(--pct));
+  }
+}
+
+/* Registered so they can be animated: the accent, and the cover's other colours with it, glide to the next cover instead
+   of snapping, and a progress bar fills smoothly between the position updates. All inherit, as plain custom properties do. */
+@property --accent {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #ff6b5e;
+}
+@property --accent-2 {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #ff6b5e;
+}
+@property --accent-3 {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #ff6b5e;
+}
+@property --accent-fill {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #ff6b5e;
+}
+@property --pct {
+  syntax: '<percentage>';
+  inherits: true;
+  initial-value: 0%;
+}
+:root {
+  transition: --accent 600ms var(--ease-out), --accent-2 600ms var(--ease-out), --accent-3 600ms var(--ease-out), --accent-fill 600ms var(--ease-out);
+}
+/* A chosen theme crossfades as a whole (see crossfadeTheme): the new colours are live under the fade, so the accent must not glide too. */
+:root[data-theme-fade] {
+  transition: none;
+}
+
+/* Loading placeholders: a soft sheen crosses them (transform only, and only while something is loading). */
+@keyframes sheen {
+  to {
+    transform: translateX(100%);
+  }
+}
+.skeleton {
+  position: relative;
+  overflow: hidden;
+  background: var(--surface-2);
+  border-radius: var(--r-sm);
+}
+.skeleton::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--fg) 9%, transparent), transparent);
+  animation: sheen 1.4s ease-in-out infinite;
+}
+
+/* One-off arrivals: a page after navigation, a song after a track change, the cover on Home. Opacity and transform only. */
+@keyframes axis-out {
+  to {
+    opacity: 0;
+    transform: translateX(calc(var(--axis-dir, 1) * -28px));
+  }
+}
+@keyframes axis-in {
+  from {
+    opacity: 0;
+    transform: translateX(calc(var(--axis-dir, 1) * 28px));
+  }
+}
+/* A new cover comes into focus: it fades up from a slightly larger size (opacity and transform only; there is no blur, a
+   blurred layer would be redrawn on every frame of the arrival). */
+@keyframes cover-in {
+  from {
+    opacity: 0.2;
+    transform: scale(1.08);
+  }
+}
+/* The glow behind a cover is a layer drawn once; only its opacity changes. */
+@keyframes glow-in {
+  from {
+    opacity: 0;
+  }
+}
+/* A new song lights the seek line: a streak of the accent runs along it once (see SeekWake.svelte). Opacity and transform only. */
+@keyframes wake {
+  from {
+    opacity: 1;
+    transform: translateX(-100%);
+  }
+  to {
+    opacity: 0;
+    transform: translateX(340%);
+  }
+}
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: scale(0.4) rotate(-40deg);
+  }
+}
+/* Pages: the old one leaves along the axis while the new one arrives from the other side (a shared axis). */
+/* (The page host is named only while a page change runs, so other transitions leave it in the root layer, under overlays.) */
+::view-transition-old(page) {
+  animation: axis-out 160ms var(--ease) both;
+  mix-blend-mode: normal;
+}
+::view-transition-new(page) {
+  animation: axis-in 380ms var(--ease-out) both;
+  mix-blend-mode: normal;
+}
+/* The cover: its box travels from the deck to Now Playing and back on a spring. */
+::view-transition-group(np-cover) {
+  animation-duration: 520ms;
+  animation-timing-function: var(--spring);
+}
+::view-transition-old(np-cover),
+::view-transition-new(np-cover) {
+  height: 100%;
+  object-fit: cover;
+}
+/* A new song's cover. Started from a cover on the page (data-cover-move='from'): the group is the box that flies from the
+   list's picture to the bar's, on a spring, and the two pictures inside it just cross over. Skipped to (='skip'): the
+   cover stays where it is and the old one slides out the way the queue moved while the new one slides in from the other
+   side (--axis-dir, set with the transition: 1 forward, -1 back). Compositor snapshots, one shot each. */
+::view-transition-group(cover-now) {
+  animation-duration: 420ms;
+  animation-timing-function: var(--ease-out);
+}
+:root[data-cover-move='from']::view-transition-group(cover-now) {
+  animation-duration: 560ms;
+  animation-timing-function: var(--spring);
+}
+:root[data-cover-move='skip']::view-transition-old(cover-now) {
+  animation: cover-slide-out 200ms var(--ease) both;
+  mix-blend-mode: normal;
+}
+:root[data-cover-move='skip']::view-transition-new(cover-now) {
+  animation: cover-slide-in 460ms var(--spring) both;
+  mix-blend-mode: normal;
+}
+@keyframes cover-slide-out {
+  to {
+    opacity: 0;
+    transform: translateX(calc(var(--axis-dir, 1) * -22%)) scale(0.92);
+  }
+}
+@keyframes cover-slide-in {
+  from {
+    opacity: 0;
+    transform: translateX(calc(var(--axis-dir, 1) * 22%)) scale(0.92);
+  }
+}
+::view-transition-old(cover-now),
+::view-transition-new(cover-now) {
+  height: 100%;
+  object-fit: cover;
+}
+::view-transition-group(root) {
+  animation-duration: 300ms;
+}
+/* A row or a cover tile that has not scrolled into view yet waits here, invisible. `reveal` (lib/motion.ts) takes the mark off
+   as it starts the row's one-shot animation (Web Animations, no fill after the end), so nothing stays on a row once it has
+   played. Under reduced motion nothing is marked, and a mark left from before the setting changed is not drawn. */
+[data-reveal] {
+  opacity: 0;
+}
+@supports (view-transition-name: none) {
+  .route-in {
+    animation: none;
+  }
+}
+/* A song that fails: its message arrives with a short "no" (a shake that settles), not just a swap of the text. Transform and
+   opacity; it runs once, when the message appears. */
+@keyframes nudge {
+  0% {
+    opacity: 0;
+    transform: translateX(-6px);
+  }
+  20% {
+    opacity: 1;
+    transform: translateX(5px);
+  }
+  40% {
+    transform: translateX(-4px);
+  }
+  60% {
+    transform: translateX(3px);
+  }
+  80% {
+    transform: translateX(-1px);
+  }
+  100% {
+    transform: translateX(0);
+  }
+}
+.fail-in {
+  animation: nudge 360ms var(--ease-out);
+}
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@keyframes settle {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+.route-in,
+.track-in {
+  animation: arrive var(--dur-base) var(--ease-out) both;
+}
+
+/* Seek bar while the song's length is not known: not interactive, a still striped bar (nothing here may animate
+   without end: see ui/src/lib/css-budget.test.ts). */
+.seek-unknown {
+  width: 100%;
+  height: 4px;
+  margin: 8px 0;
+  border-radius: 2px;
+  background: repeating-linear-gradient(
+    115deg,
+    var(--surface-2) 0 8px,
+    color-mix(in srgb, var(--fg) 25%, var(--surface-2)) 8px 16px
+  );
+  background-size: 22px 100%;
+}
+.seek-unknown.accent {
+  background: repeating-linear-gradient(
+    115deg,
+    var(--surface-2) 0 8px,
+    color-mix(in srgb, var(--accent-fill) 55%, var(--surface-2)) 8px 16px
+  );
+}
+
+/* Update progress: the same track as the seek bar, filled with the accent. The fill glides between the events;
+   when the size is not known a band of accent slides across instead of a made-up percentage. */
+.uprog {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.uprog-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 0.8125rem;
+  color: var(--fg);
+}
+.uprog-pct,
+.uprog-amount {
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.uprog-pct {
+  color: var(--fg);
+  font-weight: 600;
+}
+.uprog-amount {
+  margin: 0;
+  font-size: 0.75rem;
+}
+.uprog-track {
+  position: relative;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--rule);
+}
+.uprog-fill {
+  height: 100%;
+  width: 100%;
+  border-radius: inherit;
+  background: var(--accent-fill);
+  box-shadow: 0 0 10px var(--glow);
+  /* Filled by scaling (--p is the done part, 0 to 1), never by resizing; a sliver shows from the start. */
+  transform-origin: left center;
+  transform: scaleX(max(var(--p, 0), 0.03));
+  transition: transform 260ms linear;
+}
+.uprog-track.indeterminate .uprog-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 38%;
+  min-width: 0;
+  background: linear-gradient(90deg, transparent, var(--accent-fill) 40%, var(--accent-fill) 60%, transparent);
+  box-shadow: none;
+  transition: none;
+  transform: none;
+  animation: uprog-slide 1.3s var(--ease) infinite;
+}
+@keyframes uprog-slide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(263%);
+  }
+}
+
+/* Motion that is not an answer to a click stops for people who asked their system for less of it. */
+@media (prefers-reduced-motion: reduce) {
+  .skeleton::after,
+  .uprog-track.indeterminate .uprog-fill,
+  .spinner,
+  .route-in,
+  .track-in,
+  .fail-in,
+  .seek-wake i,
+  .hero-art,
+  .hero-bg,
+  .hero-disc,
+  .hero::before,
+  .wash,
+  .pp-icon,
+  .deck-art,
+  .deck-art::before,
+  .deck-art > * {
+    animation: none !important;
+  }
+  [data-reveal] {
+    opacity: 1;
+  }
+  .lyric {
+    transition: none !important;
+  }
+  :root {
+    --dur-fast: 0ms;
+    --dur-base: 0ms;
+    --dur-slow: 0ms;
+    transition: none;
+  }
+  .uprog-fill,
+  .eq i {
+    transition: none;
+  }
+  /* A band frozen at the left would read as "38% done": with no motion, the whole track is dimly filled instead. */
+  .uprog-track.indeterminate .uprog-fill {
+    width: 100%;
+    background: var(--accent);
+    transform: none;
+    opacity: 0.35;
+  }
+  .rail-indicator {
+    transition: none !important;
+  }
+  /* A rail that cannot run down would only say "full": with no motion the toast shows its text and Undo alone. */
+  .toast-rail {
+    display: none;
+  }
+}

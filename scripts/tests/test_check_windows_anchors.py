@@ -58,7 +58,8 @@ class RustTestsItAsksFor(unittest.TestCase):
 
 
 class DesignRules(unittest.TestCase):
-    css = text("ui/src/app.css")
+    # The stylesheet: app.css and the parts it imports.
+    css = "\n".join([text("ui/src/app.css")] + [p.read_text(encoding="utf-8") for p in sorted((ROOT / "ui/src/styles").glob("*.css"))])
 
     def test_the_css_tokens_it_demands_are_defined(self):
         line = re.search(r"\$tok = @\(([^)]*)\)", PS1).group(1)

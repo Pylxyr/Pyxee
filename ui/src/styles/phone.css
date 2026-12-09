@@ -1,0 +1,295 @@
+/* =====================================================================================================================
+   The phone (Android: `data-os='android'` on the root, see platform.svelte.ts). The same look, made for fingers and for a
+   screen the system's bars draw over (the app is edge to edge).
+   - The page starts below the status bar and ends above the navigation bar: the insets come from the Kotlin side
+     (`--safe-area-inset-*`, PyxeePlugin.injectInsets), with the web view's own `env()` as the fallback.
+   - Everything that is tapped takes at least 48 x 48 dp (Android's guideline). Where a control is drawn smaller (a pill,
+     a chip, a tab), an invisible area around it takes the touch, so it looks as it does on the desktop; icon buttons in
+     rows, which draw no box of their own, simply get the room.
+   - Nothing is shown only on hover (rows' buttons, the play button on tiles: see the `hover: none` rules above), and
+     the keyboard hints are left out.
+   ===================================================================================================================== */
+:root[data-os='android'] {
+  --sa-top: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
+  --sa-right: var(--safe-area-inset-right, env(safe-area-inset-right, 0px));
+  --sa-bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
+  --sa-left: var(--safe-area-inset-left, env(safe-area-inset-left, 0px));
+  --hit: 48px;
+  -webkit-tap-highlight-color: transparent;
+}
+:root[data-os='android'] .shell[data-layout='narrow'],
+:root[data-os='android'] .shell[data-layout='wide'] {
+  padding-top: var(--sa-top);
+  padding-left: var(--sa-left);
+  padding-right: var(--sa-right);
+  padding-bottom: var(--sa-bottom);
+}
+:root[data-os='android'] .search-kbd {
+  display: none;
+}
+
+/* A hit area of at least 48 x 48 around a control drawn smaller, centred on it. */
+:root[data-os='android'] :is(.btn, .chip, .segment, .settings-tab, .icon-btn) {
+  position: relative;
+}
+:root[data-os='android'] :is(.btn, .chip, .segment, .settings-tab, .icon-btn)::after {
+  content: '';
+  position: absolute;
+  inset: min(0px, calc(50% - var(--hit) / 2));
+}
+/* Icon buttons side by side (a row's like and menu, a sheet's close) get the room itself, so two never share a touch. */
+:root[data-os='android'] .icon-btn {
+  min-width: var(--hit);
+  min-height: var(--hit);
+}
+
+/* The dimming between the page and Now Playing: transparent and not hit-testable unless a hand is moving the sheet (its
+   opacity is written then, and cleared at rest: sheet.ts). Now Playing is z-40. */
+.np-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 39;
+  background: #000;
+  opacity: 0;
+  pointer-events: none;
+}
+:root[data-os='android'] .shell {
+  transform-origin: 50% 40%;
+  overflow: hidden;
+}
+
+/* ---- The phone: how pages move ---------------------------------------------------------------------------------------
+   Between the four places (Home, Explore, Library, Queue) the page fades through: the old one goes quickly, the new one
+   comes up from a touch smaller. Opening something (a playlist, an artist, results) pushes the new page in from the right
+   over the old one, which steps back; Back pops it off the other way (after the gesture's preview, from where that left
+   it). One shot each, transform and opacity only, on the compositor (view transitions: nav.svelte.ts, `pageMove`). */
+@keyframes place-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes place-in {
+  from {
+    opacity: 0;
+    transform: scale(0.965);
+  }
+}
+@keyframes push-in {
+  from {
+    opacity: 0;
+    transform: translateX(38%);
+  }
+  45% {
+    opacity: 1;
+  }
+}
+@keyframes push-out {
+  to {
+    opacity: 0;
+    transform: translateX(-14%) scale(0.94);
+  }
+}
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: translateX(-14%) scale(0.94);
+  }
+}
+@keyframes pop-out {
+  to {
+    opacity: 0;
+    transform: translateX(38%);
+  }
+}
+:root[data-os='android'][data-page-move='place']::view-transition-old(page) {
+  animation: place-out 90ms linear both;
+}
+:root[data-os='android'][data-page-move='place']::view-transition-new(page) {
+  animation: place-in 260ms 70ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+:root[data-os='android'][data-page-move='push']::view-transition-old(page) {
+  animation: push-out 340ms cubic-bezier(0.3, 0, 0.8, 0.15) both;
+}
+:root[data-os='android'][data-page-move='push']::view-transition-new(page) {
+  animation: push-in 400ms cubic-bezier(0.05, 0.7, 0.1, 1) both;
+}
+:root[data-os='android'][data-page-move='pop']::view-transition-old(page) {
+  animation: pop-out 260ms cubic-bezier(0.3, 0, 0.8, 0.15) both;
+}
+:root[data-os='android'][data-page-move='pop']::view-transition-new(page) {
+  animation: pop-in 380ms cubic-bezier(0.05, 0.7, 0.1, 1) both;
+}
+
+/* ---- The phone: surfaces ------------------------------------------------------------------------------------------- */
+/* Things fixed to the screen keep clear of the system's bars. */
+:root[data-os='android'] .snack-stack {
+  bottom: calc(11rem + var(--sa-bottom));
+}
+:root[data-os='android'] [data-sheet] > [role='dialog'][data-side='bottom'] {
+  padding-bottom: calc(1.5rem + var(--sa-bottom));
+}
+:root[data-os='android'] [data-sheet] > [role='dialog']:is([data-side='dialog'], [data-side='left'], [data-side='right']) {
+  padding-top: var(--sa-top);
+  padding-bottom: var(--sa-bottom);
+}
+
+/* The navigation island and the player bar are frosted glass over the page: the page's colours show through, softened,
+   behind a hairline edge (blurred only where they overlap the page, and only redrawn when what is under them moves). */
+:root[data-os='android'] .island {
+  background: color-mix(in srgb, var(--float-solid) 72%, transparent);
+  -webkit-backdrop-filter: blur(22px) saturate(1.5);
+  backdrop-filter: blur(22px) saturate(1.5);
+  box-shadow: var(--float-shadow), inset 0 0 0 0.5px color-mix(in srgb, var(--fg) 14%, transparent);
+}
+:root[data-os='android'] .shell[data-layout='narrow'] .dock {
+  height: 68px;
+  margin-inline: 10px;
+  border-radius: 24px;
+  background:
+    linear-gradient(100deg, color-mix(in srgb, var(--accent) 16%, transparent), transparent 60%),
+    var(--float-solid);
+  box-shadow: var(--float-shadow), inset 0 0 0 0.5px color-mix(in srgb, var(--fg) 12%, transparent);
+}
+/* The song in the bar moves under the finger (swipe.ts). */
+:root[data-os='android'] .dock-song {
+  touch-action: none;
+}
+
+/* Rows of songs: the cover, the title and the artist, the heart and the menu. The place number, the length and the
+   column heads are for a wide table; on a phone the row is the song, as big as a thumb. */
+:root[data-os='android'] .tracklist-head,
+:root[data-os='android'] .trow-time {
+  display: none;
+}
+:root[data-os='android'] .trow {
+  border-bottom: 0;
+  border-radius: var(--r-md);
+}
+:root[data-os='android'] .trow-main {
+  grid-template-columns: 48px minmax(0, 1fr);
+  column-gap: 14px;
+  padding: 6px 0 6px 6px;
+}
+:root[data-os='android'] .trow-main > .trow-idx {
+  display: none;
+}
+:root[data-os='android'] .trow-title {
+  font-size: 15px;
+  line-height: 21px;
+}
+:root[data-os='android'] .trow-artist {
+  font-size: 13px;
+  line-height: 18px;
+}
+
+/* A press is felt in the hand and seen: what is pressed gives a little, and springs back when let go. */
+:root[data-os='android'] :is(.trow, .row-edit, .cover-tile, .daily-tile, .island-item, .chip, .segment, .menu-item) {
+  transition:
+    transform 420ms var(--spring-pop),
+    background-color var(--dur-fast) var(--ease);
+}
+:root[data-os='android'] :is(.trow, .row-edit, .cover-tile, .daily-tile, .menu-item):active {
+  transform: scale(0.975);
+  transition-duration: 90ms, var(--dur-fast);
+}
+:root[data-os='android'] :is(.island-item, .chip, .segment):active {
+  transform: scale(0.92);
+  transition-duration: 90ms, var(--dur-fast);
+}
+
+/* Now Playing on a phone: the player fills the screen (a big cover, the song, the seek line, the buttons) and Up next,
+   Lyrics and Related are below it, a scroll away. The volume is the phone's own (its buttons), so the slider is left out. */
+:root[data-os='android'] .np-root {
+  padding-top: var(--sa-top);
+}
+:root[data-os='android'] .np-grid {
+  display: block;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-bottom: calc(1rem + var(--sa-bottom));
+  scroll-snap-type: y proximity;
+}
+:root[data-os='android'] [data-testid='np-controls'] {
+  min-height: calc(100dvh - var(--sa-top) - var(--sa-bottom) - 72px);
+  justify-content: center;
+  gap: 18px;
+  scroll-snap-align: start;
+}
+:root[data-os='android'] [data-testid='np-controls'] > :first-child,
+:root[data-os='android'] [data-testid='np-controls'] > :last-child {
+  margin-block: 0;
+}
+:root[data-os='android'] [data-testid='np-art'] {
+  width: min(100%, 46dvh);
+}
+:root[data-os='android'] [data-testid='np-controls'] .np-w {
+  width: min(100%, 46dvh);
+}
+:root[data-os='android'] .np-root .t-title {
+  font-size: 24px;
+  line-height: 30px;
+}
+:root[data-os='android'] [data-testid='np-volume'] {
+  display: none;
+}
+:root[data-os='android'] .np-panel {
+  height: calc(88dvh - var(--sa-top));
+  padding-top: 8px;
+  scroll-snap-align: start;
+}
+
+/* Rows that scroll sideways (tabs, chips) clip what sticks out of them: they get room above and below for the hit areas,
+   taken back by a negative margin so nothing moves. */
+:root[data-os='android'] :is(.segmented, .chips, .settings-tabs) {
+  padding-block: 8px;
+  margin-block: -8px;
+}
+/* Controls that are a box of their own take the full height. */
+:root[data-os='android'] :is(.field, .select-trigger, .menu-item) {
+  min-height: var(--hit);
+}
+:root[data-os='android'] .setting {
+  min-height: 56px;
+}
+:root[data-os='android'] .search-box {
+  height: 48px;
+  border-radius: var(--r-pill);
+}
+:root[data-os='android'] .search-box input {
+  align-self: stretch;
+}
+:root[data-os='android'] .play-btn:not(.play-btn-lg) {
+  width: var(--hit);
+  height: var(--hit);
+}
+:root[data-os='android'] .dock-song {
+  align-self: stretch;
+}
+
+/* Settings on a phone: a full screen with its categories in one row that scrolls sideways, below the status bar. */
+:root[data-os='android'] .settings-nav {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+:root[data-os='android'] .settings-tabs {
+  flex-wrap: nowrap;
+}
+:root[data-os='android'] .settings-tab {
+  padding: 8px 14px;
+}
+
+/* Now Playing's top is where it is pulled down from: a short handle says so. */
+:root[data-os='android'] [data-testid='np-header'] {
+  position: relative;
+}
+:root[data-os='android'] [data-testid='np-header']::before {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 50%;
+  width: 36px;
+  height: 4px;
+  margin-left: -18px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--fg) 28%, transparent);
+}

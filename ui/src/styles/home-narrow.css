@@ -1,0 +1,367 @@
+/* =====================================================================================================================
+   Home in a narrow window (a column docked beside other work, about 360 px wide and as tall as the screen). Width is the
+   Home page's own (a container query), so it holds for the docked window and for the page beside an open queue lane.
+   The songs come first: Recently played is a list of small rows (more fit, nothing hides off to the side), the top card
+   puts the cover beside its words, and Tune in stays one short row of cards that scrolls sideways.
+   ===================================================================================================================== */
+@container home (max-width: 460px) {
+
+  /* Recently played: rows of a small cover, the title and the artist. */
+  .shelves .cover-grid {
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-flow: row;
+    grid-auto-columns: auto;
+    gap: 2px;
+    margin-inline: -8px;
+    padding: 0;
+    overflow: visible;
+    scroll-snap-type: none;
+  }
+
+  /* Tune in: shorter cards, the cover a small corner badge instead of covering the title. */
+  .shelves .mix-grid {
+    grid-auto-columns: 176px;
+  }
+  .shelves .mix-card {
+    min-height: 100px;
+    padding: 10px 12px;
+  }
+  .shelves .mix-art {
+    top: -6px;
+    right: -6px;
+    width: 52px;
+  }
+  .shelves .mix-title,
+  .shelves .mix-sub {
+    max-width: 100%;
+  }
+  .shelves .mix-title {
+    font-size: 16px;
+  }
+  .shelves .mix-play {
+    display: none;
+  }
+}
+
+/* Settings in a narrow window: the categories wrap onto more lines instead of running off the edge. */
+@media (max-width: 719px) {
+  .settings-nav {
+    overflow-x: visible;
+  }
+  .settings-tabs {
+    flex-wrap: wrap;
+  }
+  .settings-tab {
+    padding: 6px 10px;
+    gap: 8px;
+  }
+}
+
+/* A radio card's title is one line when the window is not tall: two lines run into the small "Radio" label above them. */
+@media (max-height: 960px) {
+  .shelves .mix-title {
+    -webkit-line-clamp: 1;
+  }
+}
+
+/* ---- Second pass: tabs beside the title, bigger lyrics, the offline meter, a quieter search clear button --------- */
+/* A page's short tabs or filters (`<PageHeader inline>`: Library, Search) sit on the title's line when there is room, and
+   drop below it as one block when there is not. Anything else a header holds, such as a row of chips that can need two lines
+   of its own, has the full-width row under the title and never shares the title's line. */
+@media (min-width: 900px) {
+  .page-head[data-inline] {
+    align-items: center;
+    padding-bottom: 10px;
+  }
+  .page-head[data-inline] .page-head-main {
+    flex: 0 1 auto;
+    min-width: 8rem;
+  }
+  .page-head[data-inline] .page-head-below {
+    flex: 0 0 auto;
+    order: 2;
+    max-width: 100%;
+    margin-left: 12px;
+  }
+  .page-head[data-inline] .page-head-actions {
+    order: 3;
+    margin-left: auto;
+  }
+}
+
+/* The word being sung fills from left to right over exactly its own length (one-shot; it starts part-way when the song was
+   already into the word), and stops with the song. */
+.lyric-word[data-sweeping] {
+  background: linear-gradient(90deg, var(--fg) 0 50%, var(--muted) 50% 100%);
+  background-size: 200% 100%;
+  background-position: 100% 0;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  /* The text is painted only where the background is: a little room above and below keeps tall accents and low tails whole. */
+  padding-block: 0.12em;
+  margin-block: -0.12em;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  animation: word-sweep var(--wd) linear var(--into) forwards;
+}
+@keyframes word-sweep {
+  to {
+    background-position: 0 0;
+  }
+}
+/* An instrumental gap: three dots that light one after another across the length of the gap, so you see when the
+   singing comes back. One-shot, and held while paused. */
+.breath {
+  display: inline-flex;
+  gap: 0.3em;
+  align-items: center;
+  height: 1.22em;
+}
+.breath i {
+  width: 0.32em;
+  height: 0.32em;
+  border-radius: 50%;
+  background: var(--fg);
+  opacity: 0.22;
+  transform: scale(0.7);
+  animation: breath-dot calc(var(--gap) / 3) var(--ease-out) calc(var(--into) + var(--gap) * var(--k) / 3) forwards;
+}
+@keyframes breath-dot {
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+[data-paused] .lyric-word[data-sweeping],
+[data-paused] .breath i {
+  animation-play-state: paused;
+}
+@media (prefers-reduced-motion: reduce) {
+  .lyric-word[data-sweeping] {
+    animation: none;
+    background: none;
+    color: var(--fg);
+  }
+  .breath i {
+    animation: none;
+    opacity: 0.6;
+    transform: none;
+  }
+}
+
+/* Lyrics fill the panel instead of sitting small in the corner of it. */
+.lyric {
+  font-size: clamp(22px, min(2.3vw, 4.4vh), 46px);
+  line-height: 1.22;
+}
+
+.cache-meter {
+  height: 8px;
+  overflow: hidden;
+  border-radius: var(--r-pill);
+  background: var(--hover);
+}
+.cache-meter > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--accent-fill), color-mix(in srgb, var(--accent-fill) 60%, var(--fg)));
+  transform-origin: left center;
+  transition: transform 320ms var(--ease-out);
+}
+
+/* The browser's own clear button is blue; this one takes the text color. */
+.search-box input[type='search']::-webkit-search-cancel-button {
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-right: 2px;
+  background: var(--muted);
+  cursor: pointer;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M6 6l12 12M18 6L6 18'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M6 6l12 12M18 6L6 18'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.search-box input[type='search']::-webkit-search-cancel-button:hover {
+  background: var(--fg);
+}
+
+/* Polish for 1.0, round two: the time under the pointer, and a calmer Now Playing. */
+
+/* The host only gives the bubble something to be placed against; the bar inside keeps its own geometry. */
+.seek-host {
+  position: relative;
+  display: block;
+  line-height: 0;
+}
+/* The bubble: the time you would jump to, above the bar while the pointer is on it. One fade in when it appears; it follows
+   the pointer by `left` only while the pointer moves, and it is gone (not hidden) when the pointer leaves. */
+.seek-tip {
+  position: absolute;
+  bottom: calc(100% + 2px);
+  transform: translateX(-50%);
+  padding: 3px 8px;
+  border-radius: var(--r-sm);
+  background: var(--solid-2);
+  color: var(--fg);
+  box-shadow: var(--shadow-pop);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+  animation: tip-in var(--dur-fast) var(--ease-out) backwards;
+}
+.seek-tip[data-edge='start'] {
+  transform: none;
+}
+.seek-tip[data-edge='end'] {
+  transform: translateX(-100%);
+}
+@keyframes tip-in {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .seek-tip {
+    animation: none !important;
+  }
+}
+
+/* Now Playing: the cover eases down a little while paused (and back up on play), so the state reads from across the room
+   without a label. One transform transition, only when the state changes. */
+.np-root .stage-art {
+  transition: transform 420ms var(--spring-pop);
+}
+.np-root .stage-art[data-paused='true'] {
+  transform: scale(0.93);
+}
+/* The title and artist are the page's loudest text; the times are readable, not footnotes. */
+.np-root .t-title {
+  font-size: clamp(30px, 3.2vw, 56px);
+  font-weight: 700;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+}
+.np-artist {
+  margin-top: 4px;
+  font-family: var(--font-display);
+  font-size: clamp(16px, 1.3vw, 22px);
+  line-height: 1.3;
+  font-weight: 500;
+  color: color-mix(in srgb, var(--fg) 72%, transparent);
+}
+.np-quality {
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--fg) 28%, transparent);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+.np-times {
+  margin-top: 2px;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 500;
+  color: color-mix(in srgb, var(--fg) 68%, transparent);
+}
+/* The right-hand side is a card on the page, so the queue and the lyrics have an edge and the cover side stays open. */
+@media (min-width: 1024px) {
+  .np-panel {
+    padding: 16px 12px 12px 16px;
+    border-radius: var(--r-lg);
+    background: color-mix(in srgb, var(--surface) 62%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 8%, transparent);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .np-root .stage-art {
+    transition: none;
+  }
+}
+
+/* Search: the best match gets a card of its own above the list, so the page has a first thing to read. */
+.top-result {
+  margin-bottom: 20px;
+}
+.top-card {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  margin-top: 10px;
+  padding: 16px;
+  max-width: 34rem;
+  border-radius: var(--r-lg);
+  background: var(--surface-2);
+}
+.top-title {
+  font-family: var(--font-display);
+  font-size: clamp(22px, 2vw, 30px);
+  line-height: 1.15;
+  font-weight: var(--w-display-soft);
+  letter-spacing: -0.015em;
+}
+.top-more {
+  margin-bottom: 4px;
+}
+/* A word of the search found in a title: underlined in the accent, the text keeps its own colour (no yellow box). */
+mark.hit {
+  background: none;
+  color: inherit;
+  font-weight: 650;
+  text-decoration: underline 2px var(--accent);
+  text-underline-offset: 3px;
+  text-decoration-skip-ink: auto;
+}
+
+/* Home, round two: every block has one job and its own shape. The top card carries on from where you were, Recently played is
+   a compact list (a few columns of rows, nothing scrolls sideways, titles always visible), Tune in is the one row of big
+   cards, and Explore is for music you have not heard. */
+.shelves .cover-grid.rows {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr));
+  grid-auto-flow: row;
+  grid-auto-columns: auto;
+  gap: 2px 14px;
+  margin-inline: 0;
+  padding: 0;
+  overflow: visible;
+  scroll-snap-type: none;
+}
+.cover-grid.rows .cover-tile {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  align-content: center;
+  column-gap: 12px;
+  padding: 6px 8px;
+  border-radius: var(--r-md);
+}
+.cover-grid.rows .cover-tile .cover-art {
+  grid-row: 1 / span 2;
+  width: 52px;
+  border-radius: var(--r-sm);
+  transform: none;
+}
+.cover-grid.rows .cover-tile .cover-play {
+  display: none;
+}
+.cover-grid.rows .cover-tile .trow-title,
+.cover-grid.rows .cover-tile .trow-artist {
+  margin-top: 0;
+}
+.cover-grid.rows .cover-tile .trow-title {
+  align-self: end;
+}
+.cover-grid.rows .cover-tile .trow-artist {
+  align-self: start;
+}
+@media (hover: hover) {
+  .cover-grid.rows .cover-tile:hover {
+    background: var(--hover);
+  }
+}
+.cover-grid.rows .cover-tile:active {
+  background: var(--press);
+}

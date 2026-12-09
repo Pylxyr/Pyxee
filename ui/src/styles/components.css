@@ -1,0 +1,1656 @@
+/* ------------------------------------------------------------------------------------------------------------ */
+/* Component classes. They read the tokens above and nothing else, so a new theme needs no change here.            */
+/* ------------------------------------------------------------------------------------------------------------ */
+@layer components {
+  /* Type ramp (Windows 11): caption 12/16, body 14/20, lead 18/24, subtitle 20/28, title 28/36, hero 40/52. */
+  .t-caption {
+    font-size: 12px;
+    line-height: 16px;
+  }
+  .t-body {
+    font-size: 14px;
+    line-height: 20px;
+  }
+  .t-strong {
+    font-size: 14px;
+    line-height: 20px;
+    font-weight: 600;
+  }
+  .t-lead {
+    font-family: var(--font-display);
+    font-size: 18px;
+    line-height: 24px;
+    font-weight: 600;
+  }
+  .t-subtitle {
+    font-family: var(--font-display);
+    font-size: 20px;
+    line-height: 28px;
+    font-weight: 600;
+  }
+  .t-title {
+    font-family: var(--font-display);
+    font-size: 30px;
+    line-height: 36px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+  .t-hero {
+    font-family: var(--font-display);
+    font-size: 40px;
+    line-height: 52px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+  }
+  .muted {
+    color: var(--muted);
+  }
+  .nums {
+    font-variant-numeric: tabular-nums;
+  }
+  .wordmark {
+    font-family: var(--font-display);
+    font-size: 18px;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    line-height: 24px;
+    color: var(--fg);
+  }
+  .r-sm {
+    border-radius: var(--r-sm);
+  }
+  .r-md {
+    border-radius: var(--r-md);
+  }
+  .r-lg {
+    border-radius: var(--r-lg);
+  }
+  .r-full {
+    border-radius: 9999px;
+  }
+  /* Visually hidden, still read aloud (and still the accessible name of a button that shows only an icon). */
+  .sr-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  /* Buttons. 32 px tall, 4 px corners; the primary one carries the accent. */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 34px;
+    padding: 0 16px;
+    border: 1px solid var(--rule);
+    border-radius: var(--r-md);
+    background: transparent;
+    color: var(--fg);
+    font-family: var(--font-text);
+    font-weight: 600;
+    font-size: 14px;
+    line-height: 20px;
+    white-space: nowrap;
+    transition: background-color var(--dur-fast) var(--ease), transform 340ms var(--spring-pop);
+  }
+  .btn:active:not(:disabled) {
+    transform: scale(0.96);
+    transition-duration: var(--dur-fast), 70ms;
+  }
+  .btn:hover {
+    background: var(--hover);
+    border-color: var(--muted);
+  }
+  .btn:active {
+    background: var(--press);
+  }
+  .btn:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+  .btn-primary {
+    border-color: transparent;
+    background: var(--accent);
+    color: var(--on-accent);
+    font-weight: 600;
+  }
+  /* Hover and press tint the accent with a layer that is drawn once and only changes opacity (a brightness filter would
+     be re-rendered while it changes). It sits behind the label. */
+  .btn-primary {
+    position: relative;
+    isolation: isolate;
+  }
+  .btn-primary::before,
+  .play-btn::before {
+    content: '';
+    position: absolute;
+    inset: -1px;
+    z-index: -1;
+    border-radius: inherit;
+    background: #fff;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--dur-fast) var(--ease);
+  }
+  .btn-primary:hover {
+    background: var(--accent);
+  }
+  .btn-primary:hover::before,
+  .play-btn:hover::before {
+    opacity: 0.14;
+  }
+  .btn-primary:active {
+    background: var(--accent);
+  }
+  .btn-primary:active::before,
+  .play-btn:active::before {
+    background: #000;
+    opacity: 0.08;
+  }
+  .btn-quiet {
+    border-color: transparent;
+    background: transparent;
+  }
+  .btn-quiet:hover {
+    background: var(--hover);
+  }
+  .btn-sm {
+    min-height: 28px;
+    padding: 0 12px;
+    font-size: 13px;
+  }
+  .btn-link {
+    display: inline;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font-weight: 600;
+    text-decoration: underline;
+  }
+
+  /* Round or square icon buttons; 32 px is the smallest target (WCAG 2.2 asks for 24). */
+  .icon-btn {
+    position: relative;
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    border-radius: var(--r-sm);
+    color: var(--muted);
+    transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), transform 340ms var(--spring-pop);
+  }
+  .icon-btn:active:not(:disabled) {
+    transform: scale(0.88);
+    transition-duration: var(--dur-fast), var(--dur-fast), 70ms;
+  }
+  .icon-btn:hover {
+    background: var(--hover);
+    color: var(--fg);
+  }
+  .icon-btn:active {
+    background: var(--press);
+  }
+  .icon-btn[aria-pressed='true'] {
+    color: var(--accent);
+  }
+  /* The liked heart is a small highlight: the cover's tertiary colour. */
+  .icon-btn.like[aria-pressed='true'] {
+    color: var(--accent-3);
+  }
+  .icon-btn:disabled {
+    opacity: 0.3;
+    cursor: default;
+    background: none;
+  }
+  .icon-btn-lg {
+    width: 40px;
+    height: 40px;
+  }
+  .icon-btn-strong {
+    color: var(--fg);
+  }
+
+  /* The main play button: accent fill, a circle in the stage and a rounded square in the dock. */
+  .play-btn {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    border-radius: 36%;
+    background: var(--accent);
+    color: var(--on-accent);
+    transition: transform 380ms var(--spring-pop);
+    position: relative;
+    isolation: isolate;
+  }
+  .play-btn:active {
+    transform: scale(0.93);
+    transition-duration: 70ms;
+  }
+  /* Play and pause trade places: the new icon pops in on a spring. */
+  .pp-icon {
+    display: inline-flex;
+    animation: pop 360ms var(--spring-pop) both;
+  }
+  .play-btn-lg {
+    width: 56px;
+    height: 56px;
+  }
+  .play-btn-sm {
+    width: 36px;
+    height: 36px;
+  }
+  .spinner {
+    display: block;
+    width: 20px;
+    height: 20px;
+    border-radius: 9999px;
+    border: 2px solid color-mix(in srgb, var(--on-accent) 30%, transparent);
+    border-top-color: var(--on-accent);
+    animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  /* Switch: a real checkbox (role and keyboard stay native), drawn as a switch. */
+  input.switch {
+    -webkit-appearance: none;
+    appearance: none;
+    position: relative;
+    flex: none;
+    width: 40px;
+    height: 20px;
+    margin: 0;
+    border: 1px solid var(--muted);
+    border-radius: 9999px;
+    background: transparent;
+    cursor: pointer;
+    transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
+  }
+  input.switch::after {
+    content: '';
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 12px;
+    height: 12px;
+    border-radius: 9999px;
+    background: var(--muted);
+    transition: transform var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease);
+  }
+  input.switch:checked {
+    border-color: var(--accent-fill);
+    background: var(--accent-fill);
+  }
+  input.switch:checked::after {
+    background: var(--on-accent-fill);
+    transform: translateX(20px);
+  }
+
+  /* Text fields. */
+  .field {
+    width: 100%;
+    min-height: 32px;
+    padding: 4px 12px;
+    border: 1px solid var(--rule);
+    border-bottom-color: var(--muted);
+    border-radius: var(--r-sm);
+    background: var(--surface);
+    color: var(--fg);
+    font-size: 14px;
+    line-height: 20px;
+  }
+  .field:focus-visible {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: inset 0 -1px 0 var(--accent);
+  }
+  /*
+   * A drop-down's list. The browser paints it from the select's own background, and under Windows 11 Mica --surface is
+   * see-through, so the list came out as a white sheet with pale text (invisible in the dark themes). The colour under
+   * the list is therefore an opaque token (--solid-2, the menu colour), the usual see-through tint is drawn on top of it
+   * as an image so the closed field looks as before, and the options repeat both colours for the engines that paint
+   * them on their own.
+   */
+  select.field {
+    background-color: var(--solid-2);
+    background-image: linear-gradient(var(--surface), var(--surface));
+    color-scheme: inherit;
+  }
+  select.field option,
+  select.field optgroup {
+    background-color: var(--solid-2);
+    color: var(--fg);
+  }
+  select.field option:disabled {
+    color: var(--muted);
+  }
+  .field-mono {
+    font-family: Consolas, 'Cascadia Mono', ui-monospace, 'JetBrains Mono', 'DejaVu Sans Mono', monospace;
+    font-size: 12px;
+  }
+
+  /* Segmented control: tabs and filters. Plain text on a hairline; the chosen one is bold with an accent underline. */
+  .segmented {
+    display: inline-flex;
+    max-width: 100%;
+    gap: 4px;
+    padding: 0;
+    border-bottom: 1px solid var(--rule);
+    /* One line, always: a narrow window scrolls the tabs sideways (the chosen one is brought into view) instead of
+       dropping the last one onto a second line. */
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .segmented::-webkit-scrollbar {
+    display: none;
+  }
+  .segment {
+    flex: none;
+    white-space: nowrap;
+    min-height: 32px;
+    padding: 0 10px;
+    border-radius: var(--r-sm) var(--r-sm) 0 0;
+    color: var(--muted);
+    font-size: 14px;
+    line-height: 20px;
+    transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+  }
+  .segment:hover:not(:disabled) {
+    background: var(--hover);
+    color: var(--fg);
+  }
+  .segment[aria-selected='true'],
+  .segment[aria-pressed='true'] {
+    color: var(--fg);
+    font-weight: 600;
+    box-shadow: inset 0 -2px 0 var(--accent);
+  }
+  .segment:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+
+  /* Genres on Explore: a wrapping row of pill buttons, one pressed. */
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 16px;
+  }
+  .chip {
+    padding: 6px 14px;
+    border: 1px solid var(--line);
+    border-radius: var(--r-md);
+    color: var(--fg);
+    font-size: 14px;
+    transition: background-color var(--dur-fast) var(--ease);
+  }
+  .chip:hover {
+    background: var(--hover);
+  }
+  .chip[aria-pressed='true'] {
+    border-color: transparent;
+    background: var(--fg);
+    color: var(--on-fg);
+    font-weight: 600;
+  }
+  .chip-more {
+    color: var(--muted);
+    border-style: dashed;
+  }
+  /* The needle (lib/needle.ts) paints the chosen chip or tab once it is placed; until then the item paints itself. */
+  .chips,
+  .segmented {
+    position: relative;
+  }
+  .chip,
+  .segment {
+    position: relative;
+    z-index: 1;
+  }
+  .needle {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 0;
+    height: 0;
+    pointer-events: none;
+  }
+  .chips .needle {
+    border-radius: var(--r-md);
+    background: var(--fg);
+  }
+  .segmented .needle {
+    border-radius: 2px;
+    background: var(--accent);
+  }
+  .chips[data-needle] .chip[aria-pressed='true'] {
+    background: transparent;
+    transition: color var(--dur-base) var(--ease);
+  }
+  .segmented[data-needle] .segment[aria-selected='true'],
+  .segmented[data-needle] .segment[aria-pressed='true'] {
+    box-shadow: none;
+  }
+  /* A narrow window shows the genres as one row that scrolls sideways: four wrapped rows would fill the first screen. */
+  @media (max-width: 899px) {
+    .chips {
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      padding-bottom: 4px;
+      scrollbar-width: none;
+    }
+    .chips::-webkit-scrollbar {
+      display: none;
+    }
+    .chip {
+      flex: none;
+      white-space: nowrap;
+    }
+  }
+  .segmented .segment:focus-visible {
+    outline-offset: -2px;
+  }
+  /* A row that is wider than its window fades out at the edge that has more behind it (`hscroll` sets the widths). */
+  .segmented[data-fade],
+  .chips[data-fade] {
+    cursor: grab;
+    mask-image: linear-gradient(to right, transparent, #000 var(--fade-start, 0px), #000 calc(100% - var(--fade-end, 0px)), transparent);
+  }
+
+  /* Layout: the masthead, the page (content layer), the lane, the deck and the dock. */
+  .frame {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+  }
+  .shell {
+    display: flex;
+    flex: 1 1 0;
+    min-height: 0;
+    background: var(--bg);
+    color: var(--fg);
+  }
+  /* Under Now Playing, which covers it completely: not laid out, not drawn, nothing in it updates (the position
+     ticks, a list's rows). Its state, scroll positions included, is kept. */
+  .shell[data-covered] {
+    content-visibility: hidden;
+  }
+  .shell[data-layout='narrow'] {
+    flex-direction: column;
+  }
+  /* Wide: masthead on top, the page (and the lane from 1440 px) in the middle, the deck along the bottom. */
+  .shell[data-layout='wide'] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+  }
+  .shell[data-layout='wide'][data-lane] {
+    grid-template-columns: minmax(0, 1fr) var(--lane-w);
+  }
+  .shell[data-layout='wide'] .masthead,
+  .shell[data-layout='wide'] .deck {
+    grid-column: 1 / -1;
+  }
+  .shell[data-layout='wide'] .workspace {
+    display: contents;
+  }
+  .shell[data-layout='wide'] .lane {
+    grid-column: 2;
+    grid-row: 2;
+  }
+  .workspace {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+  }
+  .page {
+    position: relative;
+    isolation: isolate;
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    background: var(--layer);
+  }
+  .shell[data-layout='wide'] .page {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .shell[data-layout='narrow'] .page {
+    border-bottom: 1px solid var(--line);
+  }
+  .page-pad {
+    padding-left: var(--page-pad);
+    padding-right: var(--page-pad);
+  }
+
+  /* The top of a wide window: tabs for the four places, then the search box, then Settings. */
+  .masthead {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 24px;
+    padding: 0 var(--page-pad);
+    border-bottom: 1px solid var(--rule);
+    background: var(--layer);
+  }
+  .masthead .topbar {
+    flex: 1 1 0;
+    justify-content: space-between;
+    min-width: 0;
+    padding-left: 0;
+    padding-right: 0;
+  }
+  /* The navigation island of a narrow window (Island.svelte): it floats over the page and is placed by a transform. */
+  .island {
+    position: absolute;
+    left: 0;
+    top: 0;
+    z-index: 30;
+    display: flex;
+    align-items: center;
+    padding: 6px;
+    overflow: hidden;
+    touch-action: none;
+    user-select: none;
+    background: var(--float-solid);
+    box-shadow: var(--float-shadow);
+    transition:
+      width var(--dur-base) var(--ease),
+      height var(--dur-base) var(--ease),
+      border-radius var(--dur-base) var(--ease),
+      translate 260ms var(--ease);
+  }
+  .island[data-orientation='column'] {
+    flex-direction: column;
+  }
+  /* Held: it follows the hand at once, and lifts. */
+  .island[data-dragging] {
+    transition: none;
+    cursor: grabbing;
+    box-shadow: var(--float-shadow), 0 12px 32px rgb(0 0 0 / 0.22);
+  }
+  /* Out of the way while a page is scrolled down, but never while the keyboard is in it. */
+  .island[data-hidden]:not(:focus-within) {
+    pointer-events: none;
+  }
+  .island:focus-within {
+    translate: 0 0 !important;
+  }
+  .island-grip {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 52px;
+    color: var(--muted);
+    cursor: grab;
+    border-radius: 9999px;
+  }
+  .island[data-orientation='column'] .island-grip {
+    width: 60px;
+    height: 24px;
+  }
+  .island-item {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    width: 60px;
+    height: 52px;
+    color: var(--muted);
+    font-size: 11px;
+    line-height: 14px;
+    transition: color var(--dur-fast) var(--ease);
+  }
+  .island-item .bar-pill {
+    width: 48px;
+  }
+  .island-item[aria-current='page'] {
+    color: var(--fg);
+    font-weight: 600;
+  }
+  .island-item[aria-current='page'] .bar-pill {
+    background: var(--selected);
+  }
+  .bar-pill {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 56px;
+    height: 28px;
+    border-radius: 9999px;
+    transition: background-color var(--dur-base) var(--ease);
+  }
+
+  .topbar {
+    position: relative;
+    z-index: 20;
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+    padding-top: 12px;
+    padding-bottom: 12px;
+  }
+  .search-box {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    height: 36px;
+    padding: 0 12px;
+    border: 1px solid var(--line);
+    border-bottom-color: var(--muted);
+    border-radius: var(--r-md);
+    background: var(--surface);
+    color: var(--muted);
+  }
+  .search-box:focus-within {
+    border-color: var(--accent);
+    box-shadow: inset 0 -1px 0 var(--accent);
+    color: var(--fg);
+  }
+  .popover {
+    border: 1px solid var(--line);
+    border-radius: var(--r-md);
+    box-shadow: var(--shadow-pop);
+  }
+  .suggestion {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 12px;
+    cursor: pointer;
+  }
+  .suggestion[aria-selected='true'] {
+    background: var(--hover);
+  }
+
+  /* Dock (narrow windows): the player as one strip above the bottom bar. */
+  .dock {
+    position: relative;
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+    height: 64px;
+    padding: 0 8px 0 12px;
+    border-top: 1px solid var(--line);
+    background: var(--surface);
+  }
+  .dock-seek {
+    position: absolute;
+    inset-inline: 0;
+    top: -10px;
+    z-index: 10;
+  }
+
+  /* The deck (wide windows): the player along the bottom, with the seek line running the full width of its top edge. */
+  .deck {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: center;
+    gap: 24px;
+    height: var(--deck-h);
+    padding: 0 var(--page-pad);
+    border-top: 1px solid var(--rule);
+    background: var(--surface);
+  }
+  .deck:not(.deck-empty),
+  .dock {
+    cursor: pointer;
+  }
+  .deck-empty {
+    display: flex;
+    gap: 12px;
+  }
+  .deck-seek {
+    position: absolute;
+    inset-inline: 0;
+    top: -10px;
+    z-index: 10;
+  }
+  /* The streak of light: a clipped 4 px channel over the seek track, and in it one pre-rendered gradient that is moved by
+     transform. At rest it is invisible (opacity 0, no fill after the animation), so nothing stays promoted. */
+  .seek-wake {
+    position: absolute;
+    inset: 8px 0 auto 0;
+    height: 4px;
+    overflow: hidden;
+    border-radius: 2px;
+    pointer-events: none;
+  }
+  .seek-wake i {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 30%;
+    background: linear-gradient(90deg, transparent, var(--accent-fill));
+    opacity: 0;
+    transform: translateX(-100%);
+    animation: wake 700ms var(--ease-out) backwards;
+  }
+  .deck-now {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-width: 0;
+  }
+  .deck-art {
+    position: relative;
+    flex: none;
+    width: 64px;
+    height: 64px;
+    border-radius: var(--r-sm);
+    box-shadow: var(--shadow-art);
+    isolation: isolate;
+  }
+  /* The accent glow: drawn once on its own layer behind the cover. A new song fades it in (up to what the state asks for,
+     so no fill is kept after the arrival) and it is only OPACITY that follows the music: lit while the song plays, dimmed
+     while it is paused, loading or stalled, so the cover "ignites" when the sound starts. */
+  .deck-art::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    box-shadow: 0 0 28px -8px var(--glow);
+    pointer-events: none;
+    opacity: 1;
+    transition: opacity var(--dur-slow) var(--ease);
+    animation: glow-in 800ms var(--ease-out) backwards;
+  }
+  .deck-art[data-paused='true']::before {
+    opacity: 0.28;
+  }
+  .deck-art > * {
+    animation: cover-in 460ms var(--ease-out) both;
+  }
+  /* The dissolve between covers is the view transition's (see `crossfadeCover`); the fade-up is for webviews without it. */
+  @supports (view-transition-name: none) {
+    .deck-art > * {
+      animation: none;
+    }
+  }
+  .deck-transport {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .deck-time {
+    min-width: 104px;
+    color: var(--muted);
+    font-size: 12px;
+    text-align: center;
+  }
+  .deck-extra {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+
+  /* The queue lane (from 1440 px): what plays and what comes next, beside the page. The accent washes down from the top. */
+  .lane {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    border-left: 1px solid var(--rule);
+    background: linear-gradient(to bottom, var(--stage-wash), transparent 45%), var(--layer);
+  }
+  .lane-head {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 14px 16px 8px 20px;
+  }
+  .lane-list {
+    flex: 1 1 0;
+    min-height: 0;
+    margin: 0;
+    padding: 0 10px 12px;
+    list-style: none;
+    overflow-y: auto;
+  }
+  /* Up next rows are dragged by the row itself (no handle): the row being moved dims, and an accent line shows the gap. */
+  .lane-list > li[data-lane-row] {
+    border-top: 2px solid transparent;
+    border-bottom: 2px solid transparent;
+    border-radius: var(--r-sm);
+    user-select: none;
+  }
+  .lane-list > li[data-over='above'] {
+    border-top-color: var(--accent);
+  }
+  .lane-list > li[data-over='below'] {
+    border-bottom-color: var(--accent);
+  }
+  .lane-list > li[data-dragging='true'] {
+    opacity: 0.4;
+  }
+  .lane-now {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 4px;
+    padding: 6px 8px;
+    border-radius: var(--r-md);
+    background: var(--selected);
+    box-shadow: inset 3px 0 0 var(--accent);
+  }
+  .stage-art {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 1;
+    overflow: hidden;
+    border-radius: var(--r-md);
+    box-shadow: var(--shadow-art), 0 0 56px -12px var(--glow);
+  }
+  /* The sleeve's edge: a hairline inside the cover, so a dark cover still has an outline on a dark page. */
+  .stage-art::after,
+  .deck-art::after,
+  .cover-tile .cover-art::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 14%, transparent);
+    pointer-events: none;
+  }
+
+  /* Pages */
+  /* The edge under a pinned page header: drawn once as a gradient on its own layer and only faded in (opacity) once the body
+     has scrolled, so the header reads as lying over the content. Under the hairline, so state is never colour alone. */
+  .page-edge {
+    position: relative;
+  }
+  .page-edge::after {
+    content: '';
+    position: absolute;
+    inset: 100% 0 auto 0;
+    height: 14px;
+    z-index: 1;
+    pointer-events: none;
+    background: linear-gradient(to bottom, color-mix(in srgb, var(--fg) 10%, transparent), transparent);
+    opacity: 0;
+    transition: opacity var(--dur-base) var(--ease);
+  }
+  [data-scrolled='true'] > .page-edge::after {
+    opacity: 1;
+  }
+  .page-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 8px 16px;
+    margin-bottom: 8px;
+    padding-top: 16px;
+    padding-bottom: 20px;
+    border-bottom: 1px solid var(--rule);
+  }
+  .page-head .t-title {
+    font-size: clamp(36px, 3.6vw, 60px);
+    line-height: 1.04;
+    letter-spacing: -0.01em;
+  }
+  .page-head-main {
+    min-width: 12rem;
+    flex: 1 1 0;
+  }
+  .page-head-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .page-head-below {
+    flex-basis: 100%;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .section-head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 32px 0 8px;
+  }
+  .section-head:first-child {
+    margin-top: 0;
+  }
+  .section-head > .flex-1 {
+    height: 1px;
+    background: var(--rule);
+  }
+  .notice {
+    padding: 12px 16px;
+    border: 1px solid var(--rule);
+    border-left: 3px solid var(--accent-3);
+    border-radius: var(--r-md);
+    background: var(--surface);
+  }
+
+  /* Track lists: a table. Artist gets its own column once the list is wide enough, whatever the window does. */
+  .tracklist {
+    container-type: inline-size;
+  }
+  .tracklist-head {
+    display: grid;
+    grid-template-columns: var(--trow-idx, 32px) 40px minmax(0, 1fr) 48px;
+    column-gap: 12px;
+    padding: 4px 72px 4px 8px;
+    border-bottom: 1px solid var(--rule);
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 16px;
+  }
+  .tracklist-head > :nth-child(1) {
+    text-align: center;
+  }
+  .tracklist-head > :nth-child(2) {
+    grid-column: 3;
+  }
+  .tracklist-head .col-artist {
+    display: none;
+  }
+  .tracklist-head .col-time {
+    text-align: right;
+  }
+  .trow {
+    display: flex;
+    align-items: center;
+    border-bottom: 1px solid var(--rule);
+    transition: background-color var(--dur-fast) var(--ease);
+  }
+  .trow:hover,
+  .trow:focus-within {
+    background: var(--hover);
+  }
+  .trow[data-current='true'] {
+    background: var(--selected);
+    box-shadow: inset 3px 0 0 var(--accent);
+  }
+  .trow-main {
+    display: grid;
+    grid-template-columns: var(--trow-idx, 32px) 40px minmax(0, 1fr) 48px;
+    align-items: center;
+    column-gap: 12px;
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 8px 8px;
+    text-align: left;
+  }
+  .trow-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .trow-title,
+  .trow-artist {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .trow-title {
+    font-size: 14px;
+    line-height: 20px;
+  }
+  .trow[data-current='true'] .trow-title {
+    color: var(--accent-ink);
+    font-weight: 600;
+  }
+  .trow-artist {
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 16px;
+  }
+  .trow-time {
+    color: var(--muted);
+    font-size: 12px;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+  /* A song whose file is gone (moved, deleted, a drive that is not connected): dimmed, and its line says "File missing". */
+  .trow[data-missing='true'] .trow-main,
+  .row-edit[data-missing='true'] .row-edit-main {
+    opacity: 0.6;
+  }
+  /* On the selected row's tint the quiet text is pulled toward the text colour, so it stays readable (4.5:1). */
+  .trow[data-current='true'] .trow-artist,
+  .trow[data-current='true'] .trow-time,
+  .row-edit[data-current='true'] .trow-artist,
+  .row-edit[data-current='true'] .trow-time,
+  .lane-now .trow-artist,
+  .lane-now .trow-time {
+    color: color-mix(in srgb, var(--muted) 70%, var(--fg));
+  }
+  .trow-idx {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--muted);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+  .trow-idx .when-hover {
+    display: none;
+    color: var(--fg);
+  }
+  .trow:hover .trow-idx .when-rest,
+  .trow:focus-within .trow-idx .when-rest {
+    display: none;
+  }
+  .trow:hover .trow-idx .when-hover,
+  .trow:focus-within .trow-idx .when-hover {
+    display: inline-flex;
+  }
+  /* Row actions appear on hover or keyboard focus; a liked heart stays. */
+  .trow-actions {
+    display: flex;
+    flex: none;
+    opacity: 0;
+    transition: opacity var(--dur-fast) var(--ease);
+  }
+  .trow:hover .trow-actions,
+  .trow:focus-within .trow-actions,
+  .trow-actions[data-liked='true'] {
+    opacity: 1;
+  }
+  /* No pointer to hover with (touch screens): the actions are always there. */
+  @media (hover: none) {
+    .trow-actions {
+      opacity: 1;
+    }
+  }
+  @container (min-width: 600px) {
+    .tracklist-head,
+    .trow-main {
+      grid-template-columns: var(--trow-idx, 32px) 40px minmax(0, 1.4fr) minmax(0, 1fr) 48px;
+    }
+    .tracklist-head .col-artist {
+      display: block;
+    }
+    .trow-text {
+      display: contents;
+    }
+    .trow-artist {
+      font-size: 14px;
+      line-height: 20px;
+    }
+  }
+  @container (min-width: 1000px) {
+    .tracklist-head,
+    .trow-main {
+      grid-template-columns: var(--trow-idx, 32px) 40px minmax(0, 1.2fr) minmax(0, 1fr) 72px;
+      column-gap: 24px;
+    }
+  }
+  .row-edit {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    border-radius: var(--r-sm);
+    border-top: 2px solid transparent;
+    border-bottom: 2px solid transparent;
+  }
+  .row-edit:hover,
+  .row-edit:focus-within {
+    background: var(--hover);
+  }
+  .row-edit[data-current='true'] {
+    background: var(--selected);
+    box-shadow: inset 3px 0 0 var(--accent);
+  }
+  .row-edit[data-over='above'] {
+    border-top-color: var(--accent);
+  }
+  .row-edit[data-over='below'] {
+    border-bottom-color: var(--accent);
+  }
+  .row-edit[data-dragging='true'] {
+    opacity: 0.4;
+  }
+  .row-edit-main {
+    display: flex;
+    flex: 1 1 0;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    padding: 6px 8px 6px 0;
+    text-align: left;
+  }
+  .handle {
+    display: inline-flex;
+    align-items: center;
+    padding: 8px 4px 8px 8px;
+    color: var(--muted);
+    cursor: grab;
+    user-select: none;
+    touch-action: none;
+  }
+
+  /* Playing mark: three bars that move while the song plays and stand still when it is paused. */
+  .eq {
+    display: inline-flex;
+    align-items: flex-end;
+    gap: 2px;
+    height: 14px;
+  }
+  .eq i {
+    display: block;
+    width: 3px;
+    height: 100%;
+    border-radius: 1px;
+    background: var(--accent-3);
+    transform: scaleY(0.4);
+    transform-origin: bottom;
+    transition: transform var(--dur-base) var(--ease-out);
+  }
+  /* Playing: three different heights, standing still. (A bar that moves forever keeps the whole page drawing frames
+     for as long as the song plays; this changes once, when play or pause is pressed.) */
+  .eq[data-playing='true'] i:nth-child(1) {
+    transform: scaleY(1);
+  }
+  .eq[data-playing='true'] i:nth-child(2) {
+    transform: scaleY(0.55);
+  }
+  .eq[data-playing='true'] i:nth-child(3) {
+    transform: scaleY(0.8);
+  }
+
+  /* Cover grid (Explore's song shelves) */
+  .cover-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(clamp(132px, 9vw, 190px), 1fr));
+    gap: 12px;
+    margin: 0;
+    padding: 4px 0 0;
+    list-style: none;
+  }
+  .cover-tile {
+    display: block;
+    width: 100%;
+    text-align: left;
+  }
+  .cover-tile .cover-art {
+    position: relative;
+    aspect-ratio: 1;
+    overflow: hidden;
+    border-radius: var(--r-md);
+  }
+  .cover-tile .cover-play {
+    position: absolute;
+    right: 8px;
+    bottom: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 36%;
+    background: var(--accent);
+    color: var(--on-accent);
+    opacity: 0;
+    transform: translateY(8px) scale(0.7);
+    transition: opacity var(--dur-fast) var(--ease), transform 380ms var(--spring-pop);
+  }
+  .cover-tile:hover .cover-play,
+  .cover-tile:focus-visible .cover-play {
+    opacity: 1;
+    transform: none;
+  }
+  /* A tile lifts a little under the pointer and presses in when clicked (transform only, on the cover's own layer). */
+  .cover-tile .cover-art {
+    transition: transform 320ms var(--spring-pop);
+  }
+  @media (hover: hover) {
+    .cover-tile:hover .cover-art {
+      transform: translateY(-3px);
+    }
+  }
+  .cover-tile:active .cover-art {
+    transform: scale(0.97);
+    transition-duration: 70ms;
+  }
+
+  /* Rows in settings, menus and pickers */
+  .setting {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 12px;
+    border-bottom: 1px solid var(--rule);
+    cursor: pointer;
+  }
+  .setting:hover {
+    background: var(--hover);
+  }
+  .setting-hint {
+    display: block;
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 16px;
+  }
+  .menu-item {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    min-height: 40px;
+    padding: 6px 12px;
+    border-radius: var(--r-sm);
+    text-align: left;
+  }
+  .menu-item:hover {
+    background: var(--hover);
+  }
+  .menu-item:active {
+    background: var(--press);
+  }
+  .group-title {
+    padding: 0 12px 4px;
+    font-family: var(--font-display);
+    font-size: 14px;
+    line-height: 20px;
+    font-weight: 600;
+  }
+  .settings-section {
+    padding: 16px 0;
+    border-top: 1px solid var(--line);
+  }
+  .settings-section:first-child {
+    border-top: 0;
+    padding-top: 0;
+  }
+  .well {
+    padding: 12px;
+    border: 1px solid var(--rule);
+    border-radius: var(--r-md);
+    background: transparent;
+  }
+  /* One release's section of a changelog that spans several: its version, set apart from the one before. */
+  .changelog-release {
+    font-weight: 600;
+    color: var(--accent);
+  }
+  .changelog-release-next {
+    margin-top: 16px;
+    padding-top: 12px;
+    border-top: 1px solid var(--rule);
+  }
+  .sheet-panel {
+    position: relative;
+    overflow-y: auto;
+    border: 1px solid var(--rule);
+    box-shadow: var(--shadow-pop);
+  }
+  .toast {
+    position: relative;
+    overflow: hidden;
+    border-left: 3px solid var(--accent-3);
+    border-radius: var(--r-md);
+    box-shadow: var(--shadow-pop);
+  }
+  /* Every toast can be closed: a small x at its end, in the toast's own text colour. */
+  .toast-close {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    margin: -4px -8px -4px -8px;
+    border-radius: 50%;
+    color: var(--on-fg);
+    opacity: 0.7;
+    transition: opacity var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease);
+  }
+  .toast-close:hover,
+  .toast-close:focus-visible {
+    opacity: 1;
+    background: color-mix(in srgb, var(--on-fg) 16%, transparent);
+  }
+  /* The time left to Undo: a 2 px rail along the foot that runs down by transform (see lib/rail.ts). Drawn once. */
+  /* The thrown song: one dot, created for the flight and removed after it (see lib/toss.ts). It lives only in the animation. */
+  .toss-dot {
+    position: fixed;
+    left: 0;
+    top: 0;
+    z-index: 1100;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--accent-3);
+    opacity: 0;
+    pointer-events: none;
+  }
+  .toast-rail {
+    position: absolute;
+    inset: auto 0 0 0;
+    height: 2px;
+    background: var(--accent-3);
+    opacity: 0.8;
+    transform-origin: left center;
+    pointer-events: none;
+  }
+  .theme-chip {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 12px;
+    border: 2px solid transparent;
+    border-radius: var(--r-md);
+    background: var(--surface);
+    text-align: left;
+  }
+  .theme-chip:hover {
+    background: var(--surface-2);
+  }
+  .theme-chip[aria-pressed='true'] {
+    border-color: var(--accent);
+    background: var(--surface-2);
+  }
+
+  /* Compact player (tray flyout and mini player) */
+  .compact {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    flex: 1 1 0;
+  }
+  .compact-bar {
+    height: 4px;
+    overflow: hidden;
+    border-radius: 2px;
+    background: var(--surface-2);
+  }
+  .compact-bar > div {
+    height: 100%;
+    border-radius: 2px;
+    background: var(--accent-fill);
+  }
+}
+
+@layer components {
+  .accent-text {
+    color: var(--accent-ink);
+    font-weight: 600;
+  }
+}
+
+@layer components {
+  /* Synced lyrics: the line being sung steps forward and the rest fall away with their distance from it. (Opacity and
+     scale only: a blur per line made every line its own filtered layer, redrawn at each change of line.) */
+  /* Every line is laid out at 1 / 1.05 of the width, so the one being sung, scaled to 1.05, fills the width exactly and a
+     long line that wraps is never pushed past the panel's edge (where it was cut off). */
+  .lyric {
+    --lyric-scale: 1.05;
+    display: block;
+    width: calc(100% / var(--lyric-scale));
+    transform-origin: left center;
+    opacity: calc(1 - var(--d, 0) * 0.16);
+    transition: opacity 380ms var(--ease-out), transform 460ms var(--spring), color var(--dur-base) var(--ease);
+  }
+  .lyric[data-current='true'] {
+    transform: scale(var(--lyric-scale));
+    opacity: 1;
+  }
+  .lyric:hover {
+    opacity: 1;
+  }
+
+  /* A cover: the song's colour until the picture is there, then the picture fades in over it. */
+  .thumb {
+    display: block;
+    flex: none;
+    position: relative;
+    overflow: hidden;
+  }
+  .thumb-img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    opacity: 0;
+    transition: opacity var(--dur-base) var(--ease);
+  }
+  .thumb-img.thumb-loaded {
+    opacity: 1;
+  }
+  /* Results of the same search stay up while another filter loads. */
+  .results {
+    transition: opacity var(--dur-fast) var(--ease);
+  }
+  .results[data-dim='true'] {
+    opacity: 0.5;
+  }
+
+  /* A bar of actions above a list (Play all, Shuffle, the count), on a hairline. */
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 4px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--rule);
+  }
+  /* Now Playing: the cover blurred into the whole window, the title set large. */
+  .np-root {
+    isolation: isolate;
+  }
+  .np-bg {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    width: 100%;
+    height: 100%;
+    opacity: 0.5;
+    pointer-events: none;
+  }
+  .np-root .stage-art {
+    view-transition-name: np-cover;
+  }
+  .np-root .t-title {
+    font-size: clamp(28px, 2.8vw, 48px);
+    line-height: 1.05;
+    letter-spacing: -0.01em;
+  }
+  /* Quick picks: the table's rows laid out in as many columns as fit, a bigger target than a one-line row. */
+  .picks .tracklist-head {
+    display: none;
+  }
+  .picks ul {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+    column-gap: 32px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .picks .trow-main {
+    grid-template-columns: var(--trow-idx, 24px) 40px minmax(0, 1fr) 48px;
+    column-gap: 12px;
+  }
+  .picks .trow-text {
+    display: flex;
+  }
+  .picks .trow-artist {
+    font-size: 12px;
+    line-height: 16px;
+  }
+  /* Shelves (Home and Explore): covers in one row that scrolls sideways and runs to the page's edges. */
+  .shelves .cover-grid {
+    grid-template-columns: none;
+    grid-auto-flow: column;
+    grid-auto-columns: clamp(148px, 10.5vw, 220px);
+    gap: 16px;
+    margin-inline: calc(var(--bleed, 0px) * -1);
+    padding: 4px var(--bleed, 0px) 14px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x proximity;
+    scroll-padding-inline: var(--bleed, 0px);
+  }
+  .shelves .cover-grid > li {
+    scroll-snap-align: start;
+  }
+  /* No scroll bar under a shelf: the buttons in the section's heading page it (a trackpad or the keyboard still scroll it). */
+  .shelves .cover-grid {
+    scrollbar-width: none;
+  }
+  .shelves .cover-grid::-webkit-scrollbar {
+    display: none;
+  }
+  .shelves .section-count {
+    display: none;
+  }
+  .shelf-nav {
+    display: inline-flex;
+    gap: 2px;
+  }
+}
+
+/* Windows High Contrast and other forced-colour modes replace colours with the system's. What is told apart by colour
+   alone then needs a shape: the focus on a text field (an accent border, which becomes plain text colour), the song that
+   plays (a tinted row) and the accent bars and thumbs. */
+@media (forced-colors: active) {
+  /* The scroll edge is a hint on top of the header's hairline, which stays. */
+  .page-edge::after {
+    display: none;
+  }
+  /* The thrown dot and the time rail are hints on top of the notice's own text and Undo button. */
+  .toss-dot,
+  .toast-rail {
+    display: none;
+  }
+  /* Decorative light: it tells nothing that is not already told, so it is not drawn in forced colours. */
+  .seek-wake {
+    display: none;
+  }
+  .search-input:focus-visible,
+  .field:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+  .trow[data-current='true'],
+  .row-edit[data-current='true'] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  .rail-indicator,
+  .uprog-fill {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
+  input[type='range'].slider::-webkit-slider-thumb {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
+}
+
+/* Polish for 1.0 (unlayered, so it wins over the layered rules above). */
+
+/* The seek line: 6 px instead of 4, so it can be seen and hit. The thumb is 14 px tall: (6 - 14) / 2 = -4 px. */
+.deck-seek .seek-clip,
+.deck-seek .seek-wake,
+.dock-seek .seek-clip,
+.dock-seek .seek-wake {
+  inset: 7px 0 auto 0;
+  height: 6px;
+  border-radius: 3px;
+}
+.deck-seek input[type='range'].slider::-webkit-slider-runnable-track,
+.dock-seek input[type='range'].slider::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 3px;
+}
+.deck-seek input[type='range'].slider::-webkit-slider-thumb,
+.dock-seek input[type='range'].slider::-webkit-slider-thumb {
+  margin-top: -4px;
+}
+
+/* Narrow rows (a phone-sized window, the queue in Now Playing): the length and "play next" make room for the title. */
+@media (max-width: 480px) {
+  .row-edit .trow-time,
+  .row-edit .row-top {
+    display: none;
+  }
+}
+
+/* Short windows (720p laptops with a taskbar): a slimmer top bar and deck, and a smaller page title, so about one more
+   row fits on the page. */
+@media (min-width: 900px) and (max-height: 760px) {
+  :root {
+    --deck-h: 72px;
+  }
+  .rail-item {
+    height: 40px;
+  }
+  .page-head {
+    padding-top: 8px;
+    padding-bottom: 12px;
+  }
+  .page-head .t-title {
+    font-size: clamp(28px, 3vw, 40px);
+  }
+}
+
+/* The queue lane while nothing is playing: the column keeps its place (the page does not jump when a song starts). */
+.lane-idle {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px;
+  color: var(--muted);
+  text-align: center;
+}
+.lane-idle-disc {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 88px;
+  height: 88px;
+  margin-bottom: 8px;
+  border-radius: 9999px;
+  background: var(--selected);
+  box-shadow: 0 0 48px -12px var(--glow);
+}
+
+/* Long lists (thousands of liked songs or history): rows far off screen are not laid out or painted until they come near.
+   The intrinsic height keeps the scroll bar steady. */
+.trow,
+.row-edit {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 57px;
+}

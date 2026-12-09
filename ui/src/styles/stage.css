@@ -1,0 +1,504 @@
+/* =====================================================================================================================
+   Stage: the window is a canvas, and the chrome floats on it.
+   - The canvas is the theme's background with one soft pool of the playing cover's colour in the top-left corner
+     (`--canvas-tint`, set by App; Home's own top card sets `--page-tint` while nothing plays).
+   - Four floating pieces sit on it, all the same raised surface with big corners: the dock (the four places and Settings,
+     icon over label), the command bar (search, centred at the top), the player island (one row: song, transport, a long
+     seek line, extras) and, from 1440 px, the queue panel.
+   - The page itself has no box. Its content sits straight on the canvas in a centred column; Home leads with the song as
+     poster-sized type, then a shelf of covers, then a numbered chart.
+   Unlayered and last, so it wins over everything above. Nothing here animates except hover colours, the dock's pill (one
+   transform) and what the base rules already did.
+   ===================================================================================================================== */
+:root {
+  --r-xl: 28px;
+  /* One plain accent: no second colour around the wheel on fills and buttons. */
+  --gradient-accent: var(--accent);
+  --dock-w: 88px;
+  --gutter: 12px;
+  --float: var(--surface);
+  --float-solid: var(--solid-2);
+  --float-shadow: 0 18px 44px -18px rgb(0 0 0 / 0.55), 0 0 0 1px var(--rule);
+}
+:root[data-theme='light'] {
+  --float-shadow: 0 14px 36px -16px rgb(40 30 20 / 0.28), 0 0 0 1px var(--rule);
+}
+
+/* ---- The canvas and the grid ----------------------------------------------------------------------------------------- */
+.shell {
+  --tint: var(--page-tint, var(--canvas-tint, transparent));
+  background:
+    radial-gradient(70% 55% at 12% -6%, color-mix(in srgb, var(--tint) 30%, transparent), transparent 72%),
+    radial-gradient(50% 45% at 100% 108%, color-mix(in srgb, var(--tint) 12%, transparent), transparent 70%),
+    var(--bg);
+}
+.shell[data-layout='wide'] {
+  grid-template-columns: var(--dock-w) minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 0 var(--gutter);
+  padding: var(--gutter) var(--gutter) 0;
+}
+.shell[data-layout='wide'][data-lane] {
+  grid-template-columns: var(--dock-w) minmax(0, 1fr) var(--lane-w);
+}
+.shell[data-layout='wide'] .rail {
+  grid-column: 1;
+  grid-row: 1 / 3;
+}
+.shell[data-layout='wide'] .masthead {
+  grid-column: 2;
+  grid-row: 1;
+}
+.shell[data-layout='wide'] .page {
+  grid-column: 2;
+  grid-row: 2;
+}
+.shell[data-layout='wide'] .lane {
+  grid-column: 3;
+  grid-row: 1 / 3;
+}
+.shell[data-layout='wide'] .deck {
+  grid-column: 1 / -1;
+  grid-row: 3;
+}
+.page,
+.shell[data-layout='wide'] .page,
+.shell[data-layout='narrow'] .page {
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+/* The page's content is one centred column; the scroll bar stays at the page's edge. */
+.shell[data-layout='wide'] .page-pad {
+  padding-inline: max(var(--gutter), calc((100% - var(--page-max, 1220px)) / 2));
+}
+
+/* ---- The dock ---------------------------------------------------------------------------------------------------------- */
+.shell[data-layout='wide'] .rail {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  align-items: center;
+  padding: 14px 8px 12px;
+  border: 0;
+  border-radius: var(--r-xl);
+  background: var(--float);
+  box-shadow: var(--float-shadow);
+}
+.rail-brand {
+  display: grid;
+  width: 52px;
+  height: 52px;
+  margin: 0 0 12px;
+  padding: 0;
+  place-items: center;
+  border-radius: 18px;
+}
+@media (hover: hover) {
+  .rail-brand:hover {
+    background: var(--hover);
+  }
+}
+.rail-list {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rail-item {
+  position: relative;
+  display: flex;
+  width: 100%;
+  height: 66px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 4px;
+  padding: 6px 0 0;
+  border-radius: 18px;
+  background: none;
+  color: var(--muted);
+  font-family: var(--font-text);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 14px;
+  letter-spacing: 0.01em;
+  text-align: center;
+  transition: color var(--dur-fast) var(--ease);
+}
+.rail-icon {
+  display: grid;
+  width: 56px;
+  height: 34px;
+  place-items: center;
+  border-radius: var(--r-pill);
+  transition: background-color var(--dur-fast) var(--ease);
+}
+.rail-label {
+  display: block;
+}
+@media (hover: hover) {
+  .rail-item:hover {
+    background: none;
+    color: var(--fg);
+  }
+  .rail-item:hover .rail-icon {
+    background: var(--hover);
+  }
+}
+.rail-item[aria-current='page'],
+.rail-item[aria-current='page']:hover {
+  background: none;
+  color: var(--fg);
+  font-weight: 700;
+}
+.rail-item[aria-current='page'] .rail-icon,
+.rail-item[aria-current='page']:hover .rail-icon {
+  background: none;
+  color: var(--accent-ink);
+}
+/* The pill behind the chosen icon: one shape, moved by a transform from one place to the next (a search is no place: it fades). */
+.rail-indicator {
+  position: absolute;
+  inset: 6px auto auto 50%;
+  z-index: -1;
+  width: 56px;
+  height: 34px;
+  margin-left: -28px;
+  border-radius: var(--r-pill);
+  background: color-mix(in srgb, var(--accent) 24%, transparent);
+  box-shadow: none;
+  opacity: 0;
+  transform: translateY(var(--ind-y, 0px));
+}
+.rail-indicator[data-shown='true'] {
+  opacity: 1;
+}
+.rail-indicator[data-armed='true'] {
+  transition: transform 460ms var(--spring), opacity var(--dur-fast) var(--ease);
+}
+.rail-list:has(.rail-indicator[data-shown='true']) .rail-item[aria-current='page'] {
+  color: var(--fg);
+}
+.rail-settings {
+  margin-top: auto;
+  flex: none;
+}
+
+/* ---- The command bar --------------------------------------------------------------------------------------------------- */
+.shell[data-layout='wide'] .masthead {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+.shell[data-layout='wide'] .masthead .topbar {
+  justify-content: center;
+  padding: 0 0 var(--gutter);
+}
+.shell[data-layout='wide'] .topbar form {
+  max-width: 640px;
+}
+.search-box {
+  height: 48px;
+  gap: 12px;
+  padding: 0 14px 0 18px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--float);
+  box-shadow: var(--float-shadow);
+}
+.search-box:focus-within {
+  background: var(--float);
+  box-shadow: 0 0 0 2px var(--accent), 0 18px 44px -18px rgb(0 0 0 / 0.5);
+}
+.search-kbd {
+  flex: none;
+  padding: 1px 8px;
+  border: 1px solid var(--rule);
+  border-radius: 7px;
+  color: var(--muted);
+  font: 600 12px/18px var(--font-text);
+}
+.search-box:focus-within .search-kbd,
+.search-box:has(input:not(:placeholder-shown)) .search-kbd {
+  display: none;
+}
+.shell[data-layout='narrow'] .topbar {
+  padding-top: 10px;
+  padding-bottom: 6px;
+}
+
+/* ---- Type -------------------------------------------------------------------------------------------------------------- */
+.page-head {
+  padding: 10px 0 4px;
+}
+.page-head .t-title {
+  background: none;
+  color: var(--fg);
+  -webkit-text-fill-color: currentColor;
+  font-family: var(--font-display);
+  font-size: clamp(32px, 3.8vw, 56px);
+  font-weight: var(--w-display);
+  line-height: 1.04;
+  letter-spacing: -0.045em;
+}
+.page-head[data-quiet] .t-title {
+  -webkit-text-fill-color: currentColor;
+  font-size: clamp(18px, 1.5vw, 22px);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--muted);
+}
+.section-head {
+  margin: 48px 0 14px;
+}
+.section-head .t-lead {
+  font-family: var(--font-display);
+  font-size: 24px;
+  font-weight: var(--w-display);
+  line-height: 30px;
+  letter-spacing: -0.03em;
+}
+.section-head > .flex-1 {
+  min-width: 0;
+  background: none;
+}
+@media (max-width: 480px) {
+  .section-head .t-lead {
+    flex-shrink: 0;
+  }
+  /* The history link is in Library; on a phone the section keeps its one button. */
+  .section-head .qa-history {
+    display: none;
+  }
+}
+
+/* ---- Controls ---------------------------------------------------------------------------------------------------------- */
+.btn {
+  min-height: 40px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: color-mix(in srgb, var(--fg) 10%, transparent);
+  color: var(--fg);
+  font-weight: 600;
+  box-shadow: none;
+}
+.btn-sm {
+  min-height: 32px;
+  padding: 0 14px;
+}
+@media (hover: hover) {
+  .btn:hover {
+    background: color-mix(in srgb, var(--fg) 17%, transparent);
+  }
+}
+.btn:active {
+  background: color-mix(in srgb, var(--fg) 22%, transparent);
+}
+.btn-primary,
+.btn-primary:hover,
+.btn-primary:active {
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 700;
+  box-shadow: none;
+}
+.btn-quiet {
+  background: none;
+  color: var(--muted);
+}
+@media (hover: hover) {
+  .btn-quiet:hover {
+    background: var(--hover);
+    color: var(--fg);
+  }
+}
+
+/* ---- Home: the song as a poster ---------------------------------------------------------------------------------------- */
+
+/* ---- Shelves: covers as sleeves ---------------------------------------------------------------------------------------- */
+.shelves .cover-grid {
+  grid-auto-columns: clamp(150px, 12vw, 220px);
+  gap: 20px;
+}
+.cover-tile .cover-art {
+  border-radius: 6px;
+  box-shadow: 0 14px 28px -16px rgb(0 0 0 / 0.6), 0 0 0 1px color-mix(in srgb, var(--fg) 8%, transparent);
+}
+@media (hover: hover) {
+  .cover-tile:hover .cover-art {
+    transform: translateY(-4px);
+  }
+}
+.cover-tile .cover-play {
+  border-radius: var(--r-pill);
+  background: var(--accent);
+  box-shadow: 0 10px 20px -8px rgb(0 0 0 / 0.6);
+}
+.cover-tile .trow-title {
+  font-weight: 650;
+}
+
+/* ---- Home: the chart --------------------------------------------------------------------------------------------------- */
+
+/* The play button is one flat accent, like the other filled buttons (the cover-coloured gradient is for the washes). */
+.play-btn {
+  background: var(--accent);
+  color: var(--on-accent);
+  box-shadow: 0 10px 22px -10px var(--glow);
+}
+
+/* ---- Lists ------------------------------------------------------------------------------------------------------------- */
+.trow {
+  border-radius: 12px;
+}
+.trow[data-current='true'] {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  box-shadow: none;
+}
+
+/* ---- The queue panel --------------------------------------------------------------------------------------------------- */
+.shell[data-layout='wide'] .lane {
+  border: 0;
+  border-radius: var(--r-xl);
+  background: var(--float);
+  box-shadow: var(--float-shadow);
+}
+.lane-head .t-lead {
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: var(--w-display);
+  letter-spacing: -0.03em;
+}
+.lane-now,
+.lane [data-current='true'] {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  box-shadow: none;
+}
+
+/* ---- The player island ------------------------------------------------------------------------------------------------- */
+.shell[data-layout='wide'] .deck {
+  width: 100%;
+  grid-template-columns: minmax(170px, 300px) auto minmax(140px, 1fr) auto;
+  gap: 8px clamp(14px, 2vw, 28px);
+  align-items: center;
+  align-self: center;
+  justify-self: center;
+  height: 80px;
+  margin: var(--gutter) 0;
+  padding: 0 18px 0 12px;
+  border: 0;
+  border-radius: var(--r-xl);
+  background: var(--float-solid);
+  box-shadow: var(--float-shadow);
+}
+.shell[data-layout='wide'] .deck-empty {
+  display: flex;
+  justify-content: center;
+}
+.deck-now {
+  justify-content: flex-start;
+  min-width: 0;
+}
+.deck-now > .min-w-0 {
+  flex: 0 1 auto;
+}
+.deck-art {
+  width: 56px;
+  height: 56px;
+  border-radius: 12px;
+  box-shadow: 0 10px 20px -10px rgb(0 0 0 / 0.7);
+}
+.deck-art::before {
+  display: none;
+}
+.deck-transport {
+  justify-content: center;
+  gap: 4px;
+}
+.deck-seekrow {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 12px;
+}
+.shell[data-layout='wide'] .deck-seek {
+  position: relative;
+  inset: auto;
+  top: auto;
+  flex: 1 1 0;
+  min-width: 0;
+  height: 20px;
+}
+.deck-time {
+  flex: none;
+  min-width: 36px;
+  font-size: 12px;
+  text-align: right;
+}
+.deck-time:last-child {
+  text-align: left;
+}
+.deck-extra {
+  gap: 2px;
+}
+/* The island is as light as the track would be, so the seek line has its own: a pale channel (the same on the narrow mini player). */
+.deck-seek .seek-clip,
+.dock-seek .seek-clip {
+  background: color-mix(in srgb, var(--fg) 16%, transparent);
+}
+.deck-seek input[type='range'].slider:not(.glide)::-webkit-slider-runnable-track,
+.dock-seek input[type='range'].slider:not(.glide)::-webkit-slider-runnable-track {
+  background: linear-gradient(to right, var(--accent-fill) var(--pct), color-mix(in srgb, var(--fg) 16%, transparent) var(--pct));
+}
+@media (max-width: 1099px) {
+  .deck-volume {
+    display: none;
+  }
+}
+@media (max-width: 979px) {
+  .shell[data-layout='wide'] .deck {
+    grid-template-columns: minmax(150px, 220px) auto minmax(100px, 1fr);
+  }
+  .deck-extra {
+    display: none;
+  }
+}
+
+/* ---- Narrow windows: the same pieces, stacked --------------------------------------------------------------------------- */
+.shell[data-layout='narrow'] {
+  padding: 0;
+}
+.shell[data-layout='narrow'] .dock {
+  position: relative;
+  margin: 0 8px 8px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 22px;
+  background: var(--float-solid);
+  box-shadow: var(--float-shadow);
+}
+/* The page keeps room for the navigation island along the edge it lies on (set by Island.svelte). */
+.shell[data-layout='narrow'] [data-testid='page-scroll'] {
+  padding-bottom: calc(2rem + var(--island-room-bottom, 0px));
+  padding-left: calc(var(--page-pad) + var(--island-room-left, 0px));
+  padding-right: calc(var(--page-pad) + var(--island-room-right, 0px));
+}
+@media (prefers-reduced-motion: reduce) {
+  .island {
+    transition: none;
+  }
+}
+/* On a phone Recently played is a short list of rows (six), not fourteen. */
+.shell[data-layout='narrow'] .shelves .cover-grid > li:nth-child(n + 7) {
+  display: none;
+}

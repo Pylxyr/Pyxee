@@ -1,12 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { BUILTIN_THEMES, themeVars } from './themes';
+import { readStylesheet } from '../test-stylesheet';
 
 // vitest runs from the ui folder
 // A Windows checkout may have CRLF line endings (core.autocrlf); the selectors below span lines with LF.
 const lf = (text: string) => text.replace(/\r\n/g, '\n');
-const css = lf(readFileSync(resolve(process.cwd(), 'src/app.css'), 'utf8'));
+const css = readStylesheet();
 
 const sources = import.meta.glob('../**/*.svelte', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
 const source = (name: string) => {
