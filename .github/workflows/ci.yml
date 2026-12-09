@@ -142,6 +142,9 @@ jobs:
       # main carries the user docs only; the maintainer docs live on the dev branch (scripts/check_docs.py).
       - name: Docs links
         run: python scripts/check_docs.py
+      # The Android app links the shared crates and must not pull Tauri in (cargo is preinstalled on the runner).
+      - name: Shared crates are Tauri-free
+        run: python scripts/check_tauri_free.py
 
   # Known vulnerabilities in Rust dependencies (RustSec), their licences and where they come from, with the settings in deny.toml. Blocking: `ci-ok` fails
   # with it, and so does a release. The baseline is clean (the warnings listed in dev:docs/development.md only show with
