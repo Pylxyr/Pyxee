@@ -5,7 +5,6 @@
   import type { SeekMode } from '$lib/seekbar';
   import Button from './Button.svelte';
   import Segmented from './Segmented.svelte';
-  import { isPhone } from '$lib/platform.svelte';
 
   type Group = { key: keyof Look; label: string; items: readonly { id: string; label: string; hint: string }[] };
   const GROUPS: Group[] = [
@@ -16,8 +15,7 @@
     { key: 'hero', label: 'Home top card and Now Playing', items: HEROES },
     { key: 'tune', label: 'Home: Tune in cards', items: TUNES },
   ];
-  // Panels shape the wide window's sidebar, page and panel: a phone only has the narrow layout.
-  const shown = $derived(isPhone() ? GROUPS.filter((g) => g.key !== 'panels') : GROUPS);
+  const shown = GROUPS;
   const hintOf = (items: Group['items'], id: string) => items.find((i) => i.id === id)?.hint ?? '';
   const changed = $derived((Object.keys(DEFAULT_LOOK) as (keyof Look)[]).some((k) => look.value[k] !== DEFAULT_LOOK[k]));
 </script>

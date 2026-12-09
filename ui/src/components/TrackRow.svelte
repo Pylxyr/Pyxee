@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { isPhone } from '$lib/platform.svelte';
   import { highlight } from '$lib/highlight';
   import { availability } from '$lib/availability.svelte';
   import { library } from '$lib/library.svelte';
@@ -51,7 +50,7 @@
         <span class="when-hover"><Icon name="play" size={14} fill /></span>
       {/if}
     </span>
-    <Thumb src={track.thumbnail} seed={track.key} size={isPhone() ? 48 : 40} rounded="r-sm" />
+    <Thumb src={track.thumbnail} seed={track.key} size={40} rounded="r-sm" />
     <span class="trow-text">
       <span class="trow-title" dir="auto">{#if mark}{#each highlight(titleOf(track), mark) as p, i (i)}{#if p.hit}<mark class="hit">{p.text}</mark>{:else}{p.text}{/if}{/each}{:else}{titleOf(track)}{/if}</span>
       <span class="trow-artist" dir="auto">{missing ? `File missing · ${artistOf(track)}` : artistOf(track)}</span>{#if stamp}<span class="sr-only">, played at {stamp}</span>{/if}

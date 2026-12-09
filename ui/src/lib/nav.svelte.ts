@@ -38,16 +38,6 @@ const ORDER: Route[] = ['home', 'explore', 'library', 'playlist', 'artist', 'rel
 /** The pages the bottom bar (or the sidebar) goes to: moving between them is a change of place, not a step deeper. */
 export const PLACES: readonly Route[] = ['home', 'explore', 'library', 'queue'];
 
-/**
- * How a page change moves (the phone's transitions in app.css, `data-page-move`): between two places it fades through;
- * opening something (a playlist, an artist, results) pushes the new page over the old; Back and Forward through the
- * history pop and push again.
- */
-export function pageMove(from: Route, to: Route, how: 'open' | 'back' | 'forward'): 'place' | 'push' | 'pop' {
-  if (PLACES.includes(from) && PLACES.includes(to)) return 'place';
-  return how === 'back' ? 'pop' : 'push';
-}
-
 /** Where the person was: the page and what it was showing, so Back and Forward can return to it. */
 interface Visit {
   route: Route;
@@ -122,7 +112,7 @@ class NavStore {
   }
   /** Which way a page change that is not an opening goes (Back or Forward), for its transition. */
   #going: 'back' | 'forward' = 'forward';
-  /** Back to the page before (the toolbar's arrow, Alt+Left, the mouse's back button, Android's Back). `inUpdate` runs as
+  /** Back to the page before (the toolbar's arrow, Alt+Left, the mouse's back button). `inUpdate` runs as
    *  the page before is drawn, after the transition's picture of this one (the Back gesture's preview is cleared there). */
   back(inUpdate?: () => void) {
     const to = this.#back.at(-1);
@@ -168,7 +158,6 @@ class NavStore {
     }
     const dir = ORDER.indexOf(route) >= ORDER.indexOf(this.route) ? 1 : -1;
     const host = () => document.querySelector<HTMLElement>('.page-host');
-    const move = pageMove(this.route, route, remember ? 'open' : this.#going);
     withViewTransition(
       () => {
         before?.();
@@ -178,13 +167,11 @@ class NavStore {
         dir,
         before: () => {
           host()?.style.setProperty('view-transition-name', 'page');
-          document.documentElement.dataset.pageMove = move;
           shared?.before();
         },
         during: () => shared?.during(),
         after: () => {
           host()?.style.removeProperty('view-transition-name');
-          delete document.documentElement.dataset.pageMove;
           shared?.after();
         },
       },
@@ -209,7 +196,7 @@ class NavStore {
       after: () => to()?.style.removeProperty('view-transition-name'),
     };
   }
-  /** Goes to a page. `inUpdate` runs as it is drawn (Android's Back clears its preview there). */
+  /** Goes to a page. `inUpdate` runs as it is drawn. */
   go(route: Route, inUpdate?: () => void) {
     if (route !== this.route) this.#show(route, inUpdate);
   }

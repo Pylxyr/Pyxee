@@ -32,7 +32,6 @@
     if (open) z = 100 + ++opened;
   });
 
-  // Android's Back closes the sheet on top (systemback.svelte.ts).
   $effect(() => {
     if (open) return layers.push(() => onclose());
   });

@@ -6,7 +6,6 @@ const KEY = 'pyxee.volume';
 const SCALE_KEY = 'pyxee.uiScale';
 const FADE_KEY = 'pyxee.crossfade';
 const AUTOMIX_KEY = 'pyxee.automix';
-const FETCH_AHEAD_KEY = 'pyxee.fetchAheadOnMetered';
 const HIDE_UPCOMING_KEY = 'pyxee.hideUpcoming';
 const VIDEO_BACKDROP_KEY = 'pyxee.videoBackdrop';
 const VIDEO_HEIGHT_KEY = 'pyxee.videoMaxHeight';
@@ -60,15 +59,6 @@ function loadLevelTarget(): number {
 function loadAutomix(): boolean {
   try {
     return localStorage.getItem(AUTOMIX_KEY) === 'true';
-  } catch {
-    return false;
-  }
-}
-
-/** Whether the next song, automix's measuring and the music video behind Now Playing are fetched on mobile data too. Off by default. */
-function loadFetchAhead(): boolean {
-  try {
-    return localStorage.getItem(FETCH_AHEAD_KEY) === 'true';
   } catch {
     return false;
   }
@@ -181,20 +171,6 @@ class Prefs {
     this.automix = on;
     try {
       localStorage.setItem(AUTOMIX_KEY, String(on));
-      persist.touch();
-    } catch {
-      /* ignore */
-    }
-  }
-  /**
-   * On a metered connection (mobile data, a hotspot), still download the next song ahead, measure songs for automix and
-   * fetch the music video behind Now Playing (Settings > Phone). Off by default; an unmetered connection is not affected.
-   */
-  fetchAheadOnMetered = $state(loadFetchAhead());
-  setFetchAheadOnMetered(on: boolean) {
-    this.fetchAheadOnMetered = on;
-    try {
-      localStorage.setItem(FETCH_AHEAD_KEY, String(on));
       persist.touch();
     } catch {
       /* ignore */

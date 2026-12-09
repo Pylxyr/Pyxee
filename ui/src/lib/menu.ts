@@ -1,4 +1,3 @@
-import { feel } from './haptics';
 import type { TrackDto } from './bindings/TrackDto';
 import { nav, type MenuExtra } from './nav.svelte';
 
@@ -23,7 +22,6 @@ interface Options {
 export function openTrackMenu(track: TrackDto, { event, button, opener = null, extras = [], queue = false }: Options = {}) {
   event?.preventDefault();
   // A long press on a phone (the browser's context menu) is felt, as the system's own long presses are.
-  if (event?.type === 'contextmenu') feel('press');
   nav.menuOpener = opener ?? button ?? null;
   nav.menuExtras = extras;
   nav.menuQueue = queue;

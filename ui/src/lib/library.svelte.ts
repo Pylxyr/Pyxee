@@ -1,4 +1,3 @@
-import { feel } from './haptics';
 import { perfCounters } from './perf';
 import { messageOf, type Backend } from './backend';
 import type { LibrarySnapshotDto } from './bindings/LibrarySnapshotDto';
@@ -67,7 +66,6 @@ export class LibraryStore {
   /** Likes or unlikes a song; failures are shown, never swallowed. */
   async toggleLike(track: TrackDto) {
     const liked = !this.isLiked(track.key);
-    if (liked) feel('confirm');
     try {
       await this.#backend?.setLiked(track, liked);
     } catch (e) {

@@ -34,10 +34,7 @@
   import { startPerfIfEnabled } from '$lib/perf';
   import { initSeekMode } from '$lib/seekmode.svelte';
   import { look } from '$lib/look.svelte';
-  import { initPlatform, isPhone, platform } from '$lib/platform.svelte';
-  import { watchSystemBack } from '$lib/systemback.svelte';
-  import { initHaptics } from '$lib/haptics';
-  import { network } from '$lib/network.svelte';
+  import { initPlatform } from '$lib/platform.svelte';
   import Snackbar from './components/Snackbar.svelte';
   import TrackMenu from './components/TrackMenu.svelte';
   import SettingsSheet from './components/SettingsSheet.svelte';
@@ -76,10 +73,8 @@
     return watchUiScale(() => choice);
   });
 
-  let stopBack: (() => void) | null = null;
   onMount(() => {
-    // A phone's app has no window to put in full screen or make small: the system owns the screen.
-    if (hasOwnWindow() && !isPhone()) void tauriWindowControls().then((c) => (controls = c)).catch(() => {});
+    if (hasOwnWindow()) void tauriWindowControls().then((c) => (controls = c)).catch(() => {});
     (async () => {
       const backend = await createBackend();
       backendRef = backend;
@@ -92,12 +87,7 @@
       void sleep.init(backend);
       if (__DEV_TOOLS__) void startPerfIfEnabled(backend);
       void initSeekMode(backend);
-      initHaptics(backend);
-      // Android's Back: sheets, Now Playing, then the pages before (systemback.svelte.ts).
-      void initPlatform(backend).then(() => {
-        if (platform.os === 'android') stopBack = watchSystemBack(backend);
-      });
-      void network.watchBackend(backend);
+      void initPlatform(backend);
       void shellSettings.init(backend);
       void eq.init(backend);
       void tune.init(backend);
@@ -106,13 +96,11 @@
       // With "Check for updates on startup" on (Settings -> Updates; off by default), look for a newer Pyxee once, now;
       // the changelog opens by itself if there is one. Nothing is sent to GitHub otherwise.
       void updates.init(backend).catch(() => {}).then(() => {
-        // A phone gets new versions as APKs from GitHub: the desktop's updater is not there.
-        if (prefs.checkUpdatesAtStart && !isPhone()) void updates.checkAtStartup(backend);
+        if (prefs.checkUpdatesAtStart) void updates.checkAtStartup(backend);
       });
       await player.init(backend);
       theme.backdrop = (await backend.windowInfo()).backdrop;
     })();
-    return () => stopBack?.();
   });
 
   // The volume lives in the UI preferences; the audio engine gets it at start-up and on every change.
@@ -129,10 +117,6 @@
   $effect(() => {
     if (player.ready) void player.setAutomix(prefs.automix);
   });
-  // What is fetched ahead on mobile data (Settings > Phone): the engine waits with the next song unless allowed.
-  $effect(() => {
-    if (player.ready) void backendRef?.setFetchAheadOnMetered(prefs.fetchAheadOnMetered);
-  });
 
   // And whether songs are brought to a common level, and which one (Settings -> Playback).
   $effect(() => {
@@ -144,8 +128,7 @@
 
   // And whether a yt-dlp that is found may be used (Settings -> Updates). Off until turned on.
   $effect(() => {
-    // Android cannot run yt-dlp: there is no such setting there.
-    if (player.ready && !isPhone()) void player.setYtdlp(prefs.ytdlp);
+    if (player.ready) void player.setYtdlp(prefs.ytdlp);
   });
 
   // The native window (title bar, Mica) follows the chosen theme, not only the Windows setting.
@@ -157,7 +140,7 @@
   // With "Color from album art" the native window border (and the Windows title bar) wear the cover's colour too.
   $effect(() => {
     const tint = theme.nativeTint;
-    if (player.ready && !isPhone()) void backendRef?.setWindowTint(tint);
+    if (player.ready) void backendRef?.setWindowTint(tint);
   });
 
   // The look chosen in Settings > Appearance is data attributes on the root element; the rules are in app.css.
@@ -311,8 +294,6 @@
   </div>
   {#if wide.current}<Stage lane={showLane} room={lane.current} {fullscreen} onfullscreen={toggleFullscreen} onmini={controls ? () => void backendRef?.miniToggle().catch(() => {}) : undefined} />{/if}
 </div>
-<!-- The dimming over the page while Now Playing is moved by hand on a phone (sheet.ts, "recession"). -->
-<div class="np-scrim" aria-hidden="true"></div>
 </div>
 
 <NowPlaying />

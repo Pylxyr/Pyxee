@@ -16,20 +16,11 @@ const WORDS: Record<SettingsTab, string> = {
   diagnostics: 'log logs file folder debug problem error bug',
 };
 
-/** What the categories hold on a phone, where there is no tray, Discord, output device or updater to find. */
-const PHONE_WORDS: Partial<Record<SettingsTab, string>> = {
-  playback:
-    'crossfade automix fade volume even out loudness normalise normalize target equalizer equaliser eq bass treble sponsorblock skip sponsor intro',
-  system: 'phone mobile data metered cellular hotspot prefetch analyse analyze video backdrop sleep timer stop',
-  connections: 'last.fm lastfm scrobble spotify import playlists account',
-};
-
 /**
  * Whether every word of `query` (two letters or more, ignoring case and accents) is found in what the category holds;
- * `phone` reads the phone's categories.
  */
-export function settingMatches(id: SettingsTab, label: string, blurb: string, query: string, phone = false): boolean {
-  const text = `${label} ${blurb} ${(phone ? PHONE_WORDS[id] : undefined) ?? WORDS[id]}`;
+export function settingMatches(id: SettingsTab, label: string, blurb: string, query: string): boolean {
+  const text = `${label} ${blurb} ${WORDS[id]}`;
   const words = query.split(/[\s,]+/).filter((w) => w.trim().length >= 2);
   if (words.length === 0) return true;
   return words.every((w) => highlight(text, w).some((p) => p.hit));
