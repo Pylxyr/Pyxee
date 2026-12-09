@@ -412,7 +412,7 @@ function Test-ReviewFixes {
 }
 
 # Static facts about the page power diagnostics (webview_power.rs): wiring the Linux tests cannot see, because it only
-# compiles on Windows. The behaviour is covered by the manual items (the log lines) and by docs\measuring.md.
+# compiles on Windows. The behaviour is covered by the manual items (the log lines) and by dev:docs/measuring.md.
 function Test-WebviewPower {
   $read = { param([string]$rel) $p = Join-Path $Root $rel; if (Test-Path -LiteralPath $p) { Get-Content -LiteralPath $p -Raw } else { '' } }
   $expect = { param([string]$name, [bool]$ok, [string]$detail) if ($ok) { Add-Result 'PASS' $name $detail } else { Add-Result 'FAIL' $name $detail } }
@@ -422,7 +422,6 @@ function Test-WebviewPower {
   & $expect 'power-recheck-cancelled-by-newer-request' (($power -match 'fn is_current') -and ($power -match 'next_generation\(window\.label\(\)\)')) 'a sleep or wake request cancels the pending check of an older one'
   $noted = ((& $read 'crates\app\src\runner.rs') -match 'emit_noted') -and ((& $read 'crates\app\src\shell\power.rs') -match 'emit_noted') -and ((& $read 'crates\app\src\updater.rs') -match 'emit_noted')
   & $expect 'power-wake-sources-noted' $noted 'events sent to every window (notice, update progress) are noted as possible wake sources'
-  & $expect 'power-measuring-doc' (Test-Path -LiteralPath (Join-Path $Root 'docs\measuring.md')) 'docs\measuring.md describes how to measure the four states'
 }
 
 # Static facts about the main window having no native frame: the config and permissions the custom title bar needs.
@@ -459,7 +458,7 @@ function Test-ExploreGenres {
 }
 
 # ---------------------------------------------------------------- UI rebuild: static facts, named tests, report
-# What svelte-check and the unit tests do not see about the UI rebuild ("Rail, Page, Stage", see docs\ui.md): remote
+# What svelte-check and the unit tests do not see about the UI rebuild ("Rail, Page, Stage", see dev:docs/ui.md): remote
 # resources, removed components, the windows and entry points, the test ids the tests rely on, the dependency list.
 # The before figures were measured on the commit that holds the review fixes, just before the rebuild.
 $script:UiBefore = @{ Components = 35; SvelteLines = 2528; CssLines = 252; TsLines = 2516; ClassTokens = 338; Tests = 330 }
@@ -522,7 +521,7 @@ function Test-UiRebuild {
   # (b2) Removed components must stay removed, in code and in docs.
   $gone = @('DeckNav', 'PlayerBar', 'BottomNav')
   $goneFiles = @($gone | Where-Object { Test-Path -LiteralPath (Join-Path $Root ('ui\src\components\' + $_ + '.svelte')) })
-  $goneRefs = @(& git grep -n -E '\b(DeckNav|PlayerBar|BottomNav)\b' -- ui/src docs/ui.md 2>$null)
+  $goneRefs = @(& git grep -n -E '\b(DeckNav|PlayerBar|BottomNav)\b' -- ui/src 2>$null)
   & $expect 'ui-no-removed-components' (($goneFiles.Count -eq 0) -and ($goneRefs.Count -eq 0)) $(if (($goneFiles.Count -eq 0) -and ($goneRefs.Count -eq 0)) { 'DeckNav, PlayerBar and BottomNav are gone and nothing refers to them' } else { 'still there: ' + (($goneFiles + ($goneRefs | Select-Object -First 3)) -join ' | ') })
 
   # (b3) Windows and entry points: main, mini player and tray flyout, each with its page or view.
@@ -935,7 +934,7 @@ if ($Installer) {
       $bad = @($names | Where-Object { $_ -match '(^|/)data(/|$)|(^|/)(ffmpeg|ffprobe|ffplay)\.exe$|(^|/)(avcodec|avformat|avutil|swresample)(-\d+)?\.dll$' })
       if ($bad.Count -eq 0) { Add-Result 'PASS' 'portable-clean' 'no data folder, no ffmpeg program, no libav DLL' } else { Add-Result 'FAIL' 'portable-clean' ($bad -join ', ') }
     } finally { $za.Dispose() }
-    foreach ($f in @($setup | Select-Object -First 3)) { Add-Result 'INFO' 'installer-signature' ("{0}: {1} (NotSigned is expected without a certificate; see docs/releasing.md)" -f $f.Name, (Get-AuthenticodeSignature -LiteralPath $f.FullName).Status) }
+    foreach ($f in @($setup | Select-Object -First 3)) { Add-Result 'INFO' 'installer-signature' ("{0}: {1} (NotSigned is expected without a certificate; see dev:docs/releasing.md)" -f $f.Name, (Get-AuthenticodeSignature -LiteralPath $f.FullName).Status) }
   }
 }
 
@@ -1106,7 +1105,7 @@ if (-not $SkipLive) {
 
 if ($Manual) {
   Section 'Manual checks in the real app (about 25 minutes)'
-  Write-Report 'Start the app in another window (see docs/development.md, Run)   (wait for it to open). Answer each question: y = yes/works, n = no, s = skip.'
+  Write-Report 'Start the app in another window (see dev:docs/development.md, Run)   (wait for it to open). Answer each question: y = yes/works, n = no, s = skip.'
   $items = @(
     @('app-search', "Search '$Query1' on the Songs filter: results appear within ~10 s?"),
     @('app-play', 'Click a result: sound starts within ~10 s and the progress bar moves?'),

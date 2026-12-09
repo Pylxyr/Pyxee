@@ -139,9 +139,12 @@ jobs:
           REQUIRE_YT_DLP: "1"
       - name: Version files agree
         run: python scripts/bump_version.py --check "v$(python scripts/bump_version.py --current)"
+      # main carries the user docs only; the maintainer docs live on the dev branch (scripts/check_docs.py).
+      - name: Docs links
+        run: python scripts/check_docs.py
 
   # Known vulnerabilities in Rust dependencies (RustSec), their licences and where they come from, with the settings in deny.toml. Blocking: `ci-ok` fails
-  # with it, and so does a release. The baseline is clean (the warnings listed in docs/development.md only show with
+  # with it, and so does a release. The baseline is clean (the warnings listed in dev:docs/development.md only show with
   # `unmaintained = "all"` and `unsound = "all"`).
   deny:
     runs-on: ubuntu-latest

@@ -4,11 +4,11 @@
 //   node scripts/shots/capture.mjs [--shots [DIR]] [--only WIDTH] [--frames] [--seconds 10] [--names] [--browser PATH]
 //
 // --shots writes <view>-<width>-<light|dark>.webp at 1000, 1280, 1600 and 2560 px wide (--only one of them) for Home and
-// Now Playing, with a demo song playing, into DIR (docs/screenshots by default). --frames plays demo songs and, for each
+// Now Playing, with a demo song playing, into DIR (target/screenshots by default). --frames plays demo songs and, for each
 // view and then after Next on Home and in Now Playing, prints what the page did over --seconds: running animations (and
 // how many of them never end), style recalculations and layouts a second (each one a frame the page had to work out),
 // long animation frames (over 50 ms) and DOM changes a second; --names also lists the running animations. While a song
-// plays these should stay near the one-a-second position tick: see docs/performance.md.
+// plays these should stay near the one-a-second position tick: see dev:docs/performance.md.
 //
 // It talks to the browser over the DevTools protocol with Node's own WebSocket and HTTP server (Node 22 or newer), so it
 // needs nothing installed beyond the UI's own packages. It builds the UI with the demo backend (VITE_PYXEE_DEV_TOOLS=1, a
@@ -335,7 +335,7 @@ const base = `http://127.0.0.1:${server.address().port}`;
 const browser = await launch();
 try {
   const dir = arg('shots', null);
-  if (dir) await shots(browser.port, base, resolve(ROOT, dir === true ? 'docs/screenshots' : dir));
+  if (dir) await shots(browser.port, base, resolve(ROOT, dir === true ? 'target/screenshots' : dir));
   if (arg('frames', false)) await frames(browser.port, base, Number(arg('seconds', 10)));
   const layoutDir = arg('layout', null);
   if (layoutDir) await layout(browser.port, base, layoutDir === true ? null : resolve(ROOT, layoutDir));

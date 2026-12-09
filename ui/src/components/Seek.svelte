@@ -158,7 +158,7 @@
       if (remaining > 0) {
         // `glide` steps once per device pixel: it looks the same as a linear glide (the screen cannot show less than a
         // pixel), and when Chromium will not hand the animation to the compositor (WebView2 after any view transition,
-        // see docs/performance.md) the main thread is woken once a pixel instead of every frame.
+        // see dev:docs/performance.md) the main thread is woken once a pixel instead of every frame.
         const leftPx = Math.ceil(px * (1 - at(now)));
         const easing =
           mode === 'steps' ? `steps(${stepsFor(remaining, leftPx)}, jump-end)` : leftPx > 0 ? `steps(${leftPx}, jump-end)` : 'linear';

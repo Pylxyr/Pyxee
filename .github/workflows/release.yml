@@ -192,7 +192,7 @@ jobs:
       - run: npm ci --prefix ui
       - run: npm run build --prefix ui
       # Code signing. Optional: with no certificate secret the release is built unsigned (and says so). To sign, add
-      # the secrets WINDOWS_CERT_PFX_BASE64 (the .pfx, base64) and WINDOWS_CERT_PASSWORD; see docs/releasing.md.
+      # the secrets WINDOWS_CERT_PFX_BASE64 (the .pfx, base64) and WINDOWS_CERT_PASSWORD; see dev:docs/releasing.md.
       # Once the secret exists, a build that fails to sign fails the release instead of shipping unsigned.
       - name: Code-signing setup
         id: signing
@@ -403,7 +403,7 @@ jobs:
           sha256sum $(ls | grep -E '\.(exe|zip|apk)$') > SHA256SUMS.txt
           cat SHA256SUMS.txt
       # The checksum list proves the download is intact; this signature proves it was made by the project (see
-      # docs/releasing.md, "Signing the update list").
+      # dev:docs/releasing.md, "Signing the update list").
       - name: Sign the checksum list
         env:
           PYXEE_UPDATE_SIGNING_SEED: ${{ secrets.PYXEE_UPDATE_SIGNING_SEED }}

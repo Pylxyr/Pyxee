@@ -3,7 +3,7 @@
 //!
 //! Windows decides where tray icons sit and whether they start in the overflow flyout; an app cannot pin or order them.
 //! The user drags them out of the overflow once (Settings > Personalization > Taskbar > Other system tray icons on
-//! Windows 11) and Windows remembers. See docs/shell.md.
+//! Windows 11) and Windows remembers. See dev:docs/shell.md.
 
 use super::{command, current_phase};
 use pyxee_core::Command;

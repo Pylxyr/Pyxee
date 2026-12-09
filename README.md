@@ -43,7 +43,7 @@ A gapless music player for Windows and Android (Linux is experimental) that play
 </picture></a>
 </p>
 
-<sub>Album art and artist images shown belong to their respective owners and appear only to show the app. More screenshots in [docs/screenshots](docs/screenshots).</sub>
+<sub>Album art and artist images shown belong to their respective owners and appear only to show the app. More screenshots in [docs/screenshots/real](docs/screenshots/real).</sub>
 
 > [!NOTE]
 > Pyxee is a hobby project, not affiliated with YouTube or Google. It streams music from YouTube directly; [yt-dlp](https://github.com/yt-dlp/yt-dlp) is an optional fallback you can install from **Settings** -> **Updates**.
@@ -97,7 +97,6 @@ The first build takes about half an hour. For Debian, Ubuntu, Fedora and others,
 - [What leaves your computer](docs/privacy.md): every service Pyxee talks to, and when.
 - [If something goes wrong](docs/troubleshooting.md): the common problems and their fixes. Still stuck? [Open an issue](https://github.com/Pylxyr/Pyxee/issues).
 - [Where Pyxee keeps its files](docs/data-folder.md) and the [security policy](SECURITY.md).
-- For developers: [building and developing](docs/development.md), [releasing](docs/releasing.md), and how it works inside: [core](docs/core.md), [engine and sources](docs/engine.md), [library](docs/library.md), [interface](docs/ui.md), [Windows shell](docs/shell.md), [performance](docs/performance.md).
 
 ## Credits
 

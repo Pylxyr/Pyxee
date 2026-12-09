@@ -8,7 +8,7 @@ If it keeps happening, wait a while and try again: YouTube limits how fast one n
 
 ## A song misbehaves
 
-Pyxee does not write a log unless it is asked to (so a quiet player leaves the disk alone). A build that has logging turned on (see [`development.md`](development.md), `PYXEE_LOG`) writes `pyxee.log`, and **Settings** -> **Diagnostics** -> **Open log folder** opens it; that section is only there while logging is on. If Pyxee ever crashes, it leaves one small file, `last-panic.txt`, in the `logs` folder of its data folder (see [`data-folder.md`](data-folder.md)); attach it to your [issue](https://github.com/Pylxyr/Pyxee/issues). Otherwise, when you open an issue, include what you were playing and what happened.
+Pyxee does not write a log unless it is asked to (so a quiet player leaves the disk alone). A developer build with logging turned on (`PYXEE_LOG`) writes `pyxee.log`, and **Settings** -> **Diagnostics** -> **Open log folder** opens it; that section is only there while logging is on. If Pyxee ever crashes, it leaves one small file, `last-panic.txt`, in the `logs` folder of its data folder (see [`data-folder.md`](data-folder.md)); attach it to your [issue](https://github.com/Pylxyr/Pyxee/issues). Otherwise, when you open an issue, include what you were playing and what happened.
 
 ## A warning about a "JavaScript runtime"
 

@@ -12,7 +12,7 @@ status=0
 eval "$(scripts/android/ndk-env.sh x86_64-linux-android)"
 adb shell rm -rf /data/local/tmp/pyxee-tests
 export CARGO_TARGET_X86_64_LINUX_ANDROID_RUNNER="$PWD/scripts/android/adb-test-runner.sh"
-# Two engine tests measure timing and can miss under load (docs/engine.md): a failed run is run once more, and only a
+# Two engine tests measure timing and can miss under load (dev:docs/engine.md): a failed run is run once more, and only a
 # second failure counts.
 run_tests() {
   cargo test --workspace --exclude xtask --locked --target x86_64-linux-android --no-fail-fast 2>&1 | tee "$1"

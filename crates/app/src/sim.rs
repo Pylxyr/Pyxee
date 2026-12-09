@@ -1,5 +1,5 @@
 //! Simulated audio engine for development, until the real engine is wired in (milestone 4).
-//! It obeys the same contract as the real one (see docs/core.md): load time before a track is
+//! It obeys the same contract as the real one (see dev:docs/core.md): load time before a track is
 //! audible, gapless handover into a prefetched track, position events, radio answers. It is a
 //! pure state machine driven by `tick`, so it is testable without threads or clocks.
 

@@ -1,7 +1,7 @@
 //! In-app updates for Pyxee itself and for yt-dlp. This file is the network and process glue; every decision (is it
 //! newer, which file, does the checksum match, replace safely) lives in `pyxee_shell::update` and is tested there.
 //!
-//! * Pyxee: looks at the GitHub releases (see docs/releasing.md), downloads the installer, checks it against the
+//! * Pyxee: looks at the GitHub releases (see dev:docs/releasing.md), downloads the installer, checks it against the
 //!   release's `SHA256SUMS.txt`, starts it and quits so the installer can replace the files. When this copy of Pyxee
 //!   is itself validly code-signed, the installer must also be validly signed by the same signer subject (see
 //!   `update::check_publisher`); an unsigned copy keeps the checksum-only check, so it can still update.

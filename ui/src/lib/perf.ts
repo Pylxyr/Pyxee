@@ -6,7 +6,7 @@ import type { PerfReportDto } from './bindings/PerfReportDto';
  * what it did in that time. Off by default, and then nothing here runs except the three integer additions below.
  *
  * It counts what makes a window busy, not frames: counting frames needs a `requestAnimationFrame` loop, which makes the
- * page draw sixty frames a second by itself. The real CPU and GPU figures are Task Manager's (see docs/performance.md).
+ * page draw sixty frames a second by itself. The real CPU and GPU figures are Task Manager's (see dev:docs/performance.md).
  */
 export const perfCounters = { state: 0, position: 0, other: 0 };
 

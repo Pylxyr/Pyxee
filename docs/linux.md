@@ -286,8 +286,7 @@ slow build. For a quicker build, use `--profile release-quick` instead. The prog
 **Use an FFmpeg build from another place.** Set `PYXEE_FFMPEG_DIR` to the folder that holds the libraries; otherwise
 `target/ffmpeg/<host triple>` is used.
 
-**Develop and test.** Running the test suite, the development server and the code layout are in
-[development.md](development.md).
+**Develop and test.** `cargo test --workspace` runs the Rust tests; `npm test --prefix ui` the interface's.
 
 ## Updating
 
@@ -365,7 +364,8 @@ those gone too; this cannot be undone.
 - **Media keys and the media widget.** Pyxee announces itself to the desktop (MPRIS), so the media keys and the media
   widget of KDE and GNOME can control it.
 - **Sound.** Pyxee plays through ALSA, which PipeWire (the default on CachyOS) provides through `pipewire-alsa`.
-- **Last.fm.** The Last.fm sign-in is kept in Pyxee's settings file instead of a system credential store.
+- **Last.fm and Spotify.** The Last.fm sign-in is kept in Pyxee's settings file (`shell.json`) instead of a system
+  credential store; the Spotify sign-in is kept only until Pyxee quits.
 - **Updates, installer, SmartScreen.** None of these apply.
 
 ## Where Pyxee keeps its files
@@ -374,7 +374,9 @@ Everything is in `~/.local/share/dev.pyxee.app`:
 
 | Item | What it is |
 |---|---|
-| `session.json` | Your library and queue |
+| `library.db` | Your likes, playlists and listening history |
+| `session.json` | Your queue and where you were |
+| `shell.json` | Settings, and the Last.fm sign-in if you use it |
 | `tools/` | The yt-dlp you installed from Settings (if any) |
 | `logs/pyxee.log` | The log (only when logging is on; it is off by default) |
 

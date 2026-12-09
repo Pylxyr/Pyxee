@@ -9,7 +9,6 @@ ui/dist-single
 crates/app/gen/schemas
 # downloaded by `cargo xtask tools`
 crates/app/binaries/*
-!crates/app/binaries/README.md
 /dist
 pyxee-check/
 

@@ -1,6 +1,6 @@
 //! Compiles the C decode shim against the minimal static `FFmpeg` build and links it.
 //!
-//! The libav* static libraries come from `cargo xtask ffmpeg` (see docs/engine.md). Point
+//! The libav* static libraries come from `cargo xtask ffmpeg` (see dev:docs/engine.md). Point
 //! `PYXEE_FFMPEG_DIR` at the install prefix (it holds `include/` and `lib/`); without it the
 //! default is `<workspace>/target/ffmpeg/<target triple>`.
 

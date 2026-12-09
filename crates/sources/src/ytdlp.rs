@@ -34,7 +34,7 @@ use std::time::{Duration, Instant};
 /// * `acodec=opus` + `ext=webm`: the Opus stream `YouTube` serves. `acodec^=mp4a.40.2` is AAC-LC only:
 ///   HE-AAC (`mp4a.40.5`, itag 139) is not in the build's allowlist.
 /// * the last alternative's `~=` filters are regular expressions over yt-dlp's `acodec` and `ext`; they list only
-///   what docs/engine.md says libav is built to decode. Nothing outside that list may be added.
+///   what dev:docs/engine.md says libav is built to decode. Nothing outside that list may be added.
 /// * `audio_channels<=?2`: no 5.1 (itags 256/258, 338). The `?` keeps formats that do not report a
 ///   channel count. It must sit right after the operator: yt-dlp rejects `<=2?` with "Invalid filter
 ///   specification" and then plays nothing at all.
@@ -1730,7 +1730,7 @@ mod tests {
                 "no bare `best`/`bestaudio` fallback that could pick an unplayable format: {alt}"
             );
         }
-        // The catch-all lists exactly the decoders and containers in docs/engine.md "In-process libav".
+        // The catch-all lists exactly the decoders and containers in dev:docs/engine.md "In-process libav".
         let list = |filter: &str| -> Vec<&str> {
             let start = alternatives[2].find(filter).expect(filter) + filter.len();
             let rest = &alternatives[2][start..];
