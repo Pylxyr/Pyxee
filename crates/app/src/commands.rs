@@ -487,7 +487,7 @@ pub fn history_get(state: State<AppState>, limit: usize) -> Result<Vec<HistoryIt
     read_library(&state, |l| l.history(limit))
 }
 
-/// The event that tells the window how far Refresh covers is (an `ImportProgressDto`: songs checked of all).
+/// The event that tells the window how far Refresh covers is (an `ProgressDto`: songs checked of all).
 pub const COVER_PROGRESS_EVENT: &str = "cover-progress";
 
 /// Gives every saved `YouTube` song the cover of its song version, the artist's own release (see `crate::covers`), and
@@ -523,7 +523,7 @@ pub fn library_refresh_covers(app: AppHandle) -> Result<crate::dto::CoverRefresh
                 .unwrap_or(false)
         },
         |done, total| {
-            let dto = crate::list_import::ImportProgressDto { done, total };
+            let dto = crate::dto::ProgressDto { done, total };
             if let Err(e) = crate::shell::emit_noted(&app, COVER_PROGRESS_EVENT, dto) {
                 log::warn!("could not send the cover refresh progress: {e}");
             }

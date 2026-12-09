@@ -345,7 +345,7 @@ pub async fn import_song_list(
     let wanted = list.clone();
     let matched = tauri::async_runtime::spawn_blocking(move || {
         list_import::match_songs(&*source, &wanted, list_import::PAUSE, |done, total| {
-            let dto = list_import::ImportProgressDto { done, total };
+            let dto = crate::dto::ProgressDto { done, total };
             if let Err(e) =
                 crate::shell::emit_noted(&events, list_import::IMPORT_PROGRESS_EVENT, dto)
             {

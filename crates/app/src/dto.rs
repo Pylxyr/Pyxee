@@ -1416,6 +1416,16 @@ impl From<&pyxee_sources::innertube::VideoStream> for VideoStreamDto {
     }
 }
 
+/// How far a long job of the library is: `done` of `total` (songs matched for an import, the `import-progress` event;
+/// songs checked by Refresh covers, the `cover-progress` event).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ProgressDto {
+    pub done: u32,
+    pub total: u32,
+}
+
 /// What Library -> Refresh covers did.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]

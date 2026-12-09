@@ -5,25 +5,14 @@
 use crate::dto::TrackDto;
 use pyxee_sources::songlist::{self, SongList};
 use pyxee_sources::{MusicSource, SearchFilter, SearchItem, SourceError};
-use serde::Serialize;
 use std::collections::HashSet;
 use std::time::Duration;
-use ts_rs::TS;
 
 /// The event that tells the window how far the matching is.
 pub const IMPORT_PROGRESS_EVENT: &str = "import-progress";
 
 /// How long the matching waits between two searches: a long list is many requests, and they are not made in a burst.
 pub const PAUSE: Duration = Duration::from_millis(150);
-
-/// Where the matching of a list is: sent as the `import-progress` event after each listed song.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
-pub struct ImportProgressDto {
-    pub done: u32,
-    pub total: u32,
-}
 
 /// What the matching of a list found.
 #[derive(Debug, Default, PartialEq)]

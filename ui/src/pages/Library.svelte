@@ -14,7 +14,7 @@
   import { reveal } from '$lib/motion';
   import { withKeys } from '$lib/keys';
   import type { HistoryItemDto } from '$lib/bindings/HistoryItemDto';
-  import type { ImportProgressDto } from '$lib/bindings/ImportProgressDto';
+  import type { ProgressDto } from '$lib/bindings/ProgressDto';
   import type { TrackDto } from '$lib/bindings/TrackDto';
   import Button from '../components/Button.svelte';
   import EmptyState from '../components/EmptyState.svelte';
@@ -73,7 +73,7 @@
   let linkOpen = $state(false);
 
   /** How far the matching of an imported song list is; `null` when none is being matched. */
-  let importing = $state<ImportProgressDto | null>(null);
+  let importing = $state<ProgressDto | null>(null);
 
   onMount(() => {
     let off = () => {};

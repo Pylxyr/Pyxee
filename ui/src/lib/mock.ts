@@ -13,7 +13,7 @@ import type { PositionDto } from './bindings/PositionDto';
 import type { ImportedPlaylistDto } from './bindings/ImportedPlaylistDto';
 import type { VideoStreamDto } from './bindings/VideoStreamDto';
 import type { BackdropVideoDto } from './bindings/BackdropVideoDto';
-import type { ImportProgressDto } from './bindings/ImportProgressDto';
+import type { ProgressDto } from './bindings/ProgressDto';
 import type { TrackDto } from './bindings/TrackDto';
 import type { WindowInfoDto } from './bindings/WindowInfoDto';
 import type { LyricsDto } from './bindings/LyricsDto';
@@ -208,21 +208,21 @@ export class MockBackend extends MockLibrary implements Backend {
   async updateCheckYtdlp() { this.updateCalls.push('checkYtdlp'); if (this.updateFailure) throw this.updateFailure; return clone(this.ytdlpUpdate); }
   async updateInstallYtdlp() { this.updateCalls.push('installYtdlp'); if (this.updateFailure) throw this.updateFailure; this.ytdlpUpdate = { available: false, currentVersion: '2026.10.01' }; return '2026.10.01'; }
   async onUpdateProgress() { return () => {}; }
-  #importListeners = new Set<(p: ImportProgressDto) => void>();
-  async onImportProgress(cb: (p: ImportProgressDto) => void) {
+  #importListeners = new Set<(p: ProgressDto) => void>();
+  async onImportProgress(cb: (p: ProgressDto) => void) {
     this.#importListeners.add(cb);
     return () => void this.#importListeners.delete(cb);
   }
   /** Simulates the backend reporting how far an imported song list is matched. */
-  emitImportProgress(p: ImportProgressDto) {
+  emitImportProgress(p: ProgressDto) {
     for (const cb of this.#importListeners) cb(p);
   }
-  #coverListeners = new Set<(p: ImportProgressDto) => void>();
-  async onCoverProgress(cb: (p: ImportProgressDto) => void) {
+  #coverListeners = new Set<(p: ProgressDto) => void>();
+  async onCoverProgress(cb: (p: ProgressDto) => void) {
     this.#coverListeners.add(cb);
     return () => void this.#coverListeners.delete(cb);
   }
-  emitCoverProgress(p: ImportProgressDto) {
+  emitCoverProgress(p: ProgressDto) {
     for (const cb of this.#coverListeners) cb(p);
   }
   /** The demo refresh checks each saved song a moment apart, as the real one does, and says how far it is. */

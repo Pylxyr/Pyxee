@@ -1,5 +1,5 @@
 import { messageOf } from './backend';
-import type { ImportProgressDto } from './bindings/ImportProgressDto';
+import type { ProgressDto } from './bindings/ProgressDto';
 import { coverRefreshMessage } from './covers';
 import { library } from './library.svelte';
 import { snackbar } from './snackbar.svelte';
@@ -11,7 +11,7 @@ import { snackbar } from './snackbar.svelte';
 class CoverRefresh {
   running = $state(false);
   /** Songs checked of all; null until the first count arrives. */
-  progress = $state<ImportProgressDto | null>(null);
+  progress = $state<ProgressDto | null>(null);
 
   async run() {
     const b = library.backend;

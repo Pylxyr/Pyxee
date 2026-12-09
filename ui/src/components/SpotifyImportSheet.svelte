@@ -6,7 +6,7 @@
   import { messageOf } from '$lib/backend';
   import { snackbar } from '$lib/snackbar.svelte';
   import { spotify } from '$lib/spotify.svelte';
-  import type { ImportProgressDto } from '$lib/bindings/ImportProgressDto';
+  import type { ProgressDto } from '$lib/bindings/ProgressDto';
   import type { SpotifyPlaylistDto } from '$lib/bindings/SpotifyPlaylistDto';
   import Button from './Button.svelte';
   import TaskProgress from './TaskProgress.svelte';
@@ -18,7 +18,7 @@
   let { open, onclose }: { open: boolean; onclose: () => void } = $props();
 
   let working = $state<string | null>(null);
-  let progress = $state<ImportProgressDto | null>(null);
+  let progress = $state<ProgressDto | null>(null);
 
   $effect(() => {
     if (open && spotify.status.connected) void spotify.loadPlaylists();

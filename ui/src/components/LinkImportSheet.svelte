@@ -5,7 +5,7 @@
   import { nav } from '$lib/nav.svelte';
   import { messageOf } from '$lib/backend';
   import { snackbar } from '$lib/snackbar.svelte';
-  import type { ImportProgressDto } from '$lib/bindings/ImportProgressDto';
+  import type { ProgressDto } from '$lib/bindings/ProgressDto';
   import Button from './Button.svelte';
   import TaskProgress from './TaskProgress.svelte';
   import Sheet from './Sheet.svelte';
@@ -18,7 +18,7 @@
 
   let link = $state('');
   let working = $state(false);
-  let progress = $state<ImportProgressDto | null>(null);
+  let progress = $state<ProgressDto | null>(null);
   let error = $state<string | null>(null);
 
   /** A Spotify link is answered with the way that works for Spotify: the listener's own Spotify app. */

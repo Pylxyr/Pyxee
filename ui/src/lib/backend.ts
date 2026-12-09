@@ -6,7 +6,7 @@ import type { AudioDevicesDto } from './bindings/AudioDevicesDto';
 import type { ImportedPlaylistDto } from './bindings/ImportedPlaylistDto';
 import type { VideoStreamDto } from './bindings/VideoStreamDto';
 import type { BackdropVideoDto } from './bindings/BackdropVideoDto';
-import type { ImportProgressDto } from './bindings/ImportProgressDto';
+import type { ProgressDto } from './bindings/ProgressDto';
 import type { ArtistDto } from './bindings/ArtistDto';
 import type { ExploreShelfDto } from './bindings/ExploreShelfDto';
 import type { GenreDto } from './bindings/GenreDto';
@@ -189,9 +189,9 @@ export interface Backend extends LibraryBackend {
   /** Where a Pyxee or yt-dlp install is (downloading, verifying, testing, starting); only while one runs. */
   onUpdateProgress(cb: (p: UpdateProgressDto) => void): Promise<() => void>;
   /** How far the matching of an imported song list is (one event per listed song). */
-  onImportProgress(cb: (p: ImportProgressDto) => void): Promise<() => void>;
+  onImportProgress(cb: (p: ProgressDto) => void): Promise<() => void>;
   /** How far Refresh covers is: songs checked of all (none at the start, then one event per song). */
-  onCoverProgress(cb: (p: ImportProgressDto) => void): Promise<() => void>;
+  onCoverProgress(cb: (p: ProgressDto) => void): Promise<() => void>;
   /** Messages for the listener that are not player state (a song was skipped, a stream was cut off). */
   onNotice(cb: (message: string) => void): Promise<() => void>;
   /** What audio a queue entry's stream carries (for example "Opus · 139 kbps"), sent when its stream has opened. */
@@ -352,8 +352,8 @@ export async function tauriBackend(): Promise<Backend> {
     updateCheckYtdlp: () => invoke<YtdlpUpdateDto>('update_check_ytdlp'),
     updateInstallYtdlp: () => invoke<string>('update_install_ytdlp'),
     onUpdateProgress: async (cb) => listen<UpdateProgressDto>(UPDATE_PROGRESS_EVENT, (e) => cb(e.payload)),
-    onImportProgress: async (cb) => listen<ImportProgressDto>(IMPORT_PROGRESS_EVENT, (e) => cb(e.payload)),
-    onCoverProgress: async (cb) => listen<ImportProgressDto>(COVER_PROGRESS_EVENT, (e) => cb(e.payload)),
+    onImportProgress: async (cb) => listen<ProgressDto>(IMPORT_PROGRESS_EVENT, (e) => cb(e.payload)),
+    onCoverProgress: async (cb) => listen<ProgressDto>(COVER_PROGRESS_EVENT, (e) => cb(e.payload)),
     onNotice: async (cb) => listen<NoticeDto>(NOTICE_EVENT, (e) => cb(e.payload.message)),
     onQuality: async (cb) => listen<QualityDto>(QUALITY_EVENT, (e) => cb(e.payload)),
     onShape: async (cb) => listen<ShapeDto>(SHAPE_EVENT, (e) => cb(e.payload)),
