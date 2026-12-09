@@ -14,12 +14,14 @@ import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
 import dev.pyxee.engine.CommandDto
 import dev.pyxee.engine.Engine
+import dev.pyxee.engine.PlayerStateDto
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -66,14 +68,17 @@ class PyxeePlayer(private val engine: Deferred<Engine>) : SimpleBasePlayer(Loope
         if (ex is CancellationException) throw ex
         Log.w(TAG, "session state: ${ex.message}")
       }
-      e.state.collect { s ->
-        if (s == null || s.seq <= lastSeq) return@collect
-        lastSeq = s.seq
-        view = SessionView.of(s)
-        viewAtMs = SystemClock.elapsedRealtime()
-        invalidateState()
-      }
+      e.state.collect(::take)
     }
+  }
+
+  /** Shows [s] if it is newer than what the session shows. Main thread. */
+  private fun take(s: PlayerStateDto?) {
+    if (s == null || s.seq <= lastSeq) return
+    lastSeq = s.seq
+    view = SessionView.of(s)
+    viewAtMs = SystemClock.elapsedRealtime()
+    invalidateState()
   }
 
   /** The view as the engine last described it. */
@@ -178,15 +183,23 @@ class PyxeePlayer(private val engine: Deferred<Engine>) : SimpleBasePlayer(Loope
    */
   private fun send(command: CommandDto): ListenableFuture<*> = sendAll { listOf(command) }
 
-  /** Sends the commands [commands] works out once the engine is there, in order; then as [send]. */
+  /**
+   * Sends the commands [commands] works out once the engine is there, in order; then as [send].
+   *
+   * Before the future completes, the engine's newest state is taken: completing it makes [SimpleBasePlayer] read
+   * [getState] at once, and the collector in `init` may not have run yet (both wait for the main thread), which would
+   * show the state from before the command for a moment.
+   */
   private fun sendAll(commands: (Engine) -> List<CommandDto>): ListenableFuture<*> {
     val future = SettableFuture.create<Any?>()
     scope.launch {
+      var e: Engine? = null
       try {
-        val e = engine.await()
+        e = engine.await()
         val list = commands(e)
         if (list.isNotEmpty()) {
-          val before = lastSeq
+          // The newest state there is, shown or not: the answer to these commands comes after it.
+          val before = maxOf(lastSeq, e.state.value?.seq ?: -1)
           for (c in list) e.dispatch(c)
           withTimeoutOrNull(SETTLE_MS) { e.state.first { (it?.seq ?: -1) > before } }
         }
@@ -194,6 +207,8 @@ class PyxeePlayer(private val engine: Deferred<Engine>) : SimpleBasePlayer(Loope
         if (ex is CancellationException) throw ex
         Log.w(TAG, "session command: ${ex.message}")
       } finally {
+        // Not after release: the player shows nothing more then.
+        if (scope.isActive) e?.let { take(it.state.value) }
         future.set(null)
       }
     }
