@@ -59,7 +59,19 @@ android-cli (SDK, project template, devices, AVD), agp-9-upgrade (AGP 9 DSL: `an
 - [ ] Lifecycle survival tests (adb) + `dumpsys media_session` / `dumpsys audio`
 
 ## 5. Platform work
-- [ ] FGS type, MediaSession, notification, lock screen, buttons, focus, noisy, resumption, POST_NOTIFICATIONS
+- [x] Playback service written (android-native 52178a7, 796b5fb): `PlaybackService` + `SessionPlayer` (next/previous to the engine) + `PyxeePlayer`; platform audio focus (`FocusPolicy`), noisy receiver, `onTaskRemoved`, `MediaButtonReceiver` + `onPlaybackResumption` + own-entries-only `handleSetMediaItems`, `onConnectAsync` without the change-items commands; manifest (FGS `mediaPlayback`, permissions, service and receiver); activity binds the service and asks for `POST_NOTIFICATIONS` on first play
+  - Verified in a cloud session without the Android SDK: `SessionView`, `SessionCommands`, `FocusPolicy` and their 37 JVM tests compiled and passed with Kotlin 2.0.21 against a constants-only Media3 `Player` stub. **Not compiled:** everything touching Android or Media3 classes (service, focus, player, activity, manifest). First thing on the PC: `.\gradlew.bat :app:assembleDebug :app:testDebugUnitTest :app:lintDebug`
+  - Android skills: none were available in that session; the edge-to-edge, navigation-event and android-permissions-security skills are still to be applied on the PC
+- [ ] Device test (debug build): build, install, play; notification with title, artist, cover; play/pause, next, previous, seek from the notification and the lock screen
+- [ ] Device test: next/previous from the notification with shuffle on, with radio, and at the queue's end with autoplay (must reach the engine)
+- [ ] Device test: audio focus. Another player starts (permanent loss: pause, no resume); a voice-assistant prompt (transient: pause, then resume); a phone call while playing (pause, resume after); play pressed during the call (delayed, then plays); navigation prompt (ducks, no pause); pause during a transient loss, then gain (stays paused). Check with `dumpsys audio` (our package's focus stack)
+- [ ] Device test: becoming noisy. Unplug wired headphones and turn off the Bluetooth headset while playing: pauses, and doesn't resume when they're back
+- [ ] Device test: resumption. Kill the process (`adb shell am kill`) while paused, then the headset's play button: resumes the saved song at its position. Also after force-stop + the lock screen's controls. `dumpsys media_session` shows the session and the MediaButtonReceiver
+- [ ] Device test: swipe from recents while playing (keeps playing), while paused (service stops, notification goes), while a song is loading (keeps playing)
+- [ ] Device test: `POST_NOTIFICATIONS` prompt appears once, on the first play from the app (Android 13+), and the media notification shows even when refused
+- [ ] Device test: the notification's tap opens the existing app (no second activity), from a cold process too
+- [ ] Device test: an external controller (e.g. a Bluetooth car unit or `adb shell cmd media_session`) cannot replace the queue
+- [ ] System UI resume card after a reboot: needs `MediaLibraryService` (the "recent" root); decide when Auto is planned
 - [ ] Edge-to-edge, predictive back
 - [ ] MediaStore / SAF library
 - [ ] WorkManager downloads; Doze and network changes

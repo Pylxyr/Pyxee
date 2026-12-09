@@ -42,66 +42,107 @@ Two clients use the engine. Neither one goes through the other:
 
 ## Playback service (Media3)
 
-`PlaybackService : MediaSessionService` runs a `MediaSession` whose player is `PyxeePlayer : SimpleBasePlayer`.
+`PlaybackService : MediaSessionService` runs a `MediaSession` whose player is `SessionPlayer`, a `ForwardingPlayer`
+over `PyxeePlayer : SimpleBasePlayer`. The service creates the session in `onCreate`, at once, because a media
+button or a resumption request may be waiting for it. It fetches the engine off the main thread (`Engine.get` opens
+files), so `PyxeePlayer` takes the engine as a `Deferred`: it stays empty until the engine is there, and its commands
+wait for it.
+
+The UI doesn't go through the session, but `MainActivity` keeps a `MediaController` connected between `onStart` and
+`onStop`. That connection is what creates the service when playback starts from the app, so Media3 can move it to
+the foreground. When the activity stops, the controller is released; playback that is going on keeps the service
+started.
 
 ### State
 
-`PyxeePlayer.getState()` is built from the `Engine`'s latest snapshot, and `invalidateState()` runs whenever
-`engine.state` changes. It's collected on the main thread, which `SimpleBasePlayer` requires.
+`PyxeePlayer.getState()` is built from `SessionView`, a pure mapping of the `Engine`'s latest snapshot (tested on the
+JVM). `invalidateState()` runs whenever `engine.state` changes. It's collected on the main thread, which
+`SimpleBasePlayer` requires. A freshly made player asks the engine for its state once, so it doesn't wait for the
+next change.
 
 - **Playlist:** one `MediaItem` per queue entry, with the entry id as `mediaId` plus title, artist, artwork URI and
   duration. The current index is the entry whose id is `state.current`.
 - **Playback state:**
 
-  | Engine state | Media3 state |
-  |---|---|
-  | `Loading` | `STATE_BUFFERING` |
-  | `Playing` or `Paused` | `STATE_READY` |
-  | `Idle` with a queue | `STATE_ENDED` |
-  | `Idle` with nothing queued | `STATE_IDLE` |
+  | Engine state | Media3 state | `playWhenReady` |
+  |---|---|---|
+  | `Loading` or `Stalled` | `STATE_BUFFERING` | true |
+  | `Playing` | `STATE_READY` | true |
+  | `Paused` | `STATE_READY` | false |
+  | `Idle` with an entry selected (restored, or stopped) | `STATE_READY` | false |
+  | `Idle` with nothing selected (the queue ran out) | `STATE_ENDED` | false |
+  | `Failed` | `STATE_IDLE`, with a `PlaybackException` that says why | false |
+  | Empty queue | `STATE_IDLE` | false |
 
-  `playWhenReady` is true while loading or playing.
-- **Position:** `PositionSupplier.getExtrapolating(positionMs, speed)` works from the snapshot. While playing,
-  Media3 extrapolates the position from the snapshot on its own, so **the session needs no position ticks**. With
-  only the notification showing, the engine sends none.
+- **Position:** the content position is extrapolated from the snapshot while playing (elapsed realtime since the
+  state arrived), so **the session needs no position ticks**. With only the notification showing, the engine sends
+  none.
 
 ### Commands
+
+`SessionCommands` holds the mapping as plain functions (tested on the JVM).
 
 | Media3 command | Engine command |
 |---|---|
 | play / pause | `Resume` / `Pause` |
 | seek within the song | `Seek {ms}` |
 | seek to an item | `PlayEntry {id}` |
-| next / previous | `Next` / `Previous` |
+| next / previous (and the `MediaItem` variants) | `Next` / `Previous` |
 | repeat / shuffle | `SetRepeat` / `SetShuffle` |
 | stop | `Pause` |
+| set media items (resumption only) | the engine's own entries only: `PlayEntry` and/or `Seek`; anything else refused |
+| add, move, replace, remove items | refused: the queue is the engine's |
 
-The handlers return futures that complete when the engine has the command. The new state then arrives through the
-event stream.
+**Next and previous.** Media3's `seekToNext` and `seekToPrevious` (and their `MediaItem` variants) are final in
+`BasePlayer`. They skip the seek, so it never reaches `handleSeek`, whenever the timeline has no next or previous
+item. With shuffle, radio or autoplay, that is often the case even though the engine has a next song.
+`SessionPlayer` overrides them on the `ForwardingPlayer` and sends them to the engine, which decides what next and
+previous mean: shuffle, Up next, radio, and previous restarting a song after its first seconds.
+
+The handlers return futures that complete once the engine has published a newer state, or after 2 s if nothing
+changed. Media3 shows its placeholder until then.
+
+**Who may do what** (`onConnectAsync`, the non-deprecated form in Media3 1.11): Media3's defaults apply. Trusted
+controllers, meaning the system and apps allowed to control media, get every command; others get read access only.
+Either way, `COMMAND_SET_MEDIA_ITEM` and `COMMAND_CHANGE_MEDIA_ITEMS` are taken away. The player has them only so the
+session can apply playback resumption, which it does on the player directly, not through a controller.
 
 ### System surfaces
 
 - **Notification and foreground service.** Media3's `DefaultMediaNotificationProvider` handles both. The service type
   is `mediaPlayback` (`FOREGROUND_SERVICE` + `FOREGROUND_SERVICE_MEDIA_PLAYBACK`). Since Android 13, media-session
-  notifications don't need `POST_NOTIFICATIONS` to show; the permission is still asked for in context, for the other
-  notices. Confirm both on the phone.
-- **Audio focus.** The engine plays through AAudio, which doesn't take focus, so the player takes it with
-  `AudioFocusRequestCompat` (usage MEDIA, content MUSIC) when playback starts. On focus loss:
+  notifications don't need `POST_NOTIFICATIONS` to show. The permission is still asked for in context, for the other
+  notices: once, the first time music plays from the app, while the app is on screen. Confirm both on the phone.
+- **Audio focus.** The engine plays through AAudio, which doesn't take focus, so `PlaybackFocus` takes it with the
+  platform's `AudioFocusRequest` (minSdk 26 has it; usage MEDIA, content MUSIC, delayed gain accepted). It asks when
+  the player's `playWhenReady` turns true, however playback was started. `FocusPolicy` (tested on the JVM) decides:
 
-  | Loss | Response |
+  | Event | Response |
   |---|---|
-  | Permanent | Pause |
-  | Transient | Pause, and resume when focus returns, if the user didn't pause meanwhile |
-  | Transient with ducking | Nothing: since Android 12 the system ducks media itself. Before that, lower the engine volume. |
+  | Request refused | Pause |
+  | Request delayed (during a call) | Pause, and play when it is granted |
+  | Permanent loss | Pause, and give the request up |
+  | Transient loss | Pause, and resume when focus returns, unless the user paused or played meanwhile |
+  | Transient loss, may duck | Nothing: since Android 8 (API 26) the system ducks by itself, because the request doesn't ask to pause instead (`setWillPauseWhenDucked(false)`) |
+  | The user pauses | Give focus back. A pause the policy sent itself keeps the request, so it hears the gain |
 
-- **Becoming noisy.** A receiver registered while playing pauses when headphones are unplugged or Bluetooth drops.
+- **Becoming noisy.** An `ACTION_AUDIO_BECOMING_NOISY` receiver is registered while playback is wanted (not
+  exported; it's a system broadcast). It pauses when headphones are unplugged or Bluetooth drops, and cancels any
+  pending resume.
 - **Routes.** The output follows the route by itself. On the POCO F7 Pro, AAudio's legacy path rerouted between
   Bluetooth A2DP and the speaker within one stream (checked 2026-12-09). Where a stream does disconnect, the engine
   reopens it on the new route (`fault(DeviceNotAvailable, android) = Reopen`).
-- **Resumption.** `MediaSession.Callback.onPlaybackResumption` returns the engine's restored queue and position
-  (`session.json`), so the system's media controls can resume after the process has gone.
-- **Task removed.** Swiping the app away from recents while paused stops the service. While playing, it keeps
-  playing; that is Media3's default, and HyperOS's behaviour gets its own test.
+- **Resumption.** Media3's `MediaButtonReceiver` is declared, so a headset or Bluetooth button can start the service
+  after the process has gone. When play is asked for with nothing loaded, `onPlaybackResumption` waits for the engine
+  (which restores `session.json` while it starts) and returns its queue, the selected entry and the position. The
+  session then sets those items on the player; `handleSetMediaItems` takes only the engine's own entry ids.
+  - Not covered yet: the System UI's resume card after a reboot. Android asks a `MediaBrowserService` for its "recent"
+    root, which Media3 answers only from a `MediaLibraryService`. Moving to `MediaLibraryService` (Auto needs it too)
+    would cover it.
+- **Task removed.** Swiping the app away from recents while paused stops the service. While playback is going on, it
+  keeps playing. This is Media3's default, written out, with one difference: a song that is loading counts as
+  playing. Media3 checks `isPlaying`, which is false while buffering, so a swipe during a song change would otherwise
+  stop the music. HyperOS's behaviour gets its own test.
 
 ## Audio backend: cpal on AAudio (kept)
 
@@ -132,7 +173,7 @@ only visible effect is on some OEM sound profiles. Look at a cpal patch upstream
 
 | Level | What |
 |---|---|
-| JVM unit | Engine flows, `PyxeePlayer` state mapping, the DTO contract |
+| JVM unit | Engine flows, the DTO contract, the session mapping (`SessionView`, `SessionCommands`), the focus rules (`FocusPolicy`) |
 | Instrumented | Media3 session behaviour: `MediaController` against the service |
 | adb lifecycle | Play, background, screen off; swipe from recents; Bluetooth off and on; headset button; process kill then resume. Checked with `dumpsys media_session` and `dumpsys audio` (for our package only) |
 | Macrobenchmark | Startup, scroll and Now Playing frame timing; Baseline Profile generation |
