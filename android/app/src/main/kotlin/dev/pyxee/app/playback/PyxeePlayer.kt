@@ -2,6 +2,7 @@ package dev.pyxee.app.playback
 
 import android.os.Looper
 import android.os.SystemClock
+import android.util.Log
 import androidx.core.net.toUri
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -13,8 +14,9 @@ import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
 import dev.pyxee.engine.CommandDto
 import dev.pyxee.engine.Engine
-import dev.pyxee.engine.RepeatDto
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -25,13 +27,21 @@ import kotlinx.coroutines.withTimeoutOrNull
 /**
  * The engine as a Media3 [Player], for the media session: the notification, the lock screen, headset and Bluetooth
  * buttons, the system's media controls. It shows the engine's state ([SessionView]) and turns Media3's commands into
- * engine commands; the engine stays the one source of truth.
+ * engine commands ([SessionCommands]); the engine stays the one source of truth.
+ *
+ * The engine comes as a [Deferred]: the service creates the session at once (a media button or resumption may be
+ * waiting for it), while the engine opens its library and session off the main thread. Until it is there the player
+ * is empty, and commands wait for it.
  *
  * The position is extrapolated from the last state the engine published, so the session needs no position ticks (the
  * engine sends none while only the notification shows). Runs on the main thread, as [SimpleBasePlayer] requires.
+ *
+ * Next and previous: Media3's `seekToNext`/`seekToPrevious` (final in `BasePlayer`) reach [handleSeek] only when its
+ * timeline has a next or previous item, which with shuffle, radio or autoplay it often does not. [SessionPlayer]
+ * sends them to [skipToNext] and [skipToPrevious] instead.
  */
 @UnstableApi
-class PyxeePlayer(private val engine: Engine) : SimpleBasePlayer(Looper.getMainLooper()) {
+class PyxeePlayer(private val engine: Deferred<Engine>) : SimpleBasePlayer(Looper.getMainLooper()) {
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
   private var view = SessionView.Empty
   private var lastSeq = -1L
@@ -40,7 +50,23 @@ class PyxeePlayer(private val engine: Engine) : SimpleBasePlayer(Looper.getMainL
 
   init {
     scope.launch {
-      engine.state.collect { s ->
+      val e =
+        try {
+          engine.await()
+        } catch (ex: Exception) {
+          if (ex is CancellationException) throw ex
+          Log.e(TAG, "the engine did not start: ${ex.message}")
+          return@launch
+        }
+      // The engine publishes states as they change; ask for the current one so a session made after a change
+      // shows it at once.
+      try {
+        e.playerState()
+      } catch (ex: Exception) {
+        if (ex is CancellationException) throw ex
+        Log.w(TAG, "session state: ${ex.message}")
+      }
+      e.state.collect { s ->
         if (s == null || s.seq <= lastSeq) return@collect
         lastSeq = s.seq
         view = SessionView.of(s)
@@ -50,9 +76,24 @@ class PyxeePlayer(private val engine: Engine) : SimpleBasePlayer(Looper.getMainL
     }
   }
 
-  /** The view as the engine last described it (for the service: resumption, focus). */
+  /** The view as the engine last described it. */
   val current: SessionView
     get() = view
+
+  /** The engine's next song (whatever Media3's timeline says is next). */
+  fun skipToNext() {
+    send(CommandDto.Next)
+  }
+
+  /** The engine's previous song, or the start of this one past its first seconds. */
+  fun skipToPrevious() {
+    send(CommandDto.Previous)
+  }
+
+  /** Sends [command] as it is: for the service's own pauses and resumes (focus, noisy), which are not a user's. */
+  fun command(command: CommandDto) {
+    send(command)
+  }
 
   override fun getState(): State {
     val v = view
@@ -82,8 +123,7 @@ class PyxeePlayer(private val engine: Engine) : SimpleBasePlayer(Looper.getMainL
       .build()
   }
 
-  override fun handleSetPlayWhenReady(playWhenReady: Boolean) =
-    send(if (playWhenReady) CommandDto.Resume else CommandDto.Pause)
+  override fun handleSetPlayWhenReady(playWhenReady: Boolean) = send(SessionCommands.playWhenReady(playWhenReady))
 
   override fun handlePrepare(): ListenableFuture<*> = done()
 
@@ -94,54 +134,65 @@ class PyxeePlayer(private val engine: Engine) : SimpleBasePlayer(Looper.getMainL
     return done()
   }
 
-  override fun handleSetRepeatMode(repeatMode: Int) =
-    send(
-      CommandDto.SetRepeat(
-        when (repeatMode) {
-          Player.REPEAT_MODE_ONE -> RepeatDto.One
-          Player.REPEAT_MODE_ALL -> RepeatDto.All
-          else -> RepeatDto.Off
-        }
-      )
-    )
+  override fun handleSetRepeatMode(repeatMode: Int) = send(SessionCommands.repeat(repeatMode))
 
   override fun handleSetShuffleModeEnabled(shuffleModeEnabled: Boolean) = send(CommandDto.SetShuffle(shuffleModeEnabled))
 
-  override fun handleSeek(mediaItemIndex: Int, positionMs: Long, seekCommand: Int): ListenableFuture<*> {
-    val v = view
-    val ms = positionMs.coerceAtLeast(0)
-    return when (seekCommand) {
-      // The engine decides what is next and previous (shuffle, Up next, radio; previous restarts a song past its
-      // first seconds), not Media3's reading of the timeline.
-      Player.COMMAND_SEEK_TO_NEXT,
-      Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM -> send(CommandDto.Next)
-      Player.COMMAND_SEEK_TO_PREVIOUS,
-      Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM -> send(CommandDto.Previous)
-      else -> {
-        val target = v.items.getOrNull(mediaItemIndex)
-        when {
-          target == null -> done()
-          mediaItemIndex == v.currentIndex -> send(CommandDto.Seek(if (positionMs == C_TIME_UNSET) 0 else ms))
-          else -> send(CommandDto.PlayEntry(target.id))
-        }
-      }
+  override fun handleSeek(mediaItemIndex: Int, positionMs: Long, seekCommand: Int): ListenableFuture<*> =
+    SessionCommands.seek(view, mediaItemIndex, positionMs, seekCommand)?.let(::send) ?: done()
+
+  /**
+   * Playback resumption: the session sets the items [SessionCommands.resumption] offered, which are the engine's own
+   * entries. Anything else is refused (see [SessionCommands.setItems]); the session's connection rules
+   * ([PlaybackService]) keep controllers from asking in the first place. Judged against the engine's newest state,
+   * not [view], which may not have caught up with the state resumption read.
+   */
+  override fun handleSetMediaItems(mediaItems: List<MediaItem>, startIndex: Int, startPositionMs: Long): ListenableFuture<*> {
+    val ids = mediaItems.map { it.mediaId }
+    return sendAll { e ->
+      SessionCommands.setItems(e.state.value, ids, startIndex, startPositionMs)
+        ?: emptyList<CommandDto>().also { Log.w(TAG, "setMediaItems refused: not this queue's entries") }
     }
+  }
+
+  // The queue is the engine's: changing it from the session is not offered to controllers (PlaybackService.onConnectAsync
+  // takes COMMAND_CHANGE_MEDIA_ITEMS away), and the player only has it for resumption's setMediaItems. Should a call
+  // come anyway, nothing changes and the state shows the engine's queue again.
+  override fun handleAddMediaItems(index: Int, mediaItems: List<MediaItem>): ListenableFuture<*> = refused("add")
+
+  override fun handleMoveMediaItems(fromIndex: Int, toIndex: Int, newIndex: Int): ListenableFuture<*> = refused("move")
+
+  override fun handleReplaceMediaItems(fromIndex: Int, toIndex: Int, mediaItems: List<MediaItem>): ListenableFuture<*> =
+    refused("replace")
+
+  override fun handleRemoveMediaItems(fromIndex: Int, toIndex: Int): ListenableFuture<*> = refused("remove")
+
+  private fun refused(what: String): ListenableFuture<*> {
+    Log.w(TAG, "session: $what media items refused; the queue is the engine's")
+    return done()
   }
 
   /**
    * Sends [command] and completes once the engine has published a newer state (or after a moment, if the command
    * changed nothing), so Media3 shows its placeholder until then rather than the old state.
    */
-  private fun send(command: CommandDto): ListenableFuture<*> {
+  private fun send(command: CommandDto): ListenableFuture<*> = sendAll { listOf(command) }
+
+  /** Sends the commands [commands] works out once the engine is there, in order; then as [send]. */
+  private fun sendAll(commands: (Engine) -> List<CommandDto>): ListenableFuture<*> {
     val future = SettableFuture.create<Any?>()
-    val before = lastSeq
     scope.launch {
       try {
-        engine.dispatch(command)
-        withTimeoutOrNull(SETTLE_MS) { engine.state.first { (it?.seq ?: -1) > before } }
-      } catch (e: Exception) {
-        if (e is kotlinx.coroutines.CancellationException) throw e
-        android.util.Log.w("pyxee", "session command $command: ${e.message}")
+        val e = engine.await()
+        val list = commands(e)
+        if (list.isNotEmpty()) {
+          val before = lastSeq
+          for (c in list) e.dispatch(c)
+          withTimeoutOrNull(SETTLE_MS) { e.state.first { (it?.seq ?: -1) > before } }
+        }
+      } catch (ex: Exception) {
+        if (ex is CancellationException) throw ex
+        Log.w(TAG, "session command: ${ex.message}")
       } finally {
         future.set(null)
       }
@@ -152,8 +203,7 @@ class PyxeePlayer(private val engine: Engine) : SimpleBasePlayer(Looper.getMainL
   private fun done(): ListenableFuture<*> = SettableFuture.create<Any?>().also { it.set(null) }
 
   private companion object {
-    /** `C.TIME_UNSET`, without importing `C` for one value. */
-    const val C_TIME_UNSET = Long.MIN_VALUE + 1
+    const val TAG = "pyxee"
 
     /** How long a command waits for the engine's answer before letting Media3 read the state again. */
     const val SETTLE_MS = 2_000L
@@ -171,6 +221,10 @@ class PyxeePlayer(private val engine: Engine) : SimpleBasePlayer(Looper.getMainL
           Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
           Player.COMMAND_SEEK_TO_NEXT,
           Player.COMMAND_SEEK_TO_MEDIA_ITEM,
+          // For playback resumption only: the session needs one of these to set the queue it gets back. Controllers
+          // are not given them (PlaybackService.onConnectAsync).
+          Player.COMMAND_SET_MEDIA_ITEM,
+          Player.COMMAND_CHANGE_MEDIA_ITEMS,
           Player.COMMAND_SET_REPEAT_MODE,
           Player.COMMAND_SET_SHUFFLE_MODE,
           Player.COMMAND_GET_CURRENT_MEDIA_ITEM,
