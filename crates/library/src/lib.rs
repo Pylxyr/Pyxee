@@ -44,6 +44,8 @@ pub struct PlaylistEntry {
     /// Identifies this occurrence of a track in this playlist (a track can appear twice).
     pub entry_id: i64,
     pub track: Track,
+    /// When it was put in the playlist (ms since 1970); `None` for entries made before Pyxee kept the time.
+    pub added_at: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -62,14 +64,18 @@ pub struct PlaylistSnapshot {
     pub name: String,
     pub created_at: i64,
     pub updated_at: i64,
-    pub tracks: Vec<Track>,
+    /// Its entries in order, each with its id and the time it was added, so Undo brings back exactly what was there.
+    pub entries: Vec<PlaylistEntry>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RemovedEntry {
     pub playlist_id: i64,
+    /// The entry's own id, given back on Undo while no other entry has it.
+    pub entry_id: i64,
     pub position: usize,
     pub track: Track,
+    pub added_at: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -77,6 +83,9 @@ pub struct AddResult {
     pub added: usize,
     /// Already in the playlist (or repeated in the request).
     pub skipped: usize,
+    /// The titles of added songs that look like another version of a song the playlist already holds (the same
+    /// recording under another listing: a video of it, an upload), so the listener can tell before it plays twice.
+    pub versions: Vec<String>,
 }
 
 /// A song kept in the library (liked or in a playlist) and when it came in (ms since 1970).
@@ -104,7 +113,7 @@ pub struct Library {
 }
 
 /// The schema version this build understands (`PRAGMA user_version`).
-const SCHEMA_VERSION: i64 = 3;
+const SCHEMA_VERSION: i64 = 4;
 
 const SCHEMA_V1: &str = "
 CREATE TABLE tracks (
@@ -143,6 +152,12 @@ CREATE INDEX IF NOT EXISTS idx_history_track ON history(track_key, played_at);
 const SCHEMA_V3: &str = "
 ALTER TABLE tracks ADD COLUMN album TEXT;
 ALTER TABLE tracks ADD COLUMN album_id TEXT;
+";
+
+/// Version 4: when each playlist entry was added, so a playlist can be sorted by it (and the Albums view knows when a
+/// song came in). Entries made before keep no time (`NULL`): they are older than any that has one.
+const SCHEMA_V4: &str = "
+ALTER TABLE playlist_entries ADD COLUMN added_at INTEGER;
 ";
 
 fn track_from_row(r: &rusqlite::Row<'_>, at: usize) -> rusqlite::Result<Track> {
@@ -232,6 +247,34 @@ fn playlist_len(tx: &Transaction<'_>, id: i64) -> rusqlite::Result<usize> {
     .map(|n| n as usize)
 }
 
+/// Inserts an entry at `position` (the caller makes room) and returns its id: `entry_id` when one is asked for and free
+/// (Undo gives an entry its own id back), else a new one.
+fn insert_entry(
+    tx: &Transaction<'_>,
+    entry_id: Option<i64>,
+    playlist_id: i64,
+    track_key: &str,
+    position: usize,
+    added_at: Option<i64>,
+) -> Result<i64> {
+    let free = match entry_id {
+        Some(e) => tx
+            .query_row(
+                "SELECT 1 FROM playlist_entries WHERE entry_id = ?1",
+                [e],
+                |_| Ok(()),
+            )
+            .optional()?
+            .is_none(),
+        None => false,
+    };
+    tx.execute(
+        "INSERT INTO playlist_entries (entry_id, playlist_id, track_key, position, added_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![entry_id.filter(|_| free), playlist_id, track_key, position as i64, added_at],
+    )?;
+    Ok(tx.last_insert_rowid())
+}
+
 impl Library {
     pub fn open(path: &Path) -> Result<Self> {
         if let Some(dir) = path.parent() {
@@ -265,7 +308,12 @@ impl Library {
         let _ = conn.pragma_update(None, "journal_mode", "WAL"); // not supported for in-memory databases
         // With WAL, NORMAL cannot corrupt the file; a power cut can only lose the last few plays, not break the library.
         let _ = conn.pragma_update(None, "synchronous", "NORMAL");
-        for (target, schema) in [(1, SCHEMA_V1), (2, SCHEMA_V2), (3, SCHEMA_V3)] {
+        for (target, schema) in [
+            (1, SCHEMA_V1),
+            (2, SCHEMA_V2),
+            (3, SCHEMA_V3),
+            (4, SCHEMA_V4),
+        ] {
             if version < target
                 && let Err(e) = conn.execute_batch(&format!(
                     "BEGIN; {schema} PRAGMA user_version = {target}; COMMIT;"
@@ -333,12 +381,13 @@ impl Library {
     }
 
     /// The songs kept in the library, liked or in a playlist (not those only played: a song heard once does not make
-    /// its album yours), each once, with when it came in: when it was liked, or else when the first playlist that holds
-    /// it was made (playlist entries keep no time of their own). The most recent first.
+    /// its album yours), each once, with when it came in: when it was liked, or else when it was first put in a
+    /// playlist (for entries older than that time, when the first playlist that holds it was made). The most recent first.
     pub fn saved_songs(&self) -> Result<Vec<SavedSong>> {
         let sql = format!(
             "SELECT {TRACK_COLS}, COALESCE(
                     (SELECT l.liked_at FROM likes l WHERE l.track_key = t.key),
+                    (SELECT MIN(e.added_at) FROM playlist_entries e WHERE e.track_key = t.key),
                     (SELECT MIN(p.created_at) FROM playlist_entries e JOIN playlists p ON p.id = e.playlist_id
                         WHERE e.track_key = t.key)) AS added
              FROM tracks t
@@ -435,8 +484,8 @@ impl Library {
         for (i, t) in tracks.iter().enumerate() {
             upsert_track(&tx, t)?;
             tx.execute(
-                "INSERT INTO playlist_entries (playlist_id, track_key, position) VALUES (?1, ?2, ?3)",
-                params![id, t.key, i as i64],
+                "INSERT INTO playlist_entries (playlist_id, track_key, position, added_at) VALUES (?1, ?2, ?3, ?4)",
+                params![id, t.key, i as i64, now],
             )?;
         }
         tx.commit()?;
@@ -457,33 +506,48 @@ impl Library {
         Ok(())
     }
 
-    /// Appends tracks that are not already in the playlist.
+    /// Appends tracks that are not already in the playlist, and names those that look like another version of one
+    /// that is (see [`AddResult::versions`]).
     pub fn add_to_playlist(&mut self, id: i64, tracks: &[Track], now: i64) -> Result<AddResult> {
         let tx = self.conn.transaction()?;
         touch(&tx, id, now)?;
-        let mut present: HashSet<String> = {
-            let mut st =
-                tx.prepare("SELECT track_key FROM playlist_entries WHERE playlist_id = ?1")?;
-            let rows = st.query_map([id], |r| r.get::<_, String>(0))?;
+        // What the playlist holds: each song's key, title and artist.
+        let mut held: Vec<(String, String, String)> = {
+            let mut st = tx.prepare(
+                "SELECT t.key, t.title, t.artist FROM playlist_entries e JOIN tracks t ON t.key = e.track_key
+                 WHERE e.playlist_id = ?1 ORDER BY e.position",
+            )?;
+            let rows = st.query_map([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
             rows.collect::<rusqlite::Result<_>>()?
         };
+        let mut present: HashSet<String> = held.iter().map(|(k, _, _)| k.clone()).collect();
         let mut pos = playlist_len(&tx, id)?;
-        let (mut added, mut skipped) = (0, 0);
+        let (mut added, mut skipped, mut versions) = (0, 0, Vec::new());
         for t in tracks {
             if !present.insert(t.key.clone()) {
                 skipped += 1;
                 continue;
             }
+            if held.iter().any(|(_, title, artist)| {
+                pyxee_core::recording::same_recording((&t.title, &t.artist), (title, artist))
+            }) {
+                versions.push(t.title.clone());
+            }
             upsert_track(&tx, t)?;
             tx.execute(
-                "INSERT INTO playlist_entries (playlist_id, track_key, position) VALUES (?1, ?2, ?3)",
-                params![id, t.key, pos as i64],
+                "INSERT INTO playlist_entries (playlist_id, track_key, position, added_at) VALUES (?1, ?2, ?3, ?4)",
+                params![id, t.key, pos as i64, now],
             )?;
+            held.push((t.key.clone(), t.title.clone(), t.artist.clone()));
             pos += 1;
             added += 1;
         }
         tx.commit()?;
-        Ok(AddResult { added, skipped })
+        Ok(AddResult {
+            added,
+            skipped,
+            versions,
+        })
     }
 
     /// Deletes a playlist and returns what is needed to restore it (Undo).
@@ -497,11 +561,11 @@ impl Library {
             name: p.name,
             created_at: p.created_at,
             updated_at: p.updated_at,
-            tracks: p.entries.into_iter().map(|e| e.track).collect(),
+            entries: p.entries,
         })
     }
 
-    /// Brings a deleted playlist back with its original id, order and timestamps.
+    /// Brings a deleted playlist back with its original id, order and timestamps, its entries with their own ids.
     pub fn restore_playlist(&mut self, s: &PlaylistSnapshot) -> Result<()> {
         // The snapshot comes back from the UI: the name rule of `create_playlist` applies to it too.
         let name = clean_name(&s.name)?;
@@ -510,12 +574,9 @@ impl Library {
             "INSERT INTO playlists (id, name, created_at, updated_at) VALUES (?1, ?2, ?3, ?4)",
             params![s.id, name, s.created_at, s.updated_at],
         )?;
-        for (i, t) in s.tracks.iter().enumerate() {
-            upsert_track(&tx, t)?;
-            tx.execute(
-                "INSERT INTO playlist_entries (playlist_id, track_key, position) VALUES (?1, ?2, ?3)",
-                params![s.id, t.key, i as i64],
-            )?;
+        for (i, e) in s.entries.iter().enumerate() {
+            upsert_track(&tx, &e.track)?;
+            insert_entry(&tx, Some(e.entry_id), s.id, &e.track.key, i, e.added_at)?;
         }
         tx.commit()?;
         Ok(())
@@ -559,7 +620,7 @@ impl Library {
             .optional()?
             .ok_or(LibraryError::NotFound("playlist"))?;
         let sql = format!(
-            "SELECT e.entry_id, {TRACK_COLS} FROM playlist_entries e JOIN tracks t ON t.key = e.track_key
+            "SELECT e.entry_id, {TRACK_COLS}, e.added_at FROM playlist_entries e JOIN tracks t ON t.key = e.track_key
              WHERE e.playlist_id = ?1 ORDER BY e.position"
         );
         let mut st = self.conn.prepare(&sql)?;
@@ -567,6 +628,7 @@ impl Library {
             Ok(PlaylistEntry {
                 entry_id: r.get(0)?,
                 track: track_from_row(r, 1)?,
+                added_at: r.get(1 + TRACK_COL_COUNT)?,
             })
         })?;
         Ok(Playlist {
@@ -581,10 +643,10 @@ impl Library {
     /// Removes one entry (undoable with `restore_entry`).
     pub fn remove_entry(&mut self, entry_id: i64, now: i64) -> Result<RemovedEntry> {
         let tx = self.conn.transaction()?;
-        let (pid, position, track) = tx
+        let (pid, position, added_at, track) = tx
             .query_row(
                 &format!(
-                    "SELECT e.playlist_id, e.position, {TRACK_COLS} FROM playlist_entries e
+                    "SELECT e.playlist_id, e.position, e.added_at, {TRACK_COLS} FROM playlist_entries e
                      JOIN tracks t ON t.key = e.track_key WHERE e.entry_id = ?1"
                 ),
                 [entry_id],
@@ -592,7 +654,8 @@ impl Library {
                     Ok((
                         r.get::<_, i64>(0)?,
                         r.get::<_, i64>(1)? as usize,
-                        track_from_row(r, 2)?,
+                        r.get::<_, Option<i64>>(2)?,
+                        track_from_row(r, 3)?,
                     ))
                 },
             )
@@ -610,12 +673,15 @@ impl Library {
         tx.commit()?;
         Ok(RemovedEntry {
             playlist_id: pid,
+            entry_id,
             position,
             track,
+            added_at,
         })
     }
 
-    /// Puts a removed entry back at its old position (clamped if the playlist shrank meanwhile).
+    /// Puts a removed entry back at its old position (clamped if the playlist shrank meanwhile), with its own id and
+    /// time; returns its id.
     pub fn restore_entry(&mut self, r: &RemovedEntry, now: i64) -> Result<i64> {
         let tx = self.conn.transaction()?;
         touch(&tx, r.playlist_id, now)?;
@@ -625,11 +691,14 @@ impl Library {
             "UPDATE playlist_entries SET position = position + 1 WHERE playlist_id = ?1 AND position >= ?2",
             params![r.playlist_id, pos as i64],
         )?;
-        tx.execute(
-            "INSERT INTO playlist_entries (playlist_id, track_key, position) VALUES (?1, ?2, ?3)",
-            params![r.playlist_id, r.track.key, pos as i64],
+        let id = insert_entry(
+            &tx,
+            Some(r.entry_id),
+            r.playlist_id,
+            &r.track.key,
+            pos,
+            r.added_at,
         )?;
-        let id = tx.last_insert_rowid();
         tx.commit()?;
         Ok(id)
     }
@@ -671,6 +740,38 @@ impl Library {
         touch(&tx, pid, now)?;
         tx.commit()?;
         Ok(())
+    }
+
+    /// Puts the playlist's entries in the order `entry_ids` gives (a sort the listener chose, or its Undo) and returns the
+    /// order they had, for Undo. Ids that are not the playlist's, or come twice, are passed over; entries the list leaves
+    /// out (added meanwhile) follow, in their order.
+    pub fn set_playlist_order(&mut self, id: i64, entry_ids: &[i64], now: i64) -> Result<Vec<i64>> {
+        let tx = self.conn.transaction()?;
+        touch(&tx, id, now)?;
+        let before: Vec<i64> = {
+            let mut st = tx.prepare(
+                "SELECT entry_id FROM playlist_entries WHERE playlist_id = ?1 ORDER BY position",
+            )?;
+            let rows = st.query_map([id], |r| r.get(0))?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
+        let mine: HashSet<i64> = before.iter().copied().collect();
+        let mut placed = HashSet::new();
+        let order: Vec<i64> = entry_ids
+            .iter()
+            .chain(&before)
+            .copied()
+            .filter(|e| mine.contains(e) && placed.insert(*e))
+            .collect();
+        {
+            let mut st =
+                tx.prepare("UPDATE playlist_entries SET position = ?2 WHERE entry_id = ?1")?;
+            for (i, e) in order.iter().enumerate() {
+                st.execute(params![e, i as i64])?;
+            }
+        }
+        tx.commit()?;
+        Ok(before)
     }
 
     // -------------------------------------------------------------- history

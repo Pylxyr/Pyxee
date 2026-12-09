@@ -6,7 +6,7 @@ use crate::dto::{
     PlaylistSnapshotDto, PlaylistSummaryDto, RemovedEntryDto, TrackDto,
 };
 use pyxee_core::Track;
-use pyxee_library::{HistoryItem, Library, PlaylistSnapshot, RemovedEntry};
+use pyxee_library::{HistoryItem, Library, PlaylistEntry, PlaylistSnapshot, RemovedEntry};
 
 const HOME_ITEMS: usize = 12;
 
@@ -27,6 +27,14 @@ fn err(e: pyxee_library::LibraryError) -> String {
 
 fn track(t: &Track) -> TrackDto {
     t.into()
+}
+
+fn entry(e: &PlaylistEntry) -> PlaylistEntryDto {
+    PlaylistEntryDto {
+        entry_id: e.entry_id,
+        track: track(&e.track),
+        added_at: e.added_at,
+    }
 }
 
 fn tracks(list: &[TrackDto]) -> Vec<Track> {
@@ -149,6 +157,7 @@ impl LibraryService {
             .map(|a| AddResultDto {
                 added: a.added,
                 skipped: a.skipped,
+                versions: a.versions,
             })
             .map_err(err);
         self.changed(r)
@@ -163,7 +172,7 @@ impl LibraryService {
                 name: s.name,
                 created_at: s.created_at,
                 updated_at: s.updated_at,
-                tracks: s.tracks.iter().map(track).collect(),
+                entries: s.entries.iter().map(entry).collect(),
             })
             .map_err(err);
         self.changed(r)
@@ -175,7 +184,15 @@ impl LibraryService {
             name: s.name.clone(),
             created_at: s.created_at,
             updated_at: s.updated_at,
-            tracks: tracks(&s.tracks),
+            entries: s
+                .entries
+                .iter()
+                .map(|e| PlaylistEntry {
+                    entry_id: e.entry_id,
+                    track: e.track.clone().into(),
+                    added_at: e.added_at,
+                })
+                .collect(),
         };
         let r = self.lib.restore_playlist(&snap).map_err(err);
         self.changed(r)
@@ -188,14 +205,7 @@ impl LibraryService {
             name: p.name,
             created_at: p.created_at,
             updated_at: p.updated_at,
-            entries: p
-                .entries
-                .iter()
-                .map(|e| PlaylistEntryDto {
-                    entry_id: e.entry_id,
-                    track: track(&e.track),
-                })
-                .collect(),
+            entries: p.entries.iter().map(entry).collect(),
         })
     }
 
@@ -205,8 +215,10 @@ impl LibraryService {
             .remove_entry(entry_id, now)
             .map(|r| RemovedEntryDto {
                 playlist_id: r.playlist_id,
+                entry_id: r.entry_id,
                 position: r.position,
                 track: track(&r.track),
+                added_at: r.added_at,
             })
             .map_err(err);
         self.changed(r)
@@ -215,8 +227,10 @@ impl LibraryService {
     pub fn restore_entry(&mut self, r: &RemovedEntryDto, now: i64) -> Res<i64> {
         let removed = RemovedEntry {
             playlist_id: r.playlist_id,
+            entry_id: r.entry_id,
             position: r.position,
             track: r.track.clone().into(),
+            added_at: r.added_at,
         };
         let res = self.lib.restore_entry(&removed, now).map_err(err);
         self.changed(res)
@@ -224,6 +238,12 @@ impl LibraryService {
 
     pub fn move_entry(&mut self, entry_id: i64, to: usize, now: i64) -> Res<()> {
         let r = self.lib.move_entry(entry_id, to, now).map_err(err);
+        self.changed(r)
+    }
+
+    /// Puts a playlist in the order given (a sort, or its Undo); returns the order it had.
+    pub fn set_playlist_order(&mut self, id: i64, entry_ids: &[i64], now: i64) -> Res<Vec<i64>> {
+        let r = self.lib.set_playlist_order(id, entry_ids, now).map_err(err);
         self.changed(r)
     }
 
@@ -403,7 +423,8 @@ mod tests {
             s.add_to_playlist(id, &[t("a"), t("b")], 2).unwrap(),
             AddResultDto {
                 added: 1,
-                skipped: 1
+                skipped: 1,
+                versions: vec![],
             }
         );
     }

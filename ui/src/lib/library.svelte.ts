@@ -75,13 +75,15 @@ export class LibraryStore {
     }
   }
 
-  /** Adds songs to a playlist and says what happened. */
+  /** Adds songs to a playlist and says what happened (and what may be there twice, in two versions). */
   async addToPlaylist(playlist: { id: number; name: string }, tracks: TrackDto[]) {
     try {
       const r = await this.#backend!.playlistAdd(playlist.id, tracks);
-      snackbar.push(
-        r.added === 0 ? `Already in ${playlist.name}` : r.skipped > 0 ? `Added ${r.added} to ${playlist.name} (${r.skipped} already there)` : `Added to ${playlist.name}`,
-      );
+      const done = r.added === 0 ? `Already in ${playlist.name}` : r.skipped > 0 ? `Added ${r.added} to ${playlist.name} (${r.skipped} already there)` : `Added to ${playlist.name}`;
+      // Another version of a song already there (its video, an upload) is added, but said, so it is not heard twice unawares.
+      const [first, ...more] = r.versions;
+      const versions = first === undefined ? '' : more.length === 0 ? `. "${first}" may already be there in another version` : `. ${r.versions.length} songs may already be there in another version`;
+      snackbar.push(done + versions);
     } catch (e) {
       snackbar.push(messageOf(e));
     }

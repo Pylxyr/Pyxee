@@ -12,6 +12,7 @@ import type { LibrarySnapshotDto } from './bindings/LibrarySnapshotDto';
 import type { AudioCacheDto } from './bindings/AudioCacheDto';
 import type { LocalLibraryDto } from './bindings/LocalLibraryDto';
 import type { PlaylistDto } from './bindings/PlaylistDto';
+import type { PlaylistEntryDto } from './bindings/PlaylistEntryDto';
 import type { PlaylistSnapshotDto } from './bindings/PlaylistSnapshotDto';
 import type { RemovedEntryDto } from './bindings/RemovedEntryDto';
 import type { TrackDto } from './bindings/TrackDto';
@@ -40,7 +41,21 @@ const MOCK_DEVICE: DeviceSong[] = MOCK_LOCAL.map((track) => ({
   modified: 1_700_000_000,
 }));
 
-interface Pl { id: number; name: string; createdAt: number; updatedAt: number; entries: { entryId: number; track: TrackDto }[] }
+interface Pl { id: number; name: string; createdAt: number; updatedAt: number; entries: PlaylistEntryDto[] }
+
+/** A title or name as the mock compares songs (`pyxee_core::recording`, in short): lower case, words only, no brackets. */
+const plain = (text: string): string =>
+  text.replace(/[([][^)\]]*[)\]]/g, ' ').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean).join(' ');
+/** Whether two listings look like the same recording: the same plain title, by artists that name each other. */
+function sameRecording(a: TrackDto, b: TrackDto): boolean {
+  const read = (t: TrackDto): [string, string][] => {
+    const out: [string, string][] = [[plain(t.title), plain(t.artist)]];
+    const dash = t.title.indexOf(' - ');
+    if (dash > 0) out.push([plain(t.title.slice(dash + 3)), plain(t.title.slice(0, dash))]);
+    return out.filter(([x, y]) => x && y);
+  };
+  return read(a).some(([ta, aa]) => read(b).some(([tb, ab]) => ta === tb && (aa.includes(ab) || ab.includes(aa))));
+}
 
 /**
  * In-memory stand-in for the Rust library (browser dev and tests). It follows the same rules as
@@ -190,7 +205,7 @@ export class MockLibrary implements LibraryBackend {
     const n = MockLibrary.#name(name);
     const now = this.#now();
     const id = this.#nextPlaylist++;
-    this.#playlists.push({ id, name: n, createdAt: now, updatedAt: now, entries: tracks.map((t) => ({ entryId: this.#nextEntry++, track: clone(t) })) });
+    this.#playlists.push({ id, name: n, createdAt: now, updatedAt: now, entries: tracks.map((t) => ({ entryId: this.#nextEntry++, track: clone(t), addedAt: now })) });
     this.#changed();
     return id;
   }
@@ -204,25 +219,28 @@ export class MockLibrary implements LibraryBackend {
     const p = this.#pl(id);
     this.#playlists = this.#playlists.filter((x) => x.id !== id);
     this.#changed();
-    return { id: p.id, name: p.name, createdAt: p.createdAt, updatedAt: p.updatedAt, tracks: p.entries.map((e) => e.track) };
+    return { id: p.id, name: p.name, createdAt: p.createdAt, updatedAt: p.updatedAt, entries: clone(p.entries) };
   }
   async playlistRestore(s: PlaylistSnapshotDto) {
-    this.#playlists.push({ id: s.id, name: s.name, createdAt: s.createdAt, updatedAt: s.updatedAt, entries: s.tracks.map((t) => ({ entryId: this.#nextEntry++, track: clone(t) })) });
+    this.#playlists.push({ id: s.id, name: s.name, createdAt: s.createdAt, updatedAt: s.updatedAt, entries: clone(s.entries) });
     this.#changed();
   }
   async playlistAdd(id: number, tracks: TrackDto[]): Promise<AddResultDto> {
     const p = this.#pl(id);
     const present = new Set(p.entries.map((e) => e.track.key));
     let added = 0, skipped = 0;
+    const versions: string[] = [];
+    const now = this.#now();
     for (const t of tracks) {
       if (present.has(t.key)) { skipped++; continue; }
+      if (p.entries.some((e) => sameRecording(e.track, t))) versions.push(t.title);
       present.add(t.key);
-      p.entries.push({ entryId: this.#nextEntry++, track: clone(t) });
+      p.entries.push({ entryId: this.#nextEntry++, track: clone(t), addedAt: now });
       added++;
     }
-    p.updatedAt = this.#now();
+    p.updatedAt = now;
     this.#changed();
-    return { added, skipped };
+    return { added, skipped, versions };
   }
   async playlistGet(id: number): Promise<PlaylistDto> { return clone(this.#pl(id)); }
   async playlistRemoveEntry(entryId: number): Promise<RemovedEntryDto> {
@@ -232,12 +250,14 @@ export class MockLibrary implements LibraryBackend {
     const [e] = p.entries.splice(position, 1);
     p.updatedAt = this.#now();
     this.#changed();
-    return { playlistId: p.id, position, track: e!.track };
+    return { playlistId: p.id, entryId, position, track: e!.track, addedAt: e!.addedAt };
   }
   async playlistRestoreEntry(r: RemovedEntryDto) {
     const p = this.#pl(r.playlistId);
-    const entryId = this.#nextEntry++;
-    p.entries.splice(Math.min(r.position, p.entries.length), 0, { entryId, track: clone(r.track) });
+    // Its own id back, unless another entry has it by now.
+    const taken = this.#playlists.some((x) => x.entries.some((e) => e.entryId === r.entryId));
+    const entryId = taken ? this.#nextEntry++ : r.entryId;
+    p.entries.splice(Math.min(r.position, p.entries.length), 0, { entryId, track: clone(r.track), addedAt: r.addedAt });
     p.updatedAt = this.#now();
     this.#changed();
     return entryId;
@@ -250,6 +270,17 @@ export class MockLibrary implements LibraryBackend {
     p.entries.splice(Math.min(to, p.entries.length), 0, e!);
     p.updatedAt = this.#now();
     this.#changed();
+  }
+
+  async playlistSetOrder(id: number, entryIds: number[]): Promise<number[]> {
+    const p = this.#pl(id);
+    const before = p.entries.map((e) => e.entryId);
+    const byId = new Map(p.entries.map((e) => [e.entryId, e]));
+    const order = [...new Set([...entryIds, ...before])].filter((e) => byId.has(e));
+    p.entries = order.map((e) => byId.get(e)!);
+    p.updatedAt = this.#now();
+    this.#changed();
+    return before;
   }
 
   /** The mock's songs (demo songs, standing in for YouTube ones) already carry their covers: each is checked, none changes. */

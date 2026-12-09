@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::{ChartCountry, ExploreShelf, SearchFilter, SearchItem, TrackAlbum};
+use pyxee_core::recording::recording_title;
 use std::collections::HashSet;
 
 fn text_run(t: &str) -> Value {

@@ -851,6 +851,9 @@ pub struct PlaylistEntryDto {
     #[ts(type = "number")]
     pub entry_id: i64,
     pub track: TrackDto,
+    /// When it was put in the playlist (ms since 1970); `null` for entries older than that record.
+    #[ts(type = "number | null")]
+    pub added_at: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -879,7 +882,7 @@ pub struct PlaylistSnapshotDto {
     pub created_at: i64,
     #[ts(type = "number")]
     pub updated_at: i64,
-    pub tracks: Vec<TrackDto>,
+    pub entries: Vec<PlaylistEntryDto>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -889,8 +892,12 @@ pub struct RemovedEntryDto {
     #[ts(type = "number")]
     pub playlist_id: i64,
     #[ts(type = "number")]
+    pub entry_id: i64,
+    #[ts(type = "number")]
     pub position: usize,
     pub track: TrackDto,
+    #[ts(type = "number | null")]
+    pub added_at: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -901,6 +908,8 @@ pub struct AddResultDto {
     pub added: usize,
     #[ts(type = "number")]
     pub skipped: usize,
+    /// Titles of added songs that look like another version of one the playlist already holds.
+    pub versions: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]

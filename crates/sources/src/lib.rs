@@ -227,8 +227,8 @@ pub struct ArtistInfo {
     pub station: Option<String>,
 }
 
-/// What search shows when it does not know the artist (same text as `pyxee_core::UNKNOWN_ARTIST`).
-pub const UNKNOWN_ARTIST: &str = "Unknown artist";
+/// What search shows when it does not know the artist.
+pub const UNKNOWN_ARTIST: &str = pyxee_core::UNKNOWN_ARTIST;
 
 /// A directly playable stream.
 #[derive(Debug, Clone, PartialEq, Default)]

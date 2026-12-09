@@ -30,8 +30,30 @@ describe('MockLibrary follows the Rust library rules', () => {
   it('adding skips songs already present and reports it', async () => {
     const l = new MockLibrary();
     const id = await l.playlistCreate('P', [t('a')]);
-    expect(await l.playlistAdd(id, [t('a'), t('b'), t('b'), t('c')])).toEqual({ added: 2, skipped: 2 });
+    expect(await l.playlistAdd(id, [t('a'), t('b'), t('b'), t('c')])).toEqual({ added: 2, skipped: 2, versions: [] });
     expect(await titles(l, id)).toEqual(['Title a', 'Title b', 'Title c']);
+  });
+
+  it('names an added song that looks like another version of one already there', async () => {
+    const l = new MockLibrary();
+    const song = { key: 'yt:s', title: 'A Thousand Miles', artist: 'Vanessa Carlton', durationMs: null, thumbnail: null };
+    const id = await l.playlistCreate('P', [song]);
+    const video = { ...song, key: 'yt:v', title: 'Vanessa Carlton - A Thousand Miles (Official Video)', artist: 'VanessaCarltonVEVO' };
+    const other = { ...song, key: 'yt:o', title: 'White Houses' };
+    expect((await l.playlistAdd(id, [video, other])).versions).toEqual([video.title]);
+  });
+
+  it('takes a new order, gives back the old one, and Undo of a removal keeps the entry as it was', async () => {
+    const l = new MockLibrary();
+    const id = await l.playlistCreate('P', [t('a'), t('b'), t('c')]);
+    const before = (await l.playlistGet(id)).entries;
+    const ids = before.map((e) => e.entryId);
+    expect(await l.playlistSetOrder(id, [ids[2]!, 999, ids[0]!])).toEqual(ids);
+    expect(await titles(l, id)).toEqual(['Title c', 'Title a', 'Title b']);
+    await l.playlistSetOrder(id, ids);
+    const removed = await l.playlistRemoveEntry(ids[1]!);
+    expect(await l.playlistRestoreEntry(removed)).toBe(ids[1]);
+    expect((await l.playlistGet(id)).entries).toEqual(before);
   });
 
   it('deleting a playlist returns a snapshot that restores it exactly', async () => {

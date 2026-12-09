@@ -3453,6 +3453,7 @@ dependencies = [
  "base64 0.23.1",
  "lofty",
  "log",
+ "pyxee-core",
  "pyxee-net",
  "serde",
  "serde_json",

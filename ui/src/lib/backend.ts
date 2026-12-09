@@ -62,6 +62,8 @@ export interface LibraryBackend {
   playlistRemoveEntry(entryId: number): Promise<RemovedEntryDto>;
   playlistRestoreEntry(removed: RemovedEntryDto): Promise<number>;
   playlistMoveEntry(entryId: number, to: number): Promise<void>;
+  /** Puts a playlist in the order given (a sort, or its Undo); resolves to the order it had. */
+  playlistSetOrder(id: number, entryIds: number[]): Promise<number[]>;
   historyGet(limit: number): Promise<HistoryItemDto[]>;
   historyClear(): Promise<HistoryItemDto[]>;
   /** Gives every saved YouTube song the cover of the artist's own release, one song at a time (it can take a while). */
@@ -373,6 +375,7 @@ export async function tauriBackend(): Promise<Backend> {
     playlistRemoveEntry: (entryId) => invoke<RemovedEntryDto>('playlist_remove_entry', { entryId }),
     playlistRestoreEntry: (removed) => invoke<number>('playlist_restore_entry', { removed }),
     playlistMoveEntry: (entryId, to) => invoke<void>('playlist_move_entry', { entryId, to }),
+    playlistSetOrder: (id, entryIds) => invoke<number[]>('playlist_set_order', { id, entryIds }),
     historyGet: (limit) => invoke<HistoryItemDto[]>('history_get', { limit }),
     historyClear: () => invoke<HistoryItemDto[]>('history_clear'),
     libraryRefreshCovers: () => invoke<CoverRefreshDto>('library_refresh_covers'),

@@ -5,6 +5,7 @@ pub mod heard;
 pub mod history;
 pub mod player;
 pub mod queue;
+pub mod recording;
 pub mod track;
 
 pub use heard::{Heard, HeardTracker};

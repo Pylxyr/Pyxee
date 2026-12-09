@@ -11,8 +11,14 @@
   import { focusNeighbour } from '$lib/focus';
   import { markListChange } from '$lib/motion';
   import { flipList } from '$lib/flip';
+  import { popupMenus } from '$lib/menu';
+  import type { PopupPoint } from '$lib/popup';
+  import { SORTS, sortedEntryIds, type PlaylistSort } from '$lib/playlist-sort';
   import type { PlaylistDto } from '$lib/bindings/PlaylistDto';
   import Button from '../components/Button.svelte';
+  import ContextMenu from '../components/ContextMenu.svelte';
+  import MenuItem from '../components/MenuItem.svelte';
+  import Sheet from '../components/Sheet.svelte';
   import EditableRow from '../components/EditableRow.svelte';
   import EmptyState from '../components/EmptyState.svelte';
   import Icon from '../components/Icon.svelte';
@@ -98,6 +104,32 @@
     if (!pl || to < 0 || to >= pl.entries.length) return;
     library.backend!.playlistMoveEntry(entryId, to).catch((e) => snackbar.push(messageOf(e)));
   }
+
+  /** Sort: a pop-up under the button in a wide window with a mouse, the in-page sheet elsewhere. */
+  let sortMenu = $state<{ at: PopupPoint | null; opener: HTMLElement } | null>(null);
+  function openSort(ev: MouseEvent) {
+    const button = ev.currentTarget as HTMLElement;
+    const r = button.getBoundingClientRect();
+    sortMenu = { at: popupMenus() ? { x: r.right, y: r.bottom + 4, align: 'end' } : null, opener: button };
+  }
+
+  /** Puts the playlist in that order for good (it is the playlist's order from then on), with Undo. */
+  async function sortBy(by: PlaylistSort) {
+    sortMenu = null;
+    const p = pl;
+    const sort = SORTS.find((x) => x.by === by)!;
+    if (!p) return;
+    const ids = sortedEntryIds(p.entries, by);
+    if (ids.every((id, i) => id === p.entries[i]?.entryId)) return void snackbar.push(`Already sorted ${sort.done}`);
+    const b = library.backend!;
+    try {
+      const before = await b.playlistSetOrder(p.id, ids);
+      snackbar.push(`Sorted ${sort.done}`, { action: { label: 'Undo', run: () => void b.playlistSetOrder(p.id, before).catch((e) => snackbar.push(messageOf(e))) } });
+    } catch (e) {
+      snackbar.push(messageOf(e));
+    }
+  }
+
   const overOf = (id: number, i: number): 'above' | 'below' | null =>
     drag && drag.to === i && drag.id !== id ? (drag.to < drag.from ? 'above' : 'below') : null;
 </script>
@@ -112,6 +144,7 @@
         {#snippet actions()}
           <Button variant="primary" disabled={tracks.length === 0} onclick={() => play(false)}>Play</Button>
           <Button disabled={tracks.length === 0} onclick={() => play(true)}>Shuffle</Button>
+          <Button disabled={tracks.length < 2} aria-haspopup="menu" aria-expanded={sortMenu !== null} onclick={openSort} data-testid="playlist-sort">Sort</Button>
           <Button onclick={rename}>Rename</Button>
           <Button disabled={tracks.length === 0} onclick={exportFile}>Export</Button>
           <Button onclick={remove}>Delete</Button>
@@ -173,3 +206,17 @@
     {/if}
   {/if}
 </ScrollPage>
+
+{#if sortMenu?.at}
+  <ContextMenu at={sortMenu.at} label="Sort by" opener={sortMenu.opener} onclose={() => (sortMenu = null)} testid="sort-menu">
+    {#each SORTS as s (s.by)}
+      <button class="ctx-item" role="menuitem" onclick={() => void sortBy(s.by)}><span class="ctx-gap"></span><span>{s.label}</span></button>
+    {/each}
+  </ContextMenu>
+{:else}
+  <Sheet open={sortMenu !== null} title="Sort by" returnFocus={sortMenu?.opener ?? null} onclose={() => (sortMenu = null)}>
+    {#each SORTS as s (s.by)}
+      <MenuItem onclick={() => void sortBy(s.by)}>{s.label}</MenuItem>
+    {/each}
+  </Sheet>
+{/if}

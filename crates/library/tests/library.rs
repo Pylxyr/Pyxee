@@ -294,6 +294,92 @@ fn moving_entries_matches_dragging_in_a_list() {
 }
 
 #[test]
+fn entries_keep_when_they_were_added_and_undo_gives_back_their_ids_and_times() {
+    let mut l = lib();
+    let id = l.create_playlist("P", &[t("a"), t("b")], 10).unwrap();
+    l.add_to_playlist(id, &[t("c")], 20).unwrap();
+    let before = l.playlist(id).unwrap().entries;
+    let added: Vec<_> = before.iter().map(|e| e.added_at).collect();
+    assert_eq!(added, [Some(10), Some(10), Some(20)]);
+    // A removed entry comes back as itself.
+    let removed = l.remove_entry(before[1].entry_id, 30).unwrap();
+    l.restore_entry(&removed, 31).unwrap();
+    assert_eq!(l.playlist(id).unwrap().entries, before);
+    // So does a deleted playlist.
+    let snap = l.delete_playlist(id).unwrap();
+    l.restore_playlist(&snap).unwrap();
+    assert_eq!(l.playlist(id).unwrap().entries, before);
+    // A song first put in a playlist came into the library then.
+    let saved = l.saved_songs().unwrap();
+    assert_eq!(saved[0].track.key, "yt:c");
+    assert_eq!(saved[0].added_at, 20);
+}
+
+#[test]
+fn an_entry_id_taken_meanwhile_is_not_reused_on_undo() {
+    let mut l = lib();
+    let id = l.create_playlist("P", &[t("a")], 1).unwrap();
+    let a = l.playlist(id).unwrap().entries[0].clone();
+    let removed = l.remove_entry(a.entry_id, 2).unwrap();
+    l.restore_entry(&removed, 3).unwrap();
+    // Undo pressed twice: the second copy gets an id of its own.
+    let again = l.restore_entry(&removed, 4).unwrap();
+    assert_ne!(again, a.entry_id);
+    assert_eq!(titles(&l, id), ["Title a", "Title a"]);
+}
+
+#[test]
+fn a_playlist_takes_a_new_order_and_gives_back_the_old_one() {
+    let mut l = lib();
+    let id = l
+        .create_playlist("P", &[t("a"), t("b"), t("c"), t("d")], 1)
+        .unwrap();
+    let ids: Vec<i64> = l
+        .playlist(id)
+        .unwrap()
+        .entries
+        .iter()
+        .map(|e| e.entry_id)
+        .collect();
+    let old = l
+        .set_playlist_order(id, &[ids[3], ids[1], 999, ids[3], ids[0]], 2)
+        .unwrap();
+    assert_eq!(old, ids);
+    // Unknown and repeated ids are passed over; the one left out follows.
+    assert_eq!(titles(&l, id), ["Title d", "Title b", "Title a", "Title c"]);
+    assert_eq!(l.playlist(id).unwrap().updated_at, 2);
+    l.set_playlist_order(id, &old, 3).unwrap();
+    assert_eq!(titles(&l, id), ["Title a", "Title b", "Title c", "Title d"]);
+    // Positions stay usable for the edits that rely on them.
+    let d = l.playlist(id).unwrap().entries[3].entry_id;
+    l.move_entry(d, 0, 4).unwrap();
+    assert_eq!(titles(&l, id), ["Title d", "Title a", "Title b", "Title c"]);
+    assert!(matches!(
+        l.set_playlist_order(999, &[], 5),
+        Err(LibraryError::NotFound(_))
+    ));
+}
+
+#[test]
+fn adding_another_version_of_a_song_is_named_but_still_added() {
+    let mut l = lib();
+    let song = Track::new("yt:song", "A Thousand Miles", "Vanessa Carlton");
+    let id = l.create_playlist("P", &[song], 1).unwrap();
+    let video = Track::new(
+        "yt:video",
+        "Vanessa Carlton - A Thousand Miles (Official Video)",
+        "VanessaCarltonVEVO",
+    );
+    let live = Track::new("yt:live", "A Thousand Miles (Live)", "Vanessa Carlton");
+    let r = l.add_to_playlist(id, &[video.clone(), live], 2).unwrap();
+    assert_eq!(r.added, 2);
+    assert_eq!(r.versions, std::slice::from_ref(&video.title));
+    // The same listing again is a repeat, not a version.
+    let r = l.add_to_playlist(id, &[video], 3).unwrap();
+    assert_eq!((r.added, r.skipped, r.versions.len()), (0, 1, 0));
+}
+
+#[test]
 fn positions_stay_contiguous_after_many_edits() {
     let mut l = lib();
     let id = l
@@ -547,7 +633,8 @@ fn a_version_1_library_gains_the_history_index_and_keeps_its_data() {
         let raw = rusqlite::Connection::open(&path).unwrap();
         raw.execute_batch(
             "DROP INDEX idx_history_track;
-             ALTER TABLE tracks DROP COLUMN album; ALTER TABLE tracks DROP COLUMN album_id;",
+             ALTER TABLE tracks DROP COLUMN album; ALTER TABLE tracks DROP COLUMN album_id;
+             ALTER TABLE playlist_entries DROP COLUMN added_at;",
         )
         .unwrap();
         raw.pragma_update(None, "user_version", 1).unwrap();
@@ -559,7 +646,7 @@ fn a_version_1_library_gains_the_history_index_and_keeps_its_data() {
     let v: i64 = raw
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(v, 3);
+    assert_eq!(v, 4);
     let n: i64 = raw
         .query_row(
             "SELECT COUNT(*) FROM sqlite_master WHERE name = 'idx_history_track'",
@@ -652,7 +739,8 @@ fn a_version_2_library_gains_albums_and_keeps_its_songs() {
         // What 0.9.4 wrote: version 2, no album columns.
         let raw = rusqlite::Connection::open(&path).unwrap();
         raw.execute_batch(
-            "ALTER TABLE tracks DROP COLUMN album; ALTER TABLE tracks DROP COLUMN album_id;",
+            "ALTER TABLE tracks DROP COLUMN album; ALTER TABLE tracks DROP COLUMN album_id;
+             ALTER TABLE playlist_entries DROP COLUMN added_at;",
         )
         .unwrap();
         raw.pragma_update(None, "user_version", 2).unwrap();

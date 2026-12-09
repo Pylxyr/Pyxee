@@ -425,6 +425,16 @@ pub fn playlist_move_entry(app: AppHandle, entry_id: i64, to: usize) -> Result<(
     with_library(&app, |l| l.move_entry(entry_id, to, now_ms()))
 }
 
+/// Puts a playlist in the order the page sorted it to (or back, for Undo); returns the order it had.
+#[tauri::command(async)]
+pub fn playlist_set_order(
+    app: AppHandle,
+    id: i64,
+    entry_ids: Vec<i64>,
+) -> Result<Vec<i64>, String> {
+    with_library(&app, |l| l.set_playlist_order(id, &entry_ids, now_ms()))
+}
+
 #[tauri::command(async)]
 pub fn history_get(state: State<AppState>, limit: usize) -> Result<Vec<HistoryItemDto>, String> {
     read_library(&state, |l| l.history(limit))

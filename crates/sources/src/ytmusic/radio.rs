@@ -5,6 +5,7 @@ use super::{
     collect_keys, plain_video_id, post, radio_body, runs_in, segments, station_body,
 };
 use crate::{SearchItem, SourceError, TrackInfo, UNKNOWN_ARTIST};
+use pyxee_core::recording::{is_reading_of, readings};
 use serde_json::Value;
 use std::collections::HashSet;
 use std::time::SystemTime;
@@ -131,124 +132,15 @@ pub fn song_in_radio(body: &str, id: &str) -> Result<Option<TrackInfo>, SourceEr
     Ok(None)
 }
 
-/// Words in a video's title that say what kind of video it is, not which recording: a bracketed part or a trailing
-/// "- ..." made only of these is dropped before titles are compared. "Live", "acoustic", "remix", "cover" and the like
-/// are not among them, so a live video is never taken for the studio song.
-pub(super) const VIDEO_WORDS: &[&str] = &[
-    "official",
-    "music",
-    "video",
-    "audio",
-    "lyric",
-    "lyrics",
-    "visualizer",
-    "visualiser",
-    "mv",
-    "hd",
-    "hq",
-    "4k",
-    "4k60",
-    "remastered",
-    "remaster",
-    "explicit",
-    "clean",
-    "version",
-    "full",
-    "with",
-];
-
-/// A bracketed part that only says what kind of video it is ("(Official Video)", "[Lyrics]") or who features ("(feat.
-/// X)", "(ft. X)"): dropped from both titles, since song titles carry the featuring in some places and not others.
-pub(super) fn is_video_note(inner: &str) -> bool {
-    let words = plain_words(inner);
-    let mut parts = words.split(' ').filter(|w| !w.is_empty());
-    let Some(first) = parts.clone().next() else {
-        return true;
-    };
-    matches!(first, "feat" | "ft" | "featuring") || parts.all(|w| VIDEO_WORDS.contains(&w))
-}
-
-/// A title reduced to what names the recording: video notes dropped (see `is_video_note`), then `plain_words`.
-pub(super) fn recording_title(title: &str) -> String {
-    let mut kept = String::new();
-    let mut rest = title;
-    while let Some(open) = rest.find(['(', '[']) {
-        let close_char = if rest[open..].starts_with('(') {
-            ')'
-        } else {
-            ']'
-        };
-        let Some(len) = rest[open..].find(close_char) else {
-            break;
-        };
-        kept.push_str(&rest[..open]);
-        let inner = &rest[open + 1..open + len];
-        if !is_video_note(inner) {
-            kept.push(' ');
-            kept.push_str(inner);
-            kept.push(' ');
-        }
-        rest = &rest[open + len + 1..];
-    }
-    kept.push_str(rest);
-    // A bracket that is never closed is just a character: what follows it still names the recording.
-    let mut title = kept.replace(['(', '['], " ");
-    for sep in [" | ", " - "] {
-        if let Some(at) = title.rfind(sep)
-            && is_video_note(&title[at + sep.len()..])
-        {
-            title.truncate(at);
-        }
-    }
-    plain_words(&title)
-}
-
-/// A title or name reduced to what tells songs apart: lower case, letters and digits, no bracketed additions.
-pub(super) fn plain_words(text: &str) -> String {
-    let mut out = String::new();
-    let mut depth = 0u32;
-    for c in text.chars() {
-        match c {
-            '(' | '[' => depth += 1,
-            ')' | ']' => depth = depth.saturating_sub(1),
-            _ if depth > 0 => {}
-            c if c.is_alphanumeric() => out.extend(c.to_lowercase()),
-            _ => {
-                if !out.ends_with(' ') && !out.is_empty() {
-                    out.push(' ');
-                }
-            }
-        }
-    }
-    out.trim_end().to_string()
-}
-
 /// The first song in `items` that is the recording `title` by `artist`: the same title once video notes are dropped,
 /// and an artist that names the same person or band. An upload's "Artist - Title" is read both ways (its channel is
 /// often not the artist). `None` when no song is that recording.
 #[must_use]
 pub fn matching_song(items: &[SearchItem], title: &str, artist: &str) -> Option<TrackInfo> {
-    let mut wanted: Vec<(String, String)> = Vec::new();
-    let artist_words = plain_words(artist);
-    if !artist_words.is_empty() && artist_words != plain_words(UNKNOWN_ARTIST) {
-        wanted.push((recording_title(title), artist_words));
-    }
-    if let Some((left, right)) = title.split_once(" - ") {
-        wanted.push((recording_title(right), plain_words(left)));
-    }
-    wanted.retain(|(t, a)| !t.is_empty() && !a.is_empty());
-    items.iter().find_map(|item| {
-        let SearchItem::Track(t) = item else {
-            return None;
-        };
-        let (theirs_title, theirs_artist) = (recording_title(&t.title), plain_words(&t.artist));
-        let same = wanted.iter().any(|(title, artist)| {
-            theirs_title == *title
-                && !theirs_artist.is_empty()
-                && (theirs_artist.contains(artist.as_str())
-                    || artist.contains(theirs_artist.as_str()))
-        });
-        same.then(|| t.clone())
+    let wanted = readings(title, artist);
+    items.iter().find_map(|item| match item {
+        SearchItem::Track(t) if is_reading_of(&wanted, &t.title, &t.artist) => Some(t.clone()),
+        _ => None,
     })
 }
 

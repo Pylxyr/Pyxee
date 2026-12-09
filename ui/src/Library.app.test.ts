@@ -162,6 +162,32 @@ describe('playlists', () => {
     expect((await mock.playlistGet(id)).entries).toHaveLength(2);
   });
 
+  it('Sort puts a playlist in title order for good, and Undo puts it back', async () => {
+    const id = await mock.playlistCreate('Mix', [PAPER, NEON]);
+    await openApp();
+    await go(/Library/);
+    await fireEvent.click(await screen.findByRole('tab', { name: 'Playlists' }));
+    await fireEvent.click(await screen.findByRole('button', { name: /^Mix/ }));
+    await fireEvent.click(await screen.findByRole('button', { name: 'Sort' }));
+    // A narrow window gets the sheet.
+    const sheet = await screen.findByRole('dialog', { name: 'Sort by' });
+    await fireEvent.click(within(sheet).getByRole('button', { name: 'Title' }));
+    const keys = async () => (await mock.playlistGet(id)).entries.map((e) => e.track.key);
+    await waitFor(async () => expect(await keys()).toEqual([NEON.key, PAPER.key]));
+    const note = snackbar.items.at(-1)!;
+    expect(note.message).toBe('Sorted by title');
+    note.action!.run();
+    await waitFor(async () => expect(await keys()).toEqual([PAPER.key, NEON.key]));
+  });
+
+  it('adding a video of a song the playlist holds says it may be there twice', async () => {
+    await mock.playlistCreate('Mix', [PAPER]);
+    library.ready = false;
+    await openApp();
+    await library.addToPlaylist(library.playlists[0]!, [{ ...PAPER, key: 'yt:paper-video', title: `${PAPER.title} (Official Video)` }]);
+    expect(snackbar.items.at(-1)?.message).toBe(`Added to Mix. "${PAPER.title} (Official Video)" may already be there in another version`);
+  });
+
   it('creating from the Library opens the new, empty playlist', async () => {
     await openApp();
     await go(/Library/);
