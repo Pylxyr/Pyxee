@@ -69,6 +69,10 @@ Windows 10 (22H2) or 11. Download `Pyxee_0.9.3_x64-setup.exe` from the [latest r
 > [!TIP]
 > The installer is not code-signed yet, so SmartScreen may warn you. Choose **More info**, then **Run anyway**.
 
+### Android
+
+Android 8.0 or later. Download `Pyxee-<version>-universal.apk` from the [latest release](https://github.com/Pylxyr/Pyxee/releases/latest) (or the smaller `arm64-v8a` one for most phones, `armeabi-v7a` for older 32-bit ones) and open it on the phone. Not in the Play Store. See [docs/android.md](docs/android.md).
+
 ### Linux
 
 Pyxee is built from source on your machine. On Arch Linux and CachyOS:
@@ -97,6 +101,7 @@ Pyxee is built with [Rust](https://www.rust-lang.org/), [Tauri](https://tauri.ap
 - [FFmpeg](https://ffmpeg.org) for decoding, [Signalsmith Stretch](https://github.com/Signalsmith-Audio/signalsmith-stretch) for tempo and pitch, and [ebur128](https://github.com/sdroege/ebur128) for loudness.
 - [LRCLIB](https://lrclib.net) for lyrics and [SponsorBlock](https://sponsor.ajay.app) for the skipped segments.
 - [yt-dlp](https://github.com/yt-dlp/yt-dlp), optional and not included.
+- On Android: [AndroidX Media3](https://github.com/androidx/media) for the media session and lock-screen controls, [AndroidX](https://developer.android.com/jetpack/androidx), and [rustls-platform-verifier](https://github.com/rustls/rustls-platform-verifier) for the phone's certificate store.
 - [Figtree](https://github.com/erikdkennedy/figtree) (SIL OFL 1.1) for headings, song titles and lyrics.
 - Ideas from [YumaPlayer](https://github.com/MuwMx/YumaPlayer) and [ArchiveTune](https://github.com/rukamori/ArchiveTune) (no code from either).
 

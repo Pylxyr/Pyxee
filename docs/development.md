@@ -24,7 +24,7 @@ installed if it does not match) and puts it in `crates/app/binaries`. Developmen
 in development builds too). To use your own copy instead, set `PYXEE_YTDLP` to its path, or put `yt-dlp.exe` next to the app.
 
 ### Optional settings (environment variables)
-**Developer builds only.** A release build has no Settings > Advanced, no `.env` file and ignores these variables (`vars_to_ignore` in `crates/app/src/main.rs` removes them at start), so the app always runs with its built-in defaults; `tauri dev` and other debug builds read them from the environment.
+**Developer builds only.** A release build has no Settings > Advanced, no `.env` file and ignores these variables (`vars_to_ignore` in `crates/app/src/lib.rs` removes them at start), so the app always runs with its built-in defaults; `tauri dev` and other debug builds read them from the environment.
 
 | Variable | Effect |
 |---|---|
@@ -139,7 +139,7 @@ release never overwrites newer data.
 ## Layout
 `crates/core` queue + state machine (no I/O) · `crates/audio` decode, resample, gapless, output · `crates/sources` yt-dlp, local ·
 `crates/library` SQLite library · `crates/net` HTTP defaults (certificate store, one retry for a stale connection) ·
-`crates/app` Tauri glue · `crates/spike` milestone 1 harness · `ui/` Svelte frontend · `xtask/` installer and portable builds (and the development yt-dlp download).
+`crates/app` Tauri glue (a library, `pyxee_app_lib`, with a thin desktop `main.rs`; `crates/app/gen/android` is the Android project) · `crates/spike` milestone 1 harness · `ui/` Svelte frontend · `xtask/` installer and portable builds (and the development yt-dlp download).
 Settings > Updates checks for a newer Pyxee (GitHub releases, installer checked against `SHA256SUMS.txt`) and installs or updates yt-dlp in place (checksum-verified,
 test-run, then swapped in; a failure changes nothing). A portable copy is updated by downloading the new zip instead.
 
@@ -151,6 +151,12 @@ that first in every run). The default run is the full one: formatting, clippy, e
 cannot run (no FFmpeg libraries, rate limited) is a failure, not a skip, and any FAIL gives a non-zero exit code. Options: `-Installer` (also builds and inspects the installer and the portable zip), `-Ci` (replays the release workflow's portable step the way a clean runner meets it, including MSYS2's first-ever login),
 `-UpdateYtdlp`, `-SelfTest` (only the redaction test), and, not recommended, `-SkipTests` / `-SkipLive` (a run with either does not prove the build), `-CookieFile <cookies.txt>`, `-CookieBrowser firefox`, `-Manual` (answer y/n for things to try in the
 app) and `-AnalyzeLog` (summarise the app's own log). Details: the comment block at the top of `scripts\check-windows.ps1`. To measure idle CPU, GPU and memory while Pyxee is hidden, see `docs/measuring.md`.
+
+## Android
+
+The phone app is built from the same workspace: see [android.md](android.md) for the toolchain, the build, the emulator
+checks and what is different on a phone. Desktop-only parts are behind `cfg(desktop)` (Tauri's own cfg) and the
+desktop target section of `crates/app/Cargo.toml`.
 
 ## Linux
 
