@@ -48,7 +48,10 @@ android-cli (SDK, project template, devices, AVD), agp-9-upgrade (AGP 9 DSL: `an
 - [x] FFI layer: `crates/ffi` → `libpyxee.so`; C ABI (for `dart:ffi`) and JNI (`dev.pyxee.engine.Native`) over one core: start / call by name (JSON) / next event / free. Bounded event queue that keeps the newest snapshot per kind. End-to-end test against the real runtime (simulated output)
 - [x] Kotlin DTOs generated from the Rust (`cargo xtask kotlin-dtos`, drift test); cross-language contract fixture from the real engine, decoded strictly in Kotlin tests
 - [x] FFmpeg for the NDK built on Windows (arm64, x86_64) via `cargo xtask ffmpeg --target`; `libpyxee.so` 16 KB-aligned (LOAD align 0x4000), libc++ linked statically (no `libc++_shared.so`)
-- [ ] Engine shape for a phone (service ownership, Doze, optimistic updates), audio backend decision (cpal/AAudio vs Oboe), architecture write-up
+- [x] Architecture write-up: ARCHITECTURE-ANDROID.md (one process; UI reads the engine, the MediaSession gets a SimpleBasePlayer adapter; position extrapolated for the session so no ticks; focus, noisy, routes, resumption, Doze)
+- [x] Audio backend: cpal 0.18 on AAudio kept (minSdk 26 has AAudio; Oboe's fallback moot); route changes verified on the phone (Bluetooth A2DP ↔ speaker, seamless, legacy-path reroute); a disconnecting stream now reopens instead of pausing
+- [ ] API 26 emulator check of AAudio (play, pause, seek, route) for early-8.0 AAudio bugs
+- [x] Engine log on Android: opt-in `logLevel` at start (debug builds: info), mirrored to logcat tag `pyxee`
 - [x] Every engine thread named within Linux's 15 bytes (`pyxee-engine`, `-load`, `-radio`, `-decode`, `-session`, `-sponsor`, `-prefetch`, `-sim`; `spawn_named` in runtime and audio)
 - [x] Position events only while something listens: `positionEvents {on}` gates them in the FFI queue; the Kotlin `Engine` follows `positionMs`'s collectors (off 2 s after the last); UI collects with the lifecycle. Phone, playing in background: 1.49 → 0.82–0.86 s CPU/min
 - [x] Native build per variant through the variant API (`CargoJniLibs`): each variant's jniLibs hold exactly the requested ABIs; the app filters its ABIs to the engine's
