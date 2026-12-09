@@ -74,6 +74,10 @@ Then add the repository secrets `PYXEE_ANDROID_KEYSTORE_BASE64` (the `.b64` file
 `PYXEE_ANDROID_KEYSTORE_PASSWORD`, `PYXEE_ANDROID_KEY_ALIAS` (`pyxee`) and `PYXEE_ANDROID_KEY_PASSWORD`. Without them,
 pushes to `android` still build APKs, signed with a throwaway debug key: they install, but one cannot update another.
 
+After setting or changing the secrets, run **Actions** -> **Check Android key**: in about a minute it says whether the
+key can sign, and if not, what is wrong (a password that does not open it, a base64 copy that is cut short, an alias
+that is not in it). The release build checks the same before it starts building.
+
 ## Checks
 
 - Every push: the desktop CI unchanged, Clippy for both Android targets, the Kotlin unit tests (audio-focus rules).

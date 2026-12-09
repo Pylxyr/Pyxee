@@ -77,7 +77,9 @@ class AndroidRelease(unittest.TestCase):
         self.assertIn("uses: ./.github/workflows/android-build.yml", job)
         self.assertIn("require_signing: true", job)
         self.assertIn("needs.version-guard.outputs.android == 'true'", job)
-        self.assertIn('if [ -z "$KEYSTORE_BASE64" ] && [ "$REQUIRE_KEY" = "true" ]; then', ANDROID_BUILD)
+        self.assertIn("run: scripts/android/release-key.sh --export", ANDROID_BUILD)
+        key = (ROOT / "scripts/android/release-key.sh").read_text(encoding="utf-8")
+        self.assertIn('if [ "${REQUIRE_KEY:-false}" = "true" ]; then', key)
         self.assertIn("needs: [version-guard, checks, build, android, tag]", RELEASE)
         ok = "(needs.android.result == 'success' || needs.android.result == 'skipped')"
         self.assertIn(ok, block(RELEASE, "tag:"))

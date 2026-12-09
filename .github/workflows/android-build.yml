@@ -102,6 +102,15 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+      # First, before the long build: a key that cannot be used fails here, at once, saying what is wrong with it.
+      - name: Release signing key
+        env:
+          REQUIRE_KEY: ${{ inputs.require_signing }}
+          KEYSTORE_BASE64: ${{ secrets.PYXEE_ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.PYXEE_ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.PYXEE_ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.PYXEE_ANDROID_KEY_PASSWORD }}
+        run: scripts/android/release-key.sh --export
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
         with:
           packages: ndk;${{ env.NDK_VERSION }}
@@ -137,30 +146,6 @@ jobs:
             eval "$(scripts/android/ndk-env.sh "$target")"
             cargo clippy --workspace --all-targets --locked --target "$target" -- -D warnings
           done
-      - name: Release signing key
-        env:
-          REQUIRE_KEY: ${{ inputs.require_signing }}
-          KEYSTORE_BASE64: ${{ secrets.PYXEE_ANDROID_KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.PYXEE_ANDROID_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.PYXEE_ANDROID_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.PYXEE_ANDROID_KEY_PASSWORD }}
-        run: |
-          if [ -z "$KEYSTORE_BASE64" ] && [ "$REQUIRE_KEY" = "true" ]; then
-            echo "::error::A release needs the PYXEE_ANDROID_KEYSTORE_BASE64, PYXEE_ANDROID_KEYSTORE_PASSWORD, PYXEE_ANDROID_KEY_ALIAS and PYXEE_ANDROID_KEY_PASSWORD secrets (docs/android.md, \"Signing\"). APKs signed with a throwaway key could never be updated in place, so none are published."
-            exit 1
-          fi
-          if [ -z "$KEYSTORE_BASE64" ]; then
-            echo "::notice::No release key in this repository: the APKs are signed with a throwaway debug key (installable, but they cannot update another build in place)."
-            exit 0
-          fi
-          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
-          keytool -list -keystore "$RUNNER_TEMP/release.jks" -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" > /dev/null
-          {
-            echo "PYXEE_ANDROID_KEYSTORE=$RUNNER_TEMP/release.jks"
-            echo "PYXEE_ANDROID_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
-            echo "PYXEE_ANDROID_KEY_ALIAS=$KEY_ALIAS"
-            echo "PYXEE_ANDROID_KEY_PASSWORD=$KEY_PASSWORD"
-          } >> "$GITHUB_ENV"
       - name: APKs (one per ABI, and universal)
         working-directory: crates/app
         run: |

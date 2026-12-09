@@ -1,0 +1,30 @@
+name: Check Android key
+
+# Checks the Android release key in the repository secrets (PYXEE_ANDROID_KEYSTORE_BASE64, _PASSWORD, _KEY_ALIAS,
+# _KEY_PASSWORD) in about a minute, without building anything, and says what is wrong with it if it cannot sign
+# (scripts/android/release-key.sh). Run it after setting or changing those secrets, before cutting a release.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  key:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Release signing key
+        env:
+          REQUIRE_KEY: true
+          KEYSTORE_BASE64: ${{ secrets.PYXEE_ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.PYXEE_ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.PYXEE_ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.PYXEE_ANDROID_KEY_PASSWORD }}
+        run: scripts/android/release-key.sh
