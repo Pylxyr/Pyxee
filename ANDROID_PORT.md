@@ -12,22 +12,25 @@ Status: `[x]` done, `[ ]` open, `[!]` blocked (reason given). Updated as the wor
 ## 1. Environment
 - [x] OS and shells checked (Windows 11 Pro 26300, PowerShell 5.1 + Git Bash; MSYS2 for FFmpeg); tools installed (listed below)
 - [x] Emulator acceleration checked: WHPX installed and usable (`emulator -accel-check`); no BIOS or Windows feature changed
-- [ ] Device identified (model, Android/HyperOS, ABI, SoC, screen, refresh rate)
+- [x] Device identified: POCO F7 Pro (24117RK2CG), HyperOS 4 (OS4.0) on Android 17 / API 37, Snapdragon SM8650, arm64-v8a, 4 KB pages, 1440×3200 at 120 Hz. Reached over wireless debugging (USB adb fails on this PC: connects, then "offline"); every adb install needs a tap on the phone
 - [x] Skills used: listed below
 
 ### Installed on this PC (user-level)
 | Tool | Version | Where |
 |---|---|---|
 | Android CLI (`android`) | 1.1.17123800 | `%LOCALAPPDATA%\AndroidCLI` (Google's installer) |
-| Android SDK: platform 37.0, build-tools 37.0.0, platform-tools, emulator, NDK 30.0.16248370, system images 36.1 (16 KB pages) and 37.0 | latest stable | `%LOCALAPPDATA%\Android\Sdk` (`ANDROID_HOME`, user variable) |
+| Android SDK: platforms 37.0 and 37.2 (current libraries need compile SDK 37.1+), build-tools 37.0.0, platform-tools, emulator, NDK 30.0.16248370, system images 36.1 (16 KB pages) and 37.0 | latest stable | `%LOCALAPPDATA%\Android\Sdk` (`ANDROID_HOME`, user variable) |
 | JDK (Eclipse Temurin) | 25.0.5.1+2 | `%LOCALAPPDATA%\Programs\jdk-25.0.5.1+2` (`JAVA_HOME`, user variable; zip checked against Adoptium's SHA-256) |
 | Gradle | 9.9.3 | wrapper, `%USERPROFILE%\.gradle` (checksum pinned in `gradle-wrapper.properties`) |
 | Rust targets | aarch64-linux-android, x86_64-linux-android | rustup (user) |
-| Flutter | 3.50.0 stable | `C:\devlutter` (was already there) |
+| Flutter | 3.50.2 stable (upgraded from 3.50.0; `flutter downgrade` undoes it) | `C:\dev\flutter` (was already there); used only for the bake-off |
+| Pillow (Python) | 13.0.0 | `pip install --user`: screenshot crops and side-by-sides |
+| trace_processor | Perfetto v59.1 | `%USERPROFILE%\.local\share\perfetto\prebuilts` (fetched by the android-profiler skill's pinned wrapper) |
+| AVD `medium_phone` | Android 16, Google Play, x86_64 | `%USERPROFILE%\.android\avd` (`android emulator create medium_phone`) |
 | User PATH additions | JDK `bin`, SDK `platform-tools` | user environment only |
 
 ### Skills used
-android-cli (SDK, project template, devices), agp-9-upgrade (AGP 9 DSL: `androidComponents.sdkComponents`, built-in Kotlin), pyxee-checks; to come: edge-to-edge, navigation-3, navigation-event, adaptive, jetpack-compose-performance, android-profiler, testing-setup, android-jni-security, android-intent-security, android-permissions-security, r8-analyzer, and the Flutter/Dart skills for the bake-off prototype.
+android-cli (SDK, project template, devices, AVD), agp-9-upgrade (AGP 9 DSL: `androidComponents.sdkComponents`, built-in Kotlin, variant API), android-profiler (Perfetto recording and trace_processor queries for the bake-off), pyxee-checks; to come: edge-to-edge, navigation-3, navigation-event, adaptive, jetpack-compose-performance, android-profiler, testing-setup, android-jni-security, android-intent-security, android-permissions-security, r8-analyzer, and the Flutter/Dart skills for the bake-off prototype.
 
 ## 2. Explore and Tauri decoupling
 - [x] Engine, sources, library, shell, app orchestration read; review findings confirmed or corrected
@@ -36,16 +39,20 @@ android-cli (SDK, project template, devices), agp-9-upgrade (AGP 9 DSL: `android
 - [x] CI: `cargo tree` of shared + FFI crates lists no `tauri*` (`scripts/check_tauri_free.py`)
 
 ## 3. Toolkit bake-off
-- [ ] Compose prototype (vertical slice) over the real engine
-- [ ] Flutter prototype (same slice) over the real engine
-- [ ] Measurements (frames, start, size, memory, battery proxy, build time, FFI, tests, integration effort, TalkBack)
-- [ ] Decision written; losing prototype discarded
+- [x] Compose prototype (vertical slice) over the real engine (`android/app/.../proto`)
+- [x] Flutter prototype (same slice) over the real engine (`dart:ffi` over the C ABI)
+- [x] Measurements on the phone and the emulator (frames via a toolkit-neutral SurfaceFlinger metric, start, size, memory, playback CPU as the battery proxy, build time, integration effort); FFI cost and TalkBack reasoned, not measured: see BAKEOFF.md
+- [x] Decision: **Jetpack Compose** (BAKEOFF.md); Flutter prototype discarded, its test app uninstalled from the phone
 
 ## 4. Architecture
 - [x] FFI layer: `crates/ffi` → `libpyxee.so`; C ABI (for `dart:ffi`) and JNI (`dev.pyxee.engine.Native`) over one core: start / call by name (JSON) / next event / free. Bounded event queue that keeps the newest snapshot per kind. End-to-end test against the real runtime (simulated output)
 - [x] Kotlin DTOs generated from the Rust (`cargo xtask kotlin-dtos`, drift test); cross-language contract fixture from the real engine, decoded strictly in Kotlin tests
 - [x] FFmpeg for the NDK built on Windows (arm64, x86_64) via `cargo xtask ffmpeg --target`; `libpyxee.so` 16 KB-aligned (LOAD align 0x4000), libc++ linked statically (no `libc++_shared.so`)
 - [ ] Engine shape for a phone (service ownership, Doze, optimistic updates), audio backend decision (cpal/AAudio vs Oboe), architecture write-up
+- [ ] Name every engine thread (unnamed Rust threads take the spawner's name: `DefaultDispatch` in traces)
+- [ ] Position events only while something listens; UI collects with the lifecycle (bake-off: 0.35 s/min of background CPU)
+- [x] Native build per variant through the variant API (`CargoJniLibs`): each variant's jniLibs hold exactly the requested ABIs; the app filters its ABIs to the engine's
+- [ ] Baseline Profile + startup profile (Macrobenchmark)
 - [ ] Lifecycle survival tests (adb) + `dumpsys media_session` / `dumpsys audio`
 
 ## 5. Platform work
@@ -67,6 +74,7 @@ android-cli (SDK, project template, devices), agp-9-upgrade (AGP 9 DSL: `android
 - [ ] Release workflow: signed APK(s), SHA256SUMS, signature, attestation
 - [ ] `bump_version.py` covers the Android version; monotonic versionCode
 - [ ] In-app update (opt-in), verify, hand-off to the installer
+- [ ] Android developer verification: register Pyxee's signing key so sideloaded installs need no "allow apps from unverified developers" (a 24-hour wait on the user's phone); confirm the current rules first. No Play Services involved
 - [ ] User docs: android.md, privacy.md, data-folder.md, README, linux.md fixes
 
 ## 8. Verification
