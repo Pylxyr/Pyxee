@@ -1,11 +1,10 @@
 <script lang="ts">
   import { songs } from '$lib/format';
-  import { onMount } from 'svelte';
   import { library } from '$lib/library.svelte';
   import { nav } from '$lib/nav.svelte';
   import { messageOf } from '$lib/backend';
   import { snackbar } from '$lib/snackbar.svelte';
-  import type { ProgressDto } from '$lib/bindings/ProgressDto';
+  import { importing } from '$lib/importing.svelte';
   import Button from './Button.svelte';
   import TaskProgress from './TaskProgress.svelte';
   import Sheet from './Sheet.svelte';
@@ -17,8 +16,8 @@
   let { open, onclose, onspotify }: { open: boolean; onclose: () => void; onspotify: () => void } = $props();
 
   let link = $state('');
-  let working = $state(false);
-  let progress = $state<ProgressDto | null>(null);
+  const working = $derived(importing.running);
+  const progress = $derived(importing.progress);
   let error = $state<string | null>(null);
 
   /** A Spotify link is answered with the way that works for Spotify: the listener's own Spotify app. */
@@ -31,32 +30,15 @@
     }
   });
 
-  onMount(() => {
-    let off = () => {};
-    let gone = false;
-    void library.backend?.onImportProgress((p) => {
-      if (working) progress = p;
-    }).then((f) => {
-      if (gone) f();
-      else off = f;
-    });
-    return () => {
-      gone = true;
-      off();
-    };
-  });
-
-
   async function run(e: SubmitEvent) {
     e.preventDefault();
     const backend = library.backend;
     const text = link.trim();
     if (!backend || working || !text) return;
-    working = true;
-    progress = null;
     error = null;
     try {
-      const made = await backend.playlistImportLink(text);
+      const made = await importing.run(() => backend.playlistImportLink(text));
+      if (!made) return;
       const left = made.skipped > 0 ? ` ${made.skipped} could not be found on YouTube Music.` : '';
       const stopped = made.stopped ? ` ${made.stopped}` : '';
       snackbar.push(`Imported “${made.name}” with ${songs(made.songs)}.${left}${stopped}`);
@@ -65,9 +47,6 @@
       nav.openPlaylist(made.id);
     } catch (err) {
       error = messageOf(err);
-    } finally {
-      working = false;
-      progress = null;
     }
   }
 </script>

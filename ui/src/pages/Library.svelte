@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
   import { library } from '$lib/library.svelte';
   import { nav, type LibraryTab } from '$lib/nav.svelte';
   import { player } from '$lib/player.svelte';
@@ -7,6 +6,7 @@
   import { messageOf } from '$lib/backend';
   import { newPlaylist, openPlaylistMenu } from '$lib/actions';
   import { coverRefresh } from '$lib/coverrefresh.svelte';
+  import { importing } from '$lib/importing.svelte';
   import { count, formatSpan, groupByDay, songs } from '$lib/format';
   import { coverColorsOf } from '$lib/covercolors.svelte';
   import { heroTones } from '$lib/color';
@@ -14,7 +14,6 @@
   import { reveal } from '$lib/motion';
   import { withKeys } from '$lib/keys';
   import type { HistoryItemDto } from '$lib/bindings/HistoryItemDto';
-  import type { ProgressDto } from '$lib/bindings/ProgressDto';
   import type { TrackDto } from '$lib/bindings/TrackDto';
   import Button from '../components/Button.svelte';
   import EmptyState from '../components/EmptyState.svelte';
@@ -72,23 +71,6 @@
   let spotifyOpen = $state(false);
   let linkOpen = $state(false);
 
-  /** How far the matching of an imported song list is; `null` when none is being matched. */
-  let importing = $state<ProgressDto | null>(null);
-
-  onMount(() => {
-    let off = () => {};
-    let gone = false;
-    // Any import reports here (a file's song list, a Spotify playlist): the last song matched ends it.
-    void library.backend?.onImportProgress((p) => (importing = p.done >= p.total ? null : p)).then((f) => {
-      if (gone) f();
-      else off = f;
-    });
-    return () => {
-      gone = true;
-      off();
-    };
-  });
-
   /**
    * Reads a playlist file or a song list chosen in the system's dialog into a new playlist, and opens it. A song list
    * (CSV, M3U, text) is matched song by song on YouTube Music, which takes a while for a long one. Closing the dialog
@@ -96,7 +78,7 @@
    */
   async function importPlaylist() {
     try {
-      const made = await library.backend!.playlistImport();
+      const made = await importing.run(() => library.backend!.playlistImport());
       if (!made) return;
       const left = made.skipped > 0 ? ` ${made.skipped} could not be found or used.` : '';
       const stopped = made.stopped ? ` It stopped early: ${made.stopped}` : '';
@@ -104,8 +86,6 @@
       nav.openPlaylist(made.id);
     } catch (e) {
       snackbar.push(messageOf(e));
-    } finally {
-      importing = null;
     }
   }
 
@@ -139,8 +119,8 @@
   {#if coverRefresh.running}
     <TaskProgress class="mb-4" label="Refreshing covers and albums" done={coverRefresh.progress?.done} total={coverRefresh.progress?.total ?? null} testid="cover-progress" />
   {/if}
-  {#if importing}
-    <TaskProgress class="mb-4" label="Finding the playlist's songs on YouTube Music" done={importing.done} total={importing.total} testid="import-progress" />
+  {#if importing.progress}
+    <TaskProgress class="mb-4" label="Finding the playlist's songs on YouTube Music" done={importing.progress.done} total={importing.progress.total} testid="import-progress" />
   {/if}
 
   {#if nav.libraryTab === 'liked'}
@@ -170,9 +150,9 @@
   {:else if nav.libraryTab === 'playlists'}
     <div class="toolbar">
       <Button variant="primary" onclick={newPlaylist}><Icon name="plus" size={18} />New playlist</Button>
-      <Button onclick={importPlaylist} disabled={importing !== null}>{importing ? `Matching ${importing.done} of ${importing.total}…` : 'Import playlist'}</Button>
-      <Button onclick={() => (linkOpen = true)} disabled={importing !== null}>From a link</Button>
-      <Button onclick={() => (spotifyOpen = true)} disabled={importing !== null}>From Spotify</Button>
+      <Button onclick={importPlaylist} disabled={importing.running}>{importing.progress ? `Matching ${importing.progress.done} of ${importing.progress.total}…` : 'Import playlist'}</Button>
+      <Button onclick={() => (linkOpen = true)} disabled={importing.running}>From a link</Button>
+      <Button onclick={() => (spotifyOpen = true)} disabled={importing.running}>From Spotify</Button>
     </div>
     <LinkImportSheet open={linkOpen} onclose={() => (linkOpen = false)} onspotify={() => (spotifyOpen = true)} />
     <SpotifyImportSheet open={spotifyOpen} onclose={() => (spotifyOpen = false)} />
