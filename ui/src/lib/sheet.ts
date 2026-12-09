@@ -2,6 +2,7 @@ import { tick } from 'svelte';
 import { nav } from './nav.svelte';
 import { player } from './player.svelte';
 import { prefersReducedMotion } from './motion';
+import { feel } from './haptics';
 import { linearEasing, rubber, settleOpen, SHEET_SPRING, simulateSpring, supportsLinearEasing, Velocity } from './spring';
 
 /**
@@ -26,8 +27,15 @@ const CLOSE_RADIUS = '24px 24px 0 0';
 /** Test seam: the clock the release speed is measured on. */
 export const sheetClock = { now: (): number => (typeof performance !== 'undefined' ? performance.now() : Date.now()) };
 
-/** Moves `el` to `to` (px from its open position) from `from`, by the spring that carries `velocity` px/s. Resolves when it is there. */
-export function settle(el: HTMLElement, from: number, to: number, velocity: number): Promise<void> {
+/** Moves `el` to `to` (px from its open position) from `from`, by the spring that carries `velocity` px/s. Resolves when it
+ *  is there. `alongside` gives other elements' keyframes (from, to) that run on the same spring (the page receding). */
+export function settle(
+  el: HTMLElement,
+  from: number,
+  to: number,
+  velocity: number,
+  alongside: { el: HTMLElement; frames: Keyframe[] }[] = [],
+): Promise<void> {
   const rest = () => {
     el.style.transform = `translateY(${to}px)`;
   };
@@ -37,19 +45,77 @@ export function settle(el: HTMLElement, from: number, to: number, velocity: numb
     return Promise.resolve();
   }
   const frames = [{ transform: `translateY(${from}px)` }, { transform: `translateY(${to}px)` }];
-  let a: Animation;
+  let timing: KeyframeAnimationOptions;
   if (supportsLinearEasing()) {
     const run = simulateSpring(SHEET_SPRING, velocity / dist);
-    a = el.animate(frames, { duration: run.duration, easing: linearEasing(run), fill: 'forwards' });
+    timing = { duration: run.duration, easing: linearEasing(run), fill: 'forwards' };
   } else {
-    a = el.animate(frames, { duration: 360, easing: 'cubic-bezier(0.2, 0.9, 0.3, 1)', fill: 'forwards' });
+    timing = { duration: 360, easing: 'cubic-bezier(0.2, 0.9, 0.3, 1)', fill: 'forwards' };
   }
+  const a = el.animate(frames, timing);
+  const others = alongside.map((o) => o.el.animate(o.frames, timing));
   const done = () => {
     rest();
     a.cancel();
+    for (const o of others) o.cancel();
   };
   return a.finished.then(done, done);
 }
+
+/**
+ * On a phone, the page behind Now Playing steps back while a hand (or the Back gesture) moves the sheet: it shrinks a
+ * little, rounds its corners and dims, so the sheet reads as a layer above it. `open` is how far the sheet is up, 0 to 1.
+ * Inline styles on the shell and the scrim, written once per move; nothing is left on them once the sheet is at rest.
+ */
+export const RECEDE_SCALE = 0.06;
+export const RECEDE_RADIUS = 28;
+export const RECEDE_DIM = 0.5;
+
+function recession(): { shell: HTMLElement; scrim: HTMLElement } | null {
+  if (typeof document === 'undefined' || document.documentElement.dataset.os !== 'android' || prefersReducedMotion()) return null;
+  const shell = document.querySelector<HTMLElement>('.shell');
+  const scrim = document.querySelector<HTMLElement>('.np-scrim');
+  return shell && scrim ? { shell, scrim } : null;
+}
+
+export function recedeFrames(open: number): { shell: Keyframe; scrim: Keyframe } {
+  const p = Math.min(1, Math.max(0, open));
+  return {
+    shell: { transform: `scale(${(1 - RECEDE_SCALE * p).toFixed(4)})`, borderRadius: `${(RECEDE_RADIUS * p).toFixed(1)}px` },
+    scrim: { opacity: (RECEDE_DIM * p).toFixed(3) },
+  };
+}
+
+function recede(open: number): void {
+  const r = recession();
+  if (!r) return;
+  const f = recedeFrames(open);
+  r.shell.style.transform = String(f.shell.transform);
+  r.shell.style.borderRadius = String(f.shell.borderRadius);
+  r.scrim.style.opacity = String(f.scrim.opacity);
+}
+
+function recedeAlongside(from: number, to: number): { el: HTMLElement; frames: Keyframe[] }[] {
+  const r = recession();
+  if (!r) return [];
+  const a = recedeFrames(from);
+  const b = recedeFrames(to);
+  return [
+    { el: r.shell, frames: [a.shell, b.shell] },
+    { el: r.scrim, frames: [a.scrim, b.scrim] },
+  ];
+}
+
+function clearRecession(): void {
+  const r = recession();
+  if (!r) return;
+  r.shell.style.transform = '';
+  r.shell.style.borderRadius = '';
+  r.scrim.style.opacity = '';
+}
+
+/** How far up the sheet is (0 closed, 1 open) at `offset` px below its open place in a sheet `size` px tall. */
+const openness = (offset: number, size: number) => (size > 0 ? 1 - offset / size : 1);
 
 type Mode = 'open' | 'close';
 
@@ -82,7 +148,10 @@ function attach(node: HTMLElement, mode: Mode): () => void {
   };
   const place = () => {
     offset = offsetFor(lastY);
-    if (sheet) sheet.style.transform = `translateY(${offset}px)`;
+    if (sheet) {
+      sheet.style.transform = `translateY(${offset}px)`;
+      recede(openness(offset, size));
+    }
   };
   const prepare = (el: HTMLElement) => {
     sheet = el;
@@ -177,10 +246,12 @@ function attach(node: HTMLElement, mode: Mode): () => void {
       void nav.endSheet(open);
       return;
     }
-    void settle(el, offset, open ? 0 : size, v).then(() => {
+    feel(open ? 'confirm' : 'tick');
+    void settle(el, offset, open ? 0 : size, v, recedeAlongside(openness(offset, size), open ? 1 : 0)).then(() => {
       el.style.willChange = '';
       el.style.borderRadius = '';
       el.style.transform = '';
+      clearRecession();
       void nav.endSheet(open);
     });
   };
@@ -218,4 +289,48 @@ export function openByDrag(node: HTMLElement) {
 /** Svelte action for Now Playing's root: pulled down by an element marked `data-sheet-grab` (its top, its cover), it closes. */
 export function dismissByDrag(node: HTMLElement) {
   return { destroy: attach(node, 'close') };
+}
+
+/**
+ * The system's Back gesture held over Now Playing (Android's predictive back): the sheet goes a little way down with the
+ * gesture's progress, the page behind it showing and stepping forward again. Let go, it either closes (the cover
+ * shrinking into the dock, as the close button does) or comes back up.
+ */
+export const BACK_PEEK = 0.14;
+let peek: { el: HTMLElement; size: number; offset: number } | null = null;
+
+/** Follows the gesture: `progress` 0 to 1. False when there is no Now Playing to move. */
+export function peekBack(progress: number): boolean {
+  if (!peek) {
+    if (!nav.nowPlayingOpen || nav.sheetBusy) return false;
+    const el = sheetEl();
+    if (!el) return false;
+    nav.npCovering = false; // the page behind is drawn again while it shows
+    el.style.willChange = 'transform';
+    el.style.borderRadius = CLOSE_RADIUS;
+    peek = { el, size: el.getBoundingClientRect().height || window.innerHeight, offset: 0 };
+  }
+  peek.offset = Math.min(1, Math.max(0, progress)) * BACK_PEEK * peek.size;
+  peek.el.style.transform = `translateY(${peek.offset}px)`;
+  recede(openness(peek.offset, peek.size));
+  return true;
+}
+
+/** The gesture is over: `commit` closes Now Playing from where it is, otherwise it settles back open. */
+export async function endPeek(commit: boolean): Promise<void> {
+  const p = peek;
+  peek = null;
+  if (commit) {
+    // The view transition takes its picture of the sheet where the gesture left it; the page's recession is cleared as
+    // the closed state is drawn, and the sheet's own styles leave with it.
+    nav.closeNowPlaying(undefined, clearRecession);
+    return;
+  }
+  if (!p) return;
+  await settle(p.el, p.offset, 0, 0, recedeAlongside(openness(p.offset, p.size), 1));
+  p.el.style.willChange = '';
+  p.el.style.borderRadius = '';
+  p.el.style.transform = '';
+  clearRecession();
+  nav.npCovering = nav.nowPlayingOpen;
 }

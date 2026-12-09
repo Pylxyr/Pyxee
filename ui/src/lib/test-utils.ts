@@ -47,6 +47,8 @@ export const noLibrary: LibraryBackend = {
 /** Diagnostics methods for test backends that do not care about them. */
 export const noDiagnostics = {
   setWindowTheme: async () => {},
+  setBackEnabled: async () => {},
+  haptic: async () => {},
   setWindowTint: async () => {},
   logInfo: async () => ({ dir: '', file: '', enabled: false, error: null }),
   openLogFolder: async () => {},

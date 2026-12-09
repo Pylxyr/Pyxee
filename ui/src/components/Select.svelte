@@ -5,6 +5,7 @@
 
 <script lang="ts">
   import Icon from './Icon.svelte';
+  import { layers } from '$lib/layers.svelte';
 
   /**
    * A drop-down drawn in the theme, in place of a native <select> (whose list Windows draws in its own grey). It is the
@@ -32,6 +33,9 @@
   const id = `select-${++next}`;
   const current = $derived(options.find((o) => o.value === value) ?? null);
   let open = $state(false);
+  $effect(() => {
+    if (open) return layers.push(() => hide());
+  });
   let active = $state(-1);
   let button = $state<HTMLButtonElement>();
   let list = $state<HTMLElement>();

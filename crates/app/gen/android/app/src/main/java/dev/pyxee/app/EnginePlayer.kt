@@ -53,7 +53,8 @@ class EnginePlayer(looper: Looper, private val onCommand: (Command) -> Unit) : S
         invalidateState()
     }
 
-    val isPlaying: Boolean get() = mirror?.state == "playing" || mirror?.state == "buffering"
+    /** Whether the engine is playing or about to (buffering): what audio focus is held for. */
+    val engineActive: Boolean get() = mirror?.state == "playing" || mirror?.state == "buffering"
 
     override fun getState(): State {
         val m = mirror ?: return State.Builder()

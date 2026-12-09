@@ -20,10 +20,17 @@ function initialOs(): Os {
  */
 export const platform = $state<{ os: Os }>({ os: initialOs() });
 
+/** The system on the root element (`data-os`), for the rules only a phone needs (app.css, "The phone"). */
+function markRoot(os: Os) {
+  if (typeof document !== 'undefined') document.documentElement.dataset.os = os;
+}
+markRoot(platform.os);
+
 export async function initPlatform(backend: Backend): Promise<void> {
   try {
     const os = await backend.platform();
     platform.os = os === 'windows' || os === 'linux' || os === 'android' ? os : 'other';
+    markRoot(platform.os);
   } catch {
     // Keep the guess.
   }

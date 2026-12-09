@@ -496,6 +496,10 @@ pub fn run() {
             #[cfg(desktop)]
             commands::open_release_page,
             commands::set_window_theme,
+            #[cfg(mobile)]
+            commands::set_back_enabled,
+            #[cfg(mobile)]
+            commands::haptic,
             #[cfg(desktop)]
             commands::set_window_tint,
             shell::commands::lyrics_get,

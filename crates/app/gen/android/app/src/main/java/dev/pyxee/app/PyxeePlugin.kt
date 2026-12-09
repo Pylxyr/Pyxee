@@ -10,8 +10,11 @@ import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.view.HapticFeedbackConstants
 import android.view.View
 import android.webkit.WebView
+import androidx.activity.BackEventCompat
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.ActivityResult
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
@@ -48,6 +51,16 @@ class WatchArgs {
 @InvokeArg
 class BarsArgs {
     var dark: Boolean? = null
+}
+
+@InvokeArg
+class BackArgs {
+    var enabled: Boolean = false
+}
+
+@InvokeArg
+class HapticArgs {
+    lateinit var kind: String
 }
 
 @InvokeArg
@@ -91,8 +104,40 @@ class PyxeePlugin(private val activity: Activity) : Plugin(activity) {
     private var webView: WebView? = null
     private var insetsScript: ScriptHandler? = null
 
+    /**
+     * The system's Back (the gesture or the button). Enabled only while the page has something to go back to (a sheet,
+     * Now Playing, an earlier page; the page says so with [setBack]), so that otherwise the system takes it and plays its
+     * own predictive animation back to the home screen. While the gesture is held its progress goes to the page, which
+     * previews what Back will do; the page then does it, or puts things back when the gesture is cancelled.
+     */
+    private val back = object : OnBackPressedCallback(false) {
+        override fun handleOnBackStarted(backEvent: BackEventCompat) = dispatchBack("start", backEvent)
+
+        override fun handleOnBackProgressed(backEvent: BackEventCompat) = dispatchBack("progress", backEvent)
+
+        override fun handleOnBackCancelled() = dispatchBack("cancel", null)
+
+        override fun handleOnBackPressed() = dispatchBack("back", null)
+    }
+
+    /** A `pyxee-back` event on the page's window: `{ phase, progress, edge }` (edge: `left`, `right` or `none`). */
+    private fun dispatchBack(phase: String, event: BackEventCompat?) {
+        val view = webView ?: return
+        val progress = event?.progress ?: if (phase == "back") 1f else 0f
+        val edge = when (event?.swipeEdge) {
+            BackEventCompat.EDGE_LEFT -> "left"
+            BackEventCompat.EDGE_RIGHT -> "right"
+            else -> "none"
+        }
+        view.evaluateJavascript(
+            "window.dispatchEvent(new CustomEvent('pyxee-back',{detail:{phase:'$phase',progress:$progress,edge:'$edge'}}))",
+            null,
+        )
+    }
+
     override fun load(webView: WebView) {
         this.webView = webView
+        (activity as AppCompatActivity).onBackPressedDispatcher.addCallback(activity, back)
         val root = activity.findViewById<View>(android.R.id.content)
         ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
             injectInsets(insets)
@@ -158,6 +203,39 @@ class PyxeePlugin(private val activity: Activity) : Plugin(activity) {
                 isAppearanceLightStatusBars = !dark
                 isAppearanceLightNavigationBars = !dark
             }
+            invoke.resolve()
+        }
+    }
+
+    /** Whether the page takes Back (see [back]). */
+    @Command
+    fun setBack(invoke: Invoke) {
+        val enabled = invoke.parseArgs(BackArgs::class.java).enabled
+        activity.runOnUiThread {
+            back.isEnabled = enabled
+            invoke.resolve()
+        }
+    }
+
+    /**
+     * A short tap of the vibration motor, as the system's own controls give one: `tick` (a step past a mark), `confirm`
+     * (a choice taken: a like, a sheet settling open), `reject` (a gesture let go without effect) and `press` (a long
+     * press). The system's "touch feedback" setting decides whether it is felt; no permission is needed.
+     */
+    @Command
+    fun haptic(invoke: Invoke) {
+        val constant = when (invoke.parseArgs(HapticArgs::class.java).kind) {
+            "tick" -> HapticFeedbackConstants.CLOCK_TICK
+            "confirm" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.VIRTUAL_KEY
+            "reject" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) HapticFeedbackConstants.REJECT else HapticFeedbackConstants.LONG_PRESS
+            "press" -> HapticFeedbackConstants.LONG_PRESS
+            else -> {
+                invoke.reject("Unknown haptic.")
+                return
+            }
+        }
+        activity.runOnUiThread {
+            (webView ?: activity.window.decorView).performHapticFeedback(constant)
             invoke.resolve()
         }
     }

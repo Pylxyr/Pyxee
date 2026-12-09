@@ -1077,8 +1077,10 @@ mod tests {
     #[test]
     fn the_ffmpeg_api_level_is_the_apps_minimum() {
         let gradle = include_str!("../../crates/app/gen/android/app/build.gradle.kts");
+        // Line by line: a Windows checkout may have turned the file's line ends into CRLF.
+        let wanted = format!("minSdk = {ANDROID_MIN_API}");
         assert!(
-            gradle.contains(&format!("minSdk = {ANDROID_MIN_API}\n")),
+            gradle.lines().any(|l| l.trim() == wanted),
             "minSdk in build.gradle.kts and ANDROID_MIN_API must agree"
         );
     }

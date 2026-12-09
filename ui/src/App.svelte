@@ -34,7 +34,9 @@
   import { startPerfIfEnabled } from '$lib/perf';
   import { initSeekMode } from '$lib/seekmode.svelte';
   import { look } from '$lib/look.svelte';
-  import { initPlatform, isPhone } from '$lib/platform.svelte';
+  import { initPlatform, isPhone, platform } from '$lib/platform.svelte';
+  import { watchSystemBack } from '$lib/systemback.svelte';
+  import { initHaptics } from '$lib/haptics';
   import { network } from '$lib/network.svelte';
   import Snackbar from './components/Snackbar.svelte';
   import TrackMenu from './components/TrackMenu.svelte';
@@ -74,6 +76,7 @@
     return watchUiScale(() => choice);
   });
 
+  let stopBack: (() => void) | null = null;
   onMount(() => {
     // A phone's app has no window to put in full screen or make small: the system owns the screen.
     if (hasOwnWindow() && !isPhone()) void tauriWindowControls().then((c) => (controls = c)).catch(() => {});
@@ -89,7 +92,11 @@
       void sleep.init(backend);
       if (__DEV_TOOLS__) void startPerfIfEnabled(backend);
       void initSeekMode(backend);
-      void initPlatform(backend);
+      initHaptics(backend);
+      // Android's Back: sheets, Now Playing, then the pages before (systemback.svelte.ts).
+      void initPlatform(backend).then(() => {
+        if (platform.os === 'android') stopBack = watchSystemBack(backend);
+      });
       void network.watchBackend(backend);
       void shellSettings.init(backend);
       void eq.init(backend);
@@ -105,6 +112,7 @@
       await player.init(backend);
       theme.backdrop = (await backend.windowInfo()).backdrop;
     })();
+    return () => stopBack?.();
   });
 
   // The volume lives in the UI preferences; the audio engine gets it at start-up and on every change.
@@ -303,6 +311,8 @@
   </div>
   {#if wide.current}<Stage lane={showLane} room={lane.current} {fullscreen} onfullscreen={toggleFullscreen} onmini={controls ? () => void backendRef?.miniToggle().catch(() => {}) : undefined} />{/if}
 </div>
+<!-- The dimming over the page while Now Playing is moved by hand on a phone (sheet.ts, "recession"). -->
+<div class="np-scrim" aria-hidden="true"></div>
 </div>
 
 <NowPlaying />

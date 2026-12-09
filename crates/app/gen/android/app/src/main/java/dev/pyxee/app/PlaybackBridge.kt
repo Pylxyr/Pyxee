@@ -196,7 +196,7 @@ object PlaybackBridge {
     private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
         main.post {
             if (change == AudioManager.AUDIOFOCUS_GAIN) hasFocus = true
-            runActions(focus.onFocusChange(change, player?.isPlaying == true))
+            runActions(focus.onFocusChange(change, player?.engineActive == true))
         }
     }
 

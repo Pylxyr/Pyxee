@@ -138,6 +138,10 @@ export class MockBackend extends MockLibrary implements Backend {
   /** The last window theme the UI asked for (`null` = follow the system), so tests can check it arrived. */
   windowTheme: 'dark' | 'light' | null | undefined = undefined;
   async setWindowTheme(theme: 'dark' | 'light' | null) { this.windowTheme = theme; }
+  backEnabled = false;
+  async setBackEnabled(enabled: boolean) { this.backEnabled = enabled; }
+  haptics: string[] = [];
+  async haptic(kind: 'tick' | 'confirm' | 'reject' | 'press') { this.haptics.push(kind); }
   /** The last native window tint the UI asked for (`null` = the system's), so tests can check it arrived. */
   windowTint: WindowTint | null | undefined = undefined;
   async setWindowTint(tint: WindowTint | null) { this.windowTint = tint; }

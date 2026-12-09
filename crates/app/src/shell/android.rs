@@ -285,6 +285,41 @@ pub fn set_bars(_app: &AppHandle, dark: Option<bool>) -> Result<(), String> {
 }
 
 #[derive(Serialize)]
+struct BackArgs {
+    enabled: bool,
+}
+
+/// Whether the page takes the system's Back (it has a sheet, Now Playing or an earlier page to go back to); otherwise
+/// the system takes it. Called from a worker thread.
+pub fn set_back(enabled: bool) -> Result<(), String> {
+    handle()?
+        .run_mobile_plugin::<()>("setBack", BackArgs { enabled })
+        .map_err(|e| e.to_string())
+}
+
+/// The kinds of vibration the page asks for (PyxeePlugin.haptic).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Haptic {
+    Tick,
+    Confirm,
+    Reject,
+    Press,
+}
+
+#[derive(Serialize)]
+struct HapticArgs {
+    kind: Haptic,
+}
+
+/// A short vibration, felt only when the system's touch feedback is on. Called from a worker thread.
+pub fn haptic(kind: Haptic) -> Result<(), String> {
+    handle()?
+        .run_mobile_plugin::<()>("haptic", HapticArgs { kind })
+        .map_err(|e| e.to_string())
+}
+
+#[derive(Serialize)]
 struct UrlArgs<'a> {
     url: &'a str,
 }
@@ -447,4 +482,26 @@ pub fn query_audio() -> Result<Vec<StoreSong>, String> {
         .run_mobile_plugin::<StoreSongs>("queryAudio", ())
         .map(|s| s.songs)
         .map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Haptic;
+
+    #[test]
+    fn haptics_are_named_as_the_kotlin_side_reads_them() {
+        for (kind, name) in [
+            (Haptic::Tick, "tick"),
+            (Haptic::Confirm, "confirm"),
+            (Haptic::Reject, "reject"),
+            (Haptic::Press, "press"),
+        ] {
+            assert_eq!(serde_json::to_string(&kind).unwrap(), format!("\"{name}\""));
+            assert_eq!(
+                serde_json::from_str::<Haptic>(&format!("\"{name}\"")).unwrap(),
+                kind
+            );
+        }
+        assert!(serde_json::from_str::<Haptic>("\"buzz\"").is_err());
+    }
 }

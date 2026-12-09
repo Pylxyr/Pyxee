@@ -13,6 +13,7 @@
   import { MOTION, motionMs, motionPx } from '$lib/motion';
   import IconButton from './IconButton.svelte';
   import { focusables } from '$lib/focus';
+  import { layers } from '$lib/layers.svelte';
 
   // `bottom` (the default) is a card that rises from the bottom, centred on wide windows. `left` and `right` are tabs
   // that slide in from that edge and take half of the window (all of it when the window is narrow); Settings uses
@@ -29,6 +30,11 @@
   // Before the sheet is drawn, so it never appears for a frame at the wrong height.
   $effect.pre(() => {
     if (open) z = 100 + ++opened;
+  });
+
+  // Android's Back closes the sheet on top (systemback.svelte.ts).
+  $effect(() => {
+    if (open) return layers.push(() => onclose());
   });
 
   $effect(() => {

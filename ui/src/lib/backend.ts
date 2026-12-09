@@ -116,6 +116,9 @@ export interface LibraryBackend {
 }
 
 /** Everything the UI needs from Rust. Implemented by Tauri at runtime and by a mock in the browser and in tests. */
+/** The vibrations a gesture can end with (Android). */
+export type Haptic = 'tick' | 'confirm' | 'reject' | 'press';
+
 export interface Backend extends LibraryBackend {
   getState(): Promise<PlayerStateDto>;
   dispatch(command: CommandDto): Promise<void>;
@@ -142,6 +145,10 @@ export interface Backend extends LibraryBackend {
   setYtdlp(on: boolean): Promise<void>;
   /** Makes the native window frame and backdrop follow the chosen theme; `null` follows the system again. */
   setWindowTheme(theme: 'dark' | 'light' | null): Promise<void>;
+  /** Android: whether the page takes the system's Back gesture (see systemback.svelte.ts). Not called elsewhere. */
+  setBackEnabled(enabled: boolean): Promise<void>;
+  /** Android: a short vibration (the system's touch-feedback setting decides whether it is felt). Not called elsewhere. */
+  haptic(kind: Haptic): Promise<void>;
   /** Colours the native window's border (and the Windows title bar) like the cover-tinted theme; `null` goes back to the system's. */
   setWindowTint(tint: WindowTint | null): Promise<void>;
   /** Where the log file is, for the Diagnostics section. */
@@ -307,6 +314,8 @@ export async function tauriBackend(): Promise<Backend> {
     setLevelTarget: (lufs) => invoke<void>('set_level_target', { lufs }),
     setYtdlp: (on) => invoke<void>('set_ytdlp', { on }),
     setWindowTheme: (theme) => invoke<void>('set_window_theme', { theme }).catch(() => {}),
+    setBackEnabled: (enabled) => invoke<void>('set_back_enabled', { enabled }),
+    haptic: (kind) => invoke<void>('haptic', { kind }),
     setWindowTint: (tint) =>
       invoke<void>('set_window_tint', {
         border: tint?.border ?? null,

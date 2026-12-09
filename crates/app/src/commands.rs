@@ -671,6 +671,24 @@ pub async fn set_window_theme(app: AppHandle, theme: Option<String>) -> Result<(
         .map_err(|e| e.to_string())?
 }
 
+/// Whether the page takes the system's Back gesture (see `shell::android::set_back`).
+#[cfg(mobile)]
+#[tauri::command]
+pub async fn set_back_enabled(enabled: bool) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || crate::shell::android::set_back(enabled))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// A short vibration for a gesture that has taken effect (see `shell::android::haptic`).
+#[cfg(mobile)]
+#[tauri::command]
+pub async fn haptic(kind: crate::shell::android::Haptic) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || crate::shell::android::haptic(kind))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 /// Colours the window's border (and the Windows title bar and its text) like the cover-tinted theme: `#rrggbb`
 /// values, or `None` to give a part back to the system.
 #[cfg(desktop)]
