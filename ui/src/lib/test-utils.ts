@@ -17,6 +17,7 @@ export const noLibrary: LibraryBackend = {
   playlistMoveEntry: async () => {},
   historyGet: async () => [],
   historyClear: async () => [],
+  libraryRefreshCovers: async () => ({ checked: 0, updated: 0, stopped: null }),
   historyRemove: async () => [],
   historyRestore: async () => {},
   homeGet: async () => ({ quickPicks: [], recent: [], likedCount: 0 }),

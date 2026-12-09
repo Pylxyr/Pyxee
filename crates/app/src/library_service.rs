@@ -87,6 +87,20 @@ impl LibraryService {
         })
     }
 
+    /// Every saved `YouTube` song, the most recently saved first (for refreshing their covers).
+    pub fn youtube_songs(&self) -> Res<Vec<Track>> {
+        self.lib.tracks_with_prefix("yt:").map_err(err)
+    }
+
+    /// Sets the cover of the saved song `key`; whether it changed.
+    pub fn set_cover(&mut self, key: &str, cover: &str) -> Res<bool> {
+        let r = self.lib.set_cover(key, cover).map_err(err);
+        if matches!(r, Ok(true)) {
+            self.revision += 1;
+        }
+        r
+    }
+
     pub fn set_liked(&mut self, t: &TrackDto, liked: bool, now: i64) -> Res<()> {
         let r = if liked {
             self.lib.like(&Track::from(t.clone()), now).map(drop)

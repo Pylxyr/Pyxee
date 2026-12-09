@@ -76,6 +76,45 @@ fn a_better_later_description_of_a_song_updates_it_without_losing_known_fields()
     assert!(got.thumbnail.is_some(), "kept the known artwork");
 }
 
+#[test]
+fn saved_youtube_songs_are_listed_newest_first_and_a_cover_can_be_replaced() {
+    let mut l = lib();
+    l.like(&t("a"), 1).unwrap();
+    l.record_play(&t("b"), 2).unwrap();
+    l.record_play(&Track::new("file:/music/c.flac", "c", "C"), 3)
+        .unwrap();
+    let keys: Vec<String> = l
+        .tracks_with_prefix("yt:")
+        .unwrap()
+        .into_iter()
+        .map(|t| t.key)
+        .collect();
+    assert_eq!(
+        keys,
+        ["yt:b", "yt:a"],
+        "only YouTube songs, the newest first"
+    );
+    assert!(
+        l.set_cover("yt:a", "https://lh3.googleusercontent.com/new")
+            .unwrap()
+    );
+    assert!(
+        !l.set_cover("yt:a", "https://lh3.googleusercontent.com/new")
+            .unwrap(),
+        "unchanged"
+    );
+    assert!(
+        !l.set_cover("yt:nothing", "https://x").unwrap(),
+        "an unknown song is not added"
+    );
+    assert_eq!(
+        l.liked().unwrap()[0].thumbnail.as_deref(),
+        Some("https://lh3.googleusercontent.com/new")
+    );
+    // A prefix is matched literally, not as a pattern.
+    assert_eq!(l.tracks_with_prefix("%").unwrap(), Vec::<Track>::new());
+}
+
 // ------------------------------------------------------------ playlists
 #[test]
 fn creating_a_playlist_keeps_the_given_order_and_repeats() {

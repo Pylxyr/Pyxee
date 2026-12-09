@@ -9,7 +9,7 @@ use crate::dto::{
 };
 use crate::sim::catalog;
 use crate::state::{AppState, now_ms, publish, with_library};
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 
 #[tauri::command]
 pub fn dispatch(app: AppHandle, command: CommandDto) {
@@ -406,6 +406,74 @@ pub fn playlist_move_entry(app: AppHandle, entry_id: i64, to: usize) -> Result<(
 #[tauri::command(async)]
 pub fn history_get(state: State<AppState>, limit: usize) -> Result<Vec<HistoryItemDto>, String> {
     read_library(&state, |l| l.history(limit))
+}
+
+/// Gives every saved `YouTube` song the cover of its song version, the artist's own release (see `crate::covers`), and
+/// the same cover to the songs in the queue. One song at a time; it stops early if `YouTube` Music asks Pyxee to slow
+/// down or the network is gone.
+#[tauri::command(async)]
+pub fn library_refresh_covers(app: AppHandle) -> Result<crate::dto::CoverRefreshDto, String> {
+    let state = app.state::<AppState>();
+    let songs = state
+        .library
+        .lock()
+        .map_err(|_| "The library is unavailable.".to_string())?
+        .youtube_songs()?;
+    let source = std::sync::Arc::clone(&state.source);
+    let done = crate::covers::refresh(&*source, &songs, crate::covers::PAUSE, |key, cover| {
+        state
+            .library
+            .lock()
+            .ok()
+            .and_then(|mut l| l.set_cover(key, cover).ok())
+            .unwrap_or(false)
+    });
+    log::info!(
+        "covers refreshed: {} of {} saved songs changed{}",
+        done.updated.len(),
+        done.checked,
+        done.stopped
+            .as_deref()
+            .map_or_default(|s| format!(", stopped: {s}"))
+    );
+    if !done.updated.is_empty() {
+        crate::state::emit_library(&app);
+        let covers: std::collections::HashMap<&str, &str> = done
+            .updated
+            .iter()
+            .map(|(k, c)| (k.as_str(), c.as_str()))
+            .collect();
+        publish(&app, |p| {
+            let changed: Vec<(pyxee_core::EntryId, pyxee_core::Track)> = p
+                .queue()
+                .entries()
+                .iter()
+                .filter_map(|e| {
+                    let cover = covers.get(e.track.key.as_str())?;
+                    let mut t = e.track.clone();
+                    t.thumbnail = Some((*cover).to_string());
+                    Some((e.id, t))
+                })
+                .collect();
+            changed
+                .into_iter()
+                .flat_map(|(id, t)| {
+                    p.engine(pyxee_core::EngineEvent::TrackDetails {
+                        id,
+                        details: pyxee_core::TrackDetails {
+                            version: Some(t),
+                            ..pyxee_core::TrackDetails::default()
+                        },
+                    })
+                })
+                .collect()
+        });
+    }
+    Ok(crate::dto::CoverRefreshDto {
+        checked: u32::try_from(done.checked).unwrap_or(u32::MAX),
+        updated: u32::try_from(done.updated.len()).unwrap_or(u32::MAX),
+        stopped: done.stopped,
+    })
 }
 
 #[tauri::command(async)]

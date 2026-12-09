@@ -1288,3 +1288,16 @@ impl From<&pyxee_sources::innertube::VideoStream> for VideoStreamDto {
         }
     }
 }
+
+/// What Library -> Refresh covers did.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct CoverRefreshDto {
+    /// Saved songs asked about.
+    pub checked: u32,
+    /// Saved songs whose cover changed.
+    pub updated: u32,
+    /// Why it stopped before the last song, if it did.
+    pub stopped: Option<String>,
+}

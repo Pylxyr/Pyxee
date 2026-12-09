@@ -6,6 +6,7 @@
   import { snackbar } from '$lib/snackbar.svelte';
   import { messageOf } from '$lib/backend';
   import { newPlaylist } from '$lib/actions';
+  import { coverRefreshMessage } from '$lib/covers';
   import { formatSpan, groupByDay } from '$lib/format';
   import { coverColorsOf } from '$lib/covercolors.svelte';
   import { heroTones } from '$lib/color';
@@ -107,6 +108,19 @@
     }
   }
 
+  let refreshingCovers = $state(false);
+  async function refreshCovers() {
+    if (refreshingCovers || !library.backend) return;
+    refreshingCovers = true;
+    try {
+      snackbar.push(coverRefreshMessage(await library.backend.libraryRefreshCovers()));
+    } catch (e) {
+      snackbar.push(messageOf(e));
+    } finally {
+      refreshingCovers = false;
+    }
+  }
+
   async function clearHistory() {
     try {
       const items = await library.backend!.historyClear();
@@ -148,6 +162,7 @@
           <div class="toolbar">
             <Button variant="primary" onclick={() => playAll(false)}><Icon name="play" size={16} fill />Play all</Button>
             <Button onclick={() => playAll(true)}><Icon name="shuffle" size={16} />Shuffle</Button>
+            <Button class="ml-auto" onclick={refreshCovers} disabled={refreshingCovers} aria-busy={refreshingCovers} title="Give every saved song the cover of the artist's own release">{refreshingCovers ? 'Refreshing covers…' : 'Refresh covers'}</Button>
           </div>
         </div>
       </div>
@@ -186,7 +201,8 @@
     {:else}
       <div class="toolbar">
         <span class="muted">{library.snapshot.historyCount} {library.snapshot.historyCount === 1 ? 'play' : 'plays'}</span>
-        <Button class="ml-auto" onclick={clearHistory}>Clear history</Button>
+        <Button class="ml-auto" onclick={refreshCovers} disabled={refreshingCovers} aria-busy={refreshingCovers} title="Give every saved song the cover of the artist's own release">{refreshingCovers ? 'Refreshing covers…' : 'Refresh covers'}</Button>
+        <Button onclick={clearHistory}>Clear history</Button>
       </div>
       <div class="diary">
         {#each days as g, gi (g.label)}

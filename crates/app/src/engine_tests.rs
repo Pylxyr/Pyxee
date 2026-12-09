@@ -1235,19 +1235,40 @@ fn a_song_saved_with_its_uploads_thumbnail_gets_its_album_art_back() {
 }
 
 #[test]
-fn a_song_listed_with_album_art_is_not_looked_up() {
-    let own = "https://lh3.googleusercontent.com/listed=w544-h544";
+fn a_song_from_a_compilation_plays_as_the_artists_own_release() {
+    // The entry is the song as a compilation lists it: real album art, but the compilation's.
+    let compilation = "https://lh3.googleusercontent.com/2000s-chill=w544-h544";
     let p = play_entry(
         "A Thousand Miles",
-        Some(own),
+        Some(compilation),
         Some(song_version("yt:songversion")),
     );
-    assert_eq!(p.asked.load(Ordering::SeqCst), 0);
     let entry = entry_now(&p.rig);
     assert_eq!(
         (entry.key.as_str(), entry.thumbnail.as_deref()),
-        ("yt:abcdefghijk", Some(own))
+        ("yt:songversion", Some(ALBUM_ART))
     );
+    assert_eq!(p.opened.lock().unwrap().as_slice(), ["yt:songversion"]);
+    assert_eq!(p.asked.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn a_song_from_a_folder_on_this_computer_is_never_looked_up() {
+    let asked = Arc::new(AtomicUsize::new(0));
+    let mut r = Rig::new(VersionSource {
+        inner: TestSource::local(),
+        version: Some(song_version("yt:songversion")),
+        asked: Arc::clone(&asked),
+    });
+    r.cmd(Command::SetAutoplay(false));
+    r.cmd(Command::PlayTracks {
+        tracks: vec![file_track("a_44k.wav")],
+        start: 0,
+    });
+    assert!(r.run_until(20, |r| r.snapshot().transport == Transport::Idle));
+    assert_eq!(asked.load(Ordering::SeqCst), 0);
+    let player = r.shared.player.lock().unwrap();
+    assert!(player.queue().entries()[0].track.key.starts_with("file:"));
 }
 
 #[test]

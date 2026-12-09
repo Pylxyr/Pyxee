@@ -1,4 +1,5 @@
 import type { ChartsDto } from './bindings/ChartsDto';
+import type { CoverRefreshDto } from './bindings/CoverRefreshDto';
 import type { ArtistDto } from './bindings/ArtistDto';
 import type { ExploreShelfDto } from './bindings/ExploreShelfDto';
 import type { GenreDto } from './bindings/GenreDto';
@@ -204,6 +205,14 @@ export class MockLibrary implements LibraryBackend {
     this.#changed();
   }
 
+  /** The mock's songs (demo songs, standing in for YouTube ones) already carry their covers: each is checked, none changes. */
+  async libraryRefreshCovers(): Promise<CoverRefreshDto> {
+    const keys = new Set<string>();
+    for (const t of this.#liked) keys.add(t.key);
+    for (const h of this.#history) keys.add(h.track.key);
+    for (const p of this.#playlists) for (const e of p.entries) keys.add(e.track.key);
+    return { checked: [...keys].filter((k) => !k.startsWith('file:')).length, updated: 0, stopped: null };
+  }
   async historyGet(limit: number) { return clone(this.#history.slice(0, limit)); }
   async historyClear() {
     const all = this.#history;

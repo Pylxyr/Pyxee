@@ -13,6 +13,10 @@ Every method takes the current time as an argument and nothing reads a clock, so
   keeps the queue as it is, repeats included.
 - Delete, remove-from-playlist and clear-history all return exactly what is needed to undo them. The UI shows an in-page
   snackbar with Undo (never a native dialog); undo restores order, ids and timestamps.
+- **Refresh covers** (on Liked songs and History) gives every saved YouTube song the cover of its song version, the
+  artist's own release (`covers.rs`, `library_refresh_covers`): songs saved from a compilation, someone's playlist, a music
+  video or an upload otherwise keep the picture they were saved with. One song at a time, 250 ms apart; a rate limit or no
+  network stops it, and running it again does the rest. Songs in the queue get the new covers too.
 - A play counts toward history after the listener has really heard half the song or 30 seconds, whichever is less. Skipping
   through songs, or seeking to the end, does not count (`PlayCounter` in core, fed by what became audible).
 - Quick picks score songs by plays in the last 30 days (2 points each), being liked (6), and a small recency bonus. Songs that

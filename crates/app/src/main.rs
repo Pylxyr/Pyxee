@@ -9,6 +9,7 @@ mod analyzer;
 mod audio_cache;
 mod backdrop_video;
 mod commands;
+mod covers;
 mod dto;
 mod engine;
 #[cfg(test)]
@@ -391,6 +392,7 @@ fn main() {
             commands::playlist_move_entry,
             commands::history_get,
             commands::history_clear,
+            commands::library_refresh_covers,
             commands::history_remove,
             commands::history_restore,
             commands::home_get,

@@ -270,6 +270,25 @@ impl Library {
         Ok(n > 0)
     }
 
+    /// Every saved song whose key starts with `prefix` (`yt:` for the `YouTube` ones), the most recently saved first.
+    pub fn tracks_with_prefix(&self, prefix: &str) -> Result<Vec<Track>> {
+        let sql = format!(
+            "SELECT {TRACK_COLS} FROM tracks t WHERE substr(t.key, 1, length(?1)) = ?1 ORDER BY t.rowid DESC"
+        );
+        let mut st = self.conn.prepare(&sql)?;
+        let rows = st.query_map([prefix], |r| track_from_row(r, 0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Sets the cover of the saved song `key`. Returns whether it changed (an unknown key changes nothing).
+    pub fn set_cover(&mut self, key: &str, cover: &str) -> Result<bool> {
+        let n = self.conn.execute(
+            "UPDATE tracks SET thumbnail = ?2 WHERE key = ?1 AND thumbnail IS NOT ?2",
+            params![key, cover],
+        )?;
+        Ok(n > 0)
+    }
+
     // ---------------------------------------------------------------- likes
     /// Returns true if the song was newly liked.
     pub fn like(&mut self, t: &Track, now: i64) -> Result<bool> {

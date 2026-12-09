@@ -1,4 +1,5 @@
 import type { CommandDto } from './bindings/CommandDto';
+import type { CoverRefreshDto } from './bindings/CoverRefreshDto';
 import type { WindowTint } from './color';
 import type { AddResultDto } from './bindings/AddResultDto';
 import type { AudioDevicesDto } from './bindings/AudioDevicesDto';
@@ -61,6 +62,8 @@ export interface LibraryBackend {
   playlistMoveEntry(entryId: number, to: number): Promise<void>;
   historyGet(limit: number): Promise<HistoryItemDto[]>;
   historyClear(): Promise<HistoryItemDto[]>;
+  /** Gives every saved YouTube song the cover of the artist's own release, one song at a time (it can take a while). */
+  libraryRefreshCovers(): Promise<CoverRefreshDto>;
   /** Forgets every play of one song and returns them, so Undo can restore them. */
   historyRemove(key: string): Promise<HistoryItemDto[]>;
   historyRestore(items: HistoryItemDto[]): Promise<void>;
@@ -326,6 +329,7 @@ export async function tauriBackend(): Promise<Backend> {
     playlistMoveEntry: (entryId, to) => invoke<void>('playlist_move_entry', { entryId, to }),
     historyGet: (limit) => invoke<HistoryItemDto[]>('history_get', { limit }),
     historyClear: () => invoke<HistoryItemDto[]>('history_clear'),
+    libraryRefreshCovers: () => invoke<CoverRefreshDto>('library_refresh_covers'),
     historyRemove: (key) => invoke<HistoryItemDto[]>('history_remove', { key }),
     historyRestore: (items) => invoke<void>('history_restore', { items }),
     homeGet: () => invoke<HomeDto>('home_get'),

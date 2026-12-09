@@ -492,6 +492,29 @@ describe('history and Home', () => {
     await waitFor(() => expect(library.snapshot.historyCount).toBe(1));
   });
 
+  it('Refresh covers checks the saved songs, says so, and cannot be started twice at once', async () => {
+    await mock.setLiked(PAPER, true);
+    await openApp();
+    await go(/Library/);
+    // Held until the test lets it finish, as a refresh of a big library takes a while.
+    let finish!: () => void;
+    const real = mock.libraryRefreshCovers.bind(mock);
+    const calls = vi.fn();
+    mock.libraryRefreshCovers = async () => {
+      calls();
+      await new Promise<void>((done) => (finish = done));
+      return real();
+    };
+    const button = await screen.findByRole('button', { name: 'Refresh covers' });
+    await fireEvent.click(button);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Refreshing covers…' }).hasAttribute('disabled')).toBe(true));
+    await fireEvent.click(screen.getByRole('button', { name: 'Refreshing covers…' }));
+    expect(calls).toHaveBeenCalledTimes(1);
+    finish();
+    await waitFor(() => expect(snackbar.items.at(-1)?.message).toBe('Checked 1 song: every cover was already right.'));
+    expect(screen.getByRole('button', { name: 'Refresh covers' }).hasAttribute('disabled')).toBe(false);
+  });
+
   it('a song skipped quickly leaves no history', async () => {
     await openApp();
     await fireEvent.click(await row('Neon Harbor'));

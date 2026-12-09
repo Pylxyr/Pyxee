@@ -834,11 +834,11 @@ impl Engine {
 
     fn spawn_prepare(&self, id: EntryId, key: String, start_ms: u64, purpose: Purpose) {
         let disk = self.audio_cache.clone();
-        // A `YouTube` entry with no album art may be a music video or an upload: its song version is looked up first.
+        // A `YouTube` entry plays its song version, the artist's own release, when it has one (see `play_version`).
         let ask = self
             .known
             .get(&id)
-            .filter(|t| t.key == key && may_be_a_video(t))
+            .filter(|t| t.key == key && is_youtube(t))
             .map(|t| (t.title.clone(), t.artist.clone()));
         let versions = Arc::clone(&self.versions);
         let (source, cache, rate, tx, cancel) = (
@@ -1547,17 +1547,14 @@ struct Reports<'a> {
 /// The song version found for each entry key (see `play_version`); `None` when there is none.
 type Versions = Arc<Mutex<HashMap<String, Option<TrackInfo>>>>;
 
-/// A `YouTube` entry with no album art of its own: a music video or an upload, or a song saved before album art was
-/// kept. Its song version is looked up before it is opened.
-fn may_be_a_video(t: &Track) -> bool {
-    let youtube = matches!(
+/// A `YouTube` entry: its song version is looked up before it is opened. Any entry may need it, whatever its cover: a
+/// music video or an upload, and also a song as a compilation or someone's playlist lists it, whose cover is that
+/// release's and not the artist's.
+fn is_youtube(t: &Track) -> bool {
+    matches!(
         pyxee_sources::key::parse(&t.key),
         Some(pyxee_sources::key::TrackKey::Youtube(_))
-    );
-    youtube
-        && t.thumbnail
-            .as_deref()
-            .is_none_or(|c| c.is_empty() || pyxee_core::is_video_still(c))
+    )
 }
 
 /// The key to open for the entry `id` (`key`, called `title`, by `artist`): its song version when it has one, which
