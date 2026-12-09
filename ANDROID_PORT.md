@@ -72,11 +72,17 @@ android-cli (SDK, project template, devices, AVD), agp-9-upgrade (AGP 9 DSL: `an
 - [ ] Device test: the notification's tap opens the existing app (no second activity), from a cold process too
 - [ ] Device test: an external controller (e.g. a Bluetooth car unit or `adb shell cmd media_session`) cannot replace the queue
 - [ ] System UI resume card after a reboot: needs `MediaLibraryService` (the "recent" root); decide when Auto is planned
-- [ ] Edge-to-edge, predictive back
-- [ ] MediaStore / SAF library
-- [ ] WorkManager downloads; Doze and network changes
-- [ ] Keystore-backed sign-ins; Auto Backup rules
-- [ ] HyperOS: 30 min screen-off, swipe from recents, before/after exemption; in-app guide
+- [!] Edge-to-edge, predictive back. Blocked on the real shell: the Compose UI is still the bake-off prototype (to be replaced), and this note says the shell work loads the edge-to-edge, navigation-3 and navigation-event skills first, which a session without the SDK or the skills can't do. Already in place: `enableEdgeToEdge()`, `enableOnBackInvokedCallback="true"`. For the real shell: insets from `safeDrawing` (the prototype hard-codes a 56 dp bar and ignores the gesture or 3-button bar under the mini player), and Now Playing collapsing on a predictive back gesture with its progress
+- [!] MediaStore / SAF library. Blocked on the engine: the FFI exposes no local-library calls (`LocalLibraryDto` already has Android fields, `picked` and `musicAccess`, from the Tauri mobile era), and SAF's `content://` files can't be opened by path, so the engine needs file descriptors from Kotlin (`ContentResolver.openFileDescriptor`, handed over through JNI). Also decide in the feature ranking (section 6) whether local files are in. Then: `READ_MEDIA_AUDIO` (API 33+) / `READ_EXTERNAL_STORAGE` (≤ 32) asked in context, a MediaStore scan, and SAF picks kept with `takePersistableUriPermission`
+- [!] WorkManager downloads. Blocked on the feature ranking: the engine keeps played songs in its cache (`audioCache*` calls), but has no "download for offline" feature yet. If kept: a `CoroutineWorker` per song (or batch) with network and battery constraints, a foreground notification for long runs, and work-runtime from Google's Maven (version to check against VERSIONS.md)
+- [x] Doze notes: ARCHITECTURE-ANDROID.md, "Lifecycle and background" (what runs while playing and paused, network changes, downloads)
+- [ ] Metered networks: an FFI call `setMetered {on}`, fed by a `ConnectivityManager.NetworkCallback` (`NET_CAPABILITY_NOT_METERED`), so the engine's fetch-ahead rule works on Android
+- [ ] Device test (Doze): `adb shell dumpsys deviceidle force-idle` while playing (music and the next song continue), then `unforce`; the same while paused, then play from the lock screen
+- [!] Keystore-backed sign-ins. Blocked on the engine: the sign-ins (Spotify, Last.fm) and their vault (`crates/app/src/shell/vault.rs`, Windows Credential Manager) live in the desktop-only app crate, and the FFI exposes neither. Plan: move the vault behind a trait in a shared crate; on Android, a JNI-backed vault where Kotlin encrypts with an AES-GCM key generated in the Android Keystore (non-exportable) and stores the ciphertext in `no_backup/`. Decide in the feature ranking whether either sign-in comes to the phone
+- [x] Auto Backup rules: an allowlist in `data_extraction_rules.xml` (Android 12+, cloud and device transfer) and `backup_rules.xml` (≤ 11), both now referenced from the manifest: `library.db` (+ `-wal`, `-shm`) and `session.json` only. Caches, the kept-songs index, logs, preferences and any future file stay on the phone. `BackupRulesTest` keeps the two files the same (android-native 07caa96)
+- [ ] Device test (backup): `adb shell bmgr backupnow dev.pyxee.app.debug`, then uninstall and reinstall; liked songs, playlists and the queue come back, and nothing else (`run-as` listing of `files/`)
+- [ ] HyperOS: 30 min screen-off, swipe from recents, before/after exemption
+- [!] In-app guide for HyperOS's background settings. Waits on the HyperOS tests above (this note: a guide only if they show it's needed), and on the real UI
 
 ## 6. Features and design
 - [ ] Ranked feature list (with reasons, cuts, desktop-only equivalents)

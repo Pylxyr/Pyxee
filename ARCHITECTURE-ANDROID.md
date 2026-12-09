@@ -164,8 +164,24 @@ only visible effect is on some OEM sound profiles. Look at a cpal patch upstream
 
 - **Process death.** The engine restores its queue and position from `session.json` at start. The UI and the session
   read the restored state.
-- **Doze and App Standby.** While playing, the foreground service keeps network and CPU available. While paused
-  there's no work: the reader waits, and fetch-ahead stops. Downloads will go through WorkManager with constraints.
+- **Doze and App Standby.** What Pyxee relies on, and what it avoids:
+  - **While playing,** `PlaybackService` runs in the foreground (`mediaPlayback`), which keeps the process out of the
+    background limits. The engine's own threads do the network work: opening the next song and fetching it ahead.
+    There are no alarms, jobs or wake locks of Pyxee's own; AAudio keeps the audio path awake while a stream runs.
+    To verify on the phone: `adb shell dumpsys deviceidle force-idle` while playing must not stop the music, nor the
+    next song from loading. If it does, the foreground service's network access is what to look at, not a wake lock.
+  - **While paused,** there's nothing to keep alive. The event reader waits in Rust (it wakes once a minute, and
+    deferring that costs nothing), and fetch-ahead has nothing to do. The service leaves the foreground, so Doze and
+    the standby buckets apply as to any app. That is intended.
+  - **Network changes** (Wi-Fi ↔ mobile, a dropped connection) surface as failed requests. The engine's revival
+    retries offline and rate-limited failures by itself.
+  - **Gap: metered networks.** The engine holds back fetch-ahead on a metered connection
+    (`fetch_ahead.set_metered`), but on Android nothing tells it: the FFI has no call for it yet. Needed: a call
+    (`setMetered {on}`) fed by a `ConnectivityManager.NetworkCallback` on the default network's
+    `NET_CAPABILITY_NOT_METERED`, registered for the life of the process.
+  - **Downloads** (songs kept for offline, if that feature is kept) will be WorkManager jobs with network constraints
+    (unmetered unless allowed, battery not low). Those run in Doze's maintenance windows and survive process death,
+    which the engine's own threads do not.
 - **HyperOS.** Tests to run: 30 minutes with the screen off, swiping from recents, and before and after battery
   "No restrictions". There's an in-app guide for the HyperOS settings, if the tests show they're needed.
 
