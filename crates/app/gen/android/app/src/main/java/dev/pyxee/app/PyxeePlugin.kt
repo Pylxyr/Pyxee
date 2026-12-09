@@ -137,7 +137,19 @@ class PyxeePlugin(private val activity: Activity) : Plugin(activity) {
 
     override fun load(webView: WebView) {
         this.webView = webView
-        (activity as AppCompatActivity).onBackPressedDispatcher.addCallback(activity, back)
+        val dispatcher = (activity as AppCompatActivity).onBackPressedDispatcher
+        // Before Android 12, Back on the last screen finishes the activity (from 12 on the system only moves the app to
+        // the background). The music plays on in its service either way, but a finished activity starts over when it is
+        // opened again: send the app to the background instead, as Android 12 does. Added before [back], so [back] goes
+        // first whenever the page takes Back.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            dispatcher.addCallback(activity, object : OnBackPressedCallback(true) {
+                override fun handleOnBackPressed() {
+                    activity.moveTaskToBack(true)
+                }
+            })
+        }
+        dispatcher.addCallback(activity, back)
         val root = activity.findViewById<View>(android.R.id.content)
         ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
             injectInsets(insets)

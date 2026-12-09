@@ -31,8 +31,9 @@ Signing). Pyxee is not in the Play Store.
 - **The layout.** The narrow layout, made for fingers: 48 dp targets, the system bars' insets, no hover-only controls,
   the player sheet pulled up from the bar at the bottom (the page behind it steps back while it moves), the song in that
   bar swiped aside for the next or previous one, pages pushed and popped, short vibrations when a gesture takes effect,
-  and Android's predictive Back (it closes a sheet, then Now Playing, then goes to the page before; with nothing left
-  the system takes it to the home screen and the music plays on).
+  and Android's predictive Back: it closes a sheet, then Now Playing, then goes from something opened (a playlist, an
+  artist, results) to the page before, and from Explore, Library or Queue to Home; from Home the app goes to the
+  background and the music plays on.
 - **Not on a phone:** the tray, autostart, the single-instance lock, Discord, the Windows notification-area buttons,
   the output-device picker, the self-updater and yt-dlp. Their settings are hidden.
 
@@ -61,8 +62,8 @@ The Android project is `crates/app/gen/android` (made by `tauri android init`, t
 
 ## Signing
 
-A release refuses to build APKs without the release key, because an APK signed with another key cannot update an
-installed one. Make the key once and keep it safe (losing it means users must uninstall to update):
+A release has APKs only when the repository has the release key, because an APK signed with another key cannot
+update an installed one; without it the release is the desktop one alone, with a warning. Make the key once and keep it safe (losing it means users must uninstall to update):
 
 ```
 keytool -genkeypair -v -keystore pyxee-release.jks -alias pyxee -keyalg RSA -keysize 4096 -validity 36500

@@ -72,14 +72,25 @@ class AndroidRelease(unittest.TestCase):
         self.assertEqual(sorted(names), sorted(ANDROID_SECRETS))
         self.assertEqual(set(re.findall(r"secrets\.([A-Z0-9_]+)", ANDROID_BUILD)), set(ANDROID_SECRETS))
 
-    def test_a_release_refuses_apks_without_the_release_key_and_publishes_them(self):
+    def test_a_release_has_signed_apks_or_none_and_the_desktop_release_goes_on_without_them(self):
         job = block(RELEASE, "android:")
         self.assertIn("uses: ./.github/workflows/android-build.yml", job)
-        self.assertIn("require_signing: ${{ inputs.release_version != '' || github.event_name == 'push' }}", job)
+        self.assertIn("require_signing: true", job)
+        self.assertIn("needs.version-guard.outputs.android == 'true'", job)
         self.assertIn('if [ -z "$KEYSTORE_BASE64" ] && [ "$REQUIRE_KEY" = "true" ]; then', ANDROID_BUILD)
         self.assertIn("needs: [version-guard, checks, build, android, tag]", RELEASE)
-        self.assertIn("needs.android.result == 'success'", RELEASE)
+        ok = "(needs.android.result == 'success' || needs.android.result == 'skipped')"
+        self.assertIn(ok, block(RELEASE, "tag:"))
+        self.assertIn(ok, block(RELEASE, "publish:"))
         self.assertRegex(RELEASE, r"grep -E '\\\.\(exe\|zip\|apk\)\$'")
+
+    def test_without_apks_the_notes_leave_out_every_android_line(self):
+        header = (ROOT / ".github/release-notes-header.md").read_text(encoding="utf-8")
+        kept = re.sub(r"(?ms)^<!-- android -->$.*?^<!-- /android -->$\n?", "", header)
+        self.assertNotIn("Android", kept)
+        self.assertNotIn(".apk", kept)
+        self.assertIn("x64-setup.exe", kept)
+        self.assertIn("sed -e '/<!-- android -->/,/<!-- \\/android -->/d'", RELEASE)
 
     def test_the_release_notes_name_every_apk(self):
         header = (ROOT / ".github/release-notes-header.md").read_text(encoding="utf-8")

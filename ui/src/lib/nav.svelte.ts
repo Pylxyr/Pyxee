@@ -36,7 +36,7 @@ export interface MenuPoint {
 const ORDER: Route[] = ['home', 'explore', 'library', 'playlist', 'artist', 'release', 'queue', 'search'];
 
 /** The pages the bottom bar (or the sidebar) goes to: moving between them is a change of place, not a step deeper. */
-const PLACES: readonly Route[] = ['home', 'explore', 'library', 'queue'];
+export const PLACES: readonly Route[] = ['home', 'explore', 'library', 'queue'];
 
 /**
  * How a page change moves (the phone's transitions in app.css, `data-page-move`): between two places it fades through;
@@ -209,8 +209,9 @@ class NavStore {
       after: () => to()?.style.removeProperty('view-transition-name'),
     };
   }
-  go(route: Route) {
-    if (route !== this.route) this.#show(route);
+  /** Goes to a page. `inUpdate` runs as it is drawn (Android's Back clears its preview there). */
+  go(route: Route, inUpdate?: () => void) {
+    if (route !== this.route) this.#show(route, inUpdate);
   }
   /** Goes to a page; from Now Playing (which covers the pages) it closes onto that page, so nothing opens behind it. */
   goOut(route: Route) {

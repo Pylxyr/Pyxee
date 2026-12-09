@@ -81,7 +81,19 @@ jobs:
     outputs:
       tag: ${{ steps.v.outputs.tag }}
       version: ${{ steps.v.outputs.version }}
+      # Whether the repository has the Android release key: without it the release is the desktop one alone.
+      android: ${{ steps.android.outputs.android }}
     steps:
+      - id: android
+        env:
+          KEYSTORE_BASE64: ${{ secrets.PYXEE_ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "android=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "android=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::No Android release key (PYXEE_ANDROID_KEYSTORE_BASE64 and the other PYXEE_ANDROID_* secrets, docs/android.md): this release has no APKs."
+          fi
       # The triggering ref: the tag for a tag push, the chosen branch for a dry run, and main's commit when called.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -302,15 +314,15 @@ jobs:
   # Called by cut-release.yml only, once the checks and the build have passed: commits the version on main and tags it,
   # so a failed check or build leaves nothing behind. The commit's files must be the ones the build used.
   # The Android APKs (android-build.yml): arm64-v8a, armeabi-v7a, and universal (both in one, for whoever does not know
-  # which phone they have). A release refuses to build them without the release key: APKs signed with a throwaway key
-  # could never be updated in place. A manual dry run builds them with whatever key there is.
+  # which phone they have), signed with the release key. Without the key there are none: APKs signed with a throwaway
+  # key could never be updated in place, so the release is the desktop one alone (a warning says so).
   android:
     needs: version-guard
-    if: ${{ !cancelled() && needs.version-guard.result == 'success' }}
+    if: ${{ !cancelled() && needs.version-guard.result == 'success' && needs.version-guard.outputs.android == 'true' }}
     uses: ./.github/workflows/android-build.yml
     with:
       release_version: ${{ inputs.release_version }}
-      require_signing: ${{ inputs.release_version != '' || github.event_name == 'push' }}
+      require_signing: true
       artifact: release-android
     secrets:
       PYXEE_ANDROID_KEYSTORE_BASE64: ${{ secrets.PYXEE_ANDROID_KEYSTORE_BASE64 }}
@@ -320,7 +332,7 @@ jobs:
 
   tag:
     needs: [version-guard, checks, build, android]
-    if: ${{ inputs.release_version != '' }}
+    if: ${{ !cancelled() && inputs.release_version != '' && needs.version-guard.result == 'success' && needs.checks.result == 'success' && needs.build.result == 'success' && (needs.android.result == 'success' || needs.android.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -362,7 +374,7 @@ jobs:
     # A tag push, or a call from cut-release.yml once `tag` has pushed the tag. A manual dry run publishes nothing.
     # The explicit status checks are required: without them GitHub applies an implicit success() over the whole
     # dependency chain, so `tag`, which is skipped for a tag push, would skip this job too, silently.
-    if: ${{ !cancelled() && needs.version-guard.result == 'success' && needs.checks.result == 'success' && needs.build.result == 'success' && needs.android.result == 'success' && ((github.event_name == 'push' && needs.tag.result == 'skipped') || (inputs.release_version != '' && needs.tag.result == 'success')) }}
+    if: ${{ !cancelled() && needs.version-guard.result == 'success' && needs.checks.result == 'success' && needs.build.result == 'success' && (needs.android.result == 'success' || needs.android.result == 'skipped') && ((github.event_name == 'push' && needs.tag.result == 'skipped') || (inputs.release_version != '' && needs.tag.result == 'success')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -384,6 +396,7 @@ jobs:
           name: release-windows
           path: release
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: ${{ needs.android.result == 'success' }}
         with:
           name: release-android
           path: release
@@ -435,8 +448,13 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           {
-            # The header names the installer of this release: {VERSION} is this version.
-            sed "s/{VERSION}/${VERSION}/g" .github/release-notes-header.md
+            # The header names the installer of this release: {VERSION} is this version. A release without APKs leaves out
+            # its Android parts (the lines between `<!-- android -->` and `<!-- /android -->`).
+            if [ "${{ needs.android.result }}" = "success" ]; then
+              sed "s/{VERSION}/${VERSION}/g" .github/release-notes-header.md
+            else
+              sed -e '/<!-- android -->/,/<!-- \/android -->/d' -e "s/{VERSION}/${VERSION}/g" .github/release-notes-header.md
+            fi
             echo
             python3 scripts/release_notes.py --ai --tag "$TAG" --repo "$GITHUB_REPOSITORY" || {
               echo "::warning::Could not build the changelog; publishing without it." >&2
@@ -450,7 +468,9 @@ jobs:
             else
               echo "The Windows installers and the portable zip are **not code-signed**, so SmartScreen will warn about them."
             fi
-            echo "The Android APKs are signed with the project's release key: a newer one installs over an older one, keeping your library."
+            if [ "${{ needs.android.result }}" = "success" ]; then
+              echo "The Android APKs are signed with the project's release key: a newer one installs over an older one, keeping your library."
+            fi
             echo "Portable: unpack \`Pyxee_${VERSION}_x64-portable.zip\` anywhere; everything stays in its \`data\` folder."
             if [ "${{ steps.attest.outcome }}" = "success" ]; then
               echo "Build provenance: verify with \`gh attestation verify <file> --repo ${GITHUB_REPOSITORY}\`."

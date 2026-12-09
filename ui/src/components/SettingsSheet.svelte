@@ -64,7 +64,7 @@
       blurb: phone ? 'Crossfade, volume, equalizer and SponsorBlock' : 'Output device, crossfade, volume, equalizer and SponsorBlock',
     },
     phone
-      ? { id: 'system', label: 'Phone', icon: 'monitor', blurb: 'Mobile data and sleep timer' }
+      ? { id: 'system', label: 'Phone', icon: 'phone', blurb: 'Mobile data and sleep timer' }
       : { id: 'system', label: platform.os === 'windows' ? 'Windows' : 'System', icon: 'monitor', blurb: 'Tray, notifications and sleep timer' },
     { id: 'connections', label: 'Connections', icon: 'plug', blurb: phone ? 'Last.fm and Spotify import' : 'Discord, Last.fm and Spotify import' },
     { id: 'updates', label: 'Updates', icon: 'refresh', blurb: 'Pyxee and its tools' },

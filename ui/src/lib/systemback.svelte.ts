@@ -1,6 +1,6 @@
 import type { Backend } from './backend';
 import { layers } from './layers.svelte';
-import { nav } from './nav.svelte';
+import { nav, PLACES } from './nav.svelte';
 import { prefersReducedMotion } from './motion';
 import { endPeek, peekBack } from './sheet';
 
@@ -10,12 +10,14 @@ import { endPeek, peekBack } from './sheet';
  * plays on. What Back does, in order:
  * - closes what is open over the page (a sheet, a menu, a list: layers.svelte.ts),
  * - closes Now Playing,
- * - goes to the page before.
+ * - from something opened (a playlist, an artist, results), goes to the page before,
+ * - from Explore, Library or Queue, goes Home,
+ * - from Home, it is the system's: the app goes to the background and the music plays on.
  * While the swipe is held (predictive back) the page previews it: Now Playing goes a little way down, the page slides a
  * little toward the swipe and shrinks. Let go, it happens from there; cancelled, everything settles back. The events come
  * from PyxeePlugin.kt as `pyxee-back` on the window.
  */
-export type BackTarget = 'layer' | 'now-playing' | 'page';
+export type BackTarget = 'layer' | 'now-playing' | 'page' | 'home';
 
 export interface BackDetail {
   phase: 'start' | 'progress' | 'cancel' | 'back';
@@ -30,6 +32,9 @@ export function backTarget(): BackTarget | null {
   if (layers.depth > 0) return 'layer';
   if (nav.nowPlayingOpen) return 'now-playing';
   if (nav.queueDrawer) return 'layer';
+  // The four places are where the bottom bar goes: Back does not walk through every one visited, it goes Home, and
+  // from Home it leaves (as the phone's own apps do).
+  if (PLACES.includes(nav.route)) return nav.route === 'home' ? null : 'home';
   if (nav.canBack) return 'page';
   return null;
 }
@@ -89,7 +94,7 @@ class SystemBack {
     if (prefersReducedMotion()) return;
     if (this.#target === 'now-playing') {
       if (!peekBack(progress)) this.#target = backTarget();
-    } else if (this.#target === 'page') {
+    } else if (this.#target === 'page' || this.#target === 'home') {
       const el = host();
       if (!el) return;
       const f = pageFrame(progress, this.#edge);
@@ -106,7 +111,7 @@ class SystemBack {
     this.#target = null;
     this.#progress = 0;
     if (target === 'now-playing') void endPeek(false);
-    else if (target === 'page') {
+    else if (target === 'page' || target === 'home') {
       const el = host();
       if (!el) return;
       if (typeof el.animate !== 'function' || prefersReducedMotion()) return clearPage(el);
@@ -127,6 +132,11 @@ class SystemBack {
       case 'now-playing':
         void endPeek(true);
         break;
+      case 'home': {
+        const el = host();
+        nav.go('home', () => clearPage(el));
+        break;
+      }
       case 'page': {
         const el = host();
         // The transition takes its picture of the page as the gesture left it; the preview is cleared as the page

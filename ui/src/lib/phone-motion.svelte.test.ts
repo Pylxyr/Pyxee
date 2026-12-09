@@ -40,11 +40,21 @@ describe('system Back', () => {
     while (layers.depth) layers.closeTop();
   });
 
-  it('goes for what is open first, then Now Playing, then the page before; nothing when there is none', () => {
-    expect(backTarget()).toBe(nav.canBack ? 'page' : null);
+  it('goes for what is open first, then the page before, then Home; nothing from Home', () => {
+    nav.go('home');
+    expect(backTarget()).toBeNull();
     const off = layers.push(() => {});
     expect(backTarget()).toBe('layer');
     off();
+    nav.go('library');
+    expect(backTarget()).toBe('home'); // not every place visited before
+    nav.openArtist('Someone');
+    expect(backTarget()).toBe('page');
+    systemBack.handle({ phase: 'back', progress: 1, edge: 'none' });
+    expect(nav.route).toBe('library');
+    systemBack.handle({ phase: 'back', progress: 1, edge: 'none' });
+    expect(nav.route).toBe('home');
+    expect(backTarget()).toBeNull();
   });
 
   it('closes the layer on top when let go, and a cancelled gesture closes nothing', () => {
@@ -78,7 +88,7 @@ describe('system Back', () => {
     flushSync();
     off();
     flushSync();
-    expect(calls.slice(first)).toEqual(nav.canBack ? [] : [true, false]);
+    expect(calls.slice(first)).toEqual(backTarget() === null ? [true, false] : []);
     let closed = false;
     const off2 = layers.push(() => {
       closed = true;
