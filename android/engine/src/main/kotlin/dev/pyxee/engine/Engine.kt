@@ -1,0 +1,249 @@
+package dev.pyxee.engine
+
+import android.content.Context
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+
+/** A call the engine refused or could not do. [kind]: `offline`, `rateLimited`, `library`, `arguments`... */
+class EngineException(val kind: String, message: String) : Exception(message)
+
+/** What the engine tells the app without being asked. */
+sealed interface EngineEvent {
+  data class State(val state: PlayerStateDto) : EngineEvent
+
+  data class Position(val position: PositionDto) : EngineEvent
+
+  data class Library(val library: LibrarySnapshotDto) : EngineEvent
+
+  data class Notice(val notice: NoticeDto) : EngineEvent
+
+  data class Quality(val quality: QualityDto) : EngineEvent
+
+  data class Shape(val shape: ShapeDto) : EngineEvent
+}
+
+/** The raw boundary, so the parsing and the state rules can be tested without the native library. */
+interface Bridge {
+  fun call(method: String, argumentsJson: String): String
+
+  fun nextEvent(timeoutMs: Int): String?
+}
+
+private object NativeBridge : Bridge {
+  override fun call(method: String, argumentsJson: String) = Native.call(method, argumentsJson)
+
+  override fun nextEvent(timeoutMs: Int) = Native.nextEvent(timeoutMs)
+}
+
+/**
+ * The engine as the app uses it: typed calls (suspending, run off the main thread) and the player's state as flows.
+ *
+ * One thread reads the engine's events for the life of the process. It waits in Rust on a condition variable, so it
+ * costs nothing while nothing happens (no polling: a minute between wake-ups when idle, which Doze does not mind).
+ * The engine keeps only the newest snapshot of each kind while nobody reads, so a backgrounded app builds no backlog.
+ */
+class Engine(private val bridge: Bridge, private val io: CoroutineDispatcher = Dispatchers.IO) {
+  private val _state = MutableStateFlow<PlayerStateDto?>(null)
+  private val _positionMs = MutableStateFlow(0L)
+  private val _library = MutableStateFlow<LibrarySnapshotDto?>(null)
+  private val _events =
+    MutableSharedFlow<EngineEvent>(extraBufferCapacity = 64, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+  private val reading = AtomicBoolean(false)
+
+  /** The player, newest first: a state that arrives late (lower `seq`) is dropped. Not updated by position ticks. */
+  val state: StateFlow<PlayerStateDto?> = _state.asStateFlow()
+
+  /** The playback position, apart from [state] so a tick redraws only what shows the time. */
+  val positionMs: StateFlow<Long> = _positionMs.asStateFlow()
+
+  /** Which songs are liked and the playlists, kept in step with the library. */
+  val library: StateFlow<LibrarySnapshotDto?> = _library.asStateFlow()
+
+  /** Every event, for what wants more than the snapshots (notices, quality, the song's shape). */
+  val events: SharedFlow<EngineEvent> = _events.asSharedFlow()
+
+  /** Applies one event to the flows. Public for tests; the reader thread calls it. */
+  fun apply(event: EngineEvent) {
+    when (event) {
+      is EngineEvent.State -> {
+        var taken = false
+        _state.update { old ->
+          if (old == null || event.state.seq >= old.seq) {
+            taken = true
+            event.state
+          } else old
+        }
+        if (taken) _positionMs.value = event.state.positionMs
+      }
+      is EngineEvent.Position -> {
+        val current = _state.value
+        if (current == null || event.position.seq >= current.seq) _positionMs.value = event.position.positionMs
+      }
+      is EngineEvent.Library -> _library.value = event.library
+      else -> {}
+    }
+    _events.tryEmit(event)
+  }
+
+  /** Starts the thread that reads events. Once; later calls do nothing. */
+  fun startReading() {
+    if (!reading.compareAndSet(false, true)) return
+    Thread(
+        {
+          while (true) {
+            val json = bridge.nextEvent(IDLE_WAIT_MS) ?: continue
+            parseEvent(json)?.let(::apply)
+          }
+        },
+        "pyxee-events",
+      )
+      .apply { isDaemon = true }
+      .start()
+  }
+
+  /** Runs [method] with [arguments] and reads the answer with [answer]. */
+  suspend fun <T> call(method: String, arguments: JsonObject?, answer: KSerializer<T>): T =
+    withContext(io) { decodeAnswer(bridge.call(method, arguments?.toString() ?: ""), answer) }
+
+  private suspend fun run(method: String, arguments: JsonObject? = null) {
+    call(method, arguments, JsonElement.serializer())
+  }
+
+  // ---------------------------------------------------------------- playback
+
+  suspend fun dispatch(command: CommandDto) = run("dispatch", buildJsonObject { put("command", json.encodeToJsonElement(CommandDto.serializer(), command)) })
+
+  suspend fun playerState(): PlayerStateDto = call("state", null, PlayerStateDto.serializer()).also { apply(EngineEvent.State(it)) }
+
+  suspend fun setVolume(percent: Int) = run("setVolume", buildJsonObject { put("percent", percent) })
+
+  // ---------------------------------------------------------------- the music source
+
+  suspend fun search(query: String, filter: SearchFilterDto = SearchFilterDto.All): SearchResponseDto =
+    call(
+      "search",
+      buildJsonObject {
+        put("query", query)
+        put("filter", json.encodeToJsonElement(SearchFilterDto.serializer(), filter))
+      },
+      SearchResponseDto.serializer(),
+    )
+
+  suspend fun suggest(prefix: String): List<String> =
+    call("suggest", buildJsonObject { put("prefix", prefix) }, ListSerializer(String.serializer()))
+
+  suspend fun explore(): List<ExploreShelfDto> = call("explore", null, ListSerializer(ExploreShelfDto.serializer()))
+
+  suspend fun related(key: String, count: Int): List<TrackDto> =
+    call(
+      "related",
+      buildJsonObject {
+        put("key", key)
+        put("count", count)
+      },
+      ListSerializer(TrackDto.serializer()),
+    )
+
+  suspend fun playlistTracks(id: String): List<TrackDto> =
+    call("playlistTracks", buildJsonObject { put("id", id) }, ListSerializer(TrackDto.serializer()))
+
+  suspend fun artist(id: String): ArtistDto = call("artist", buildJsonObject { put("id", id) }, ArtistDto.serializer())
+
+  // ---------------------------------------------------------------- the library
+
+  suspend fun librarySnapshot(): LibrarySnapshotDto =
+    call("library", null, LibrarySnapshotDto.serializer()).also { _library.value = it }
+
+  suspend fun setLiked(track: TrackDto, liked: Boolean) =
+    run(
+      "setLiked",
+      buildJsonObject {
+        put("track", json.encodeToJsonElement(TrackDto.serializer(), track))
+        put("liked", liked)
+      },
+    )
+
+  suspend fun home(): HomeDto = call("home", null, HomeDto.serializer())
+
+  companion object {
+    /** A minute: the reader re-checks this often when the engine is silent. */
+    const val IDLE_WAIT_MS = 60_000
+
+    /** Strict on purpose: the classes are generated from the same Rust, so an unknown key is a bug to see. */
+    val json = Json { explicitNulls = false }
+
+    @Volatile private var instance: Engine? = null
+
+    /**
+     * The process's engine, started on first use with the app's folders (files: the library and session; cache: kept
+     * songs, lyrics, measurements). Safe from any thread; the service and the activity share it.
+     */
+    fun get(context: Context): Engine =
+      instance
+        ?: synchronized(this) {
+          instance
+            ?: run {
+              val app = context.applicationContext
+              Native.init(app)
+              val config = buildJsonObject {
+                put("dataDir", app.filesDir.absolutePath)
+                put("cacheDir", app.cacheDir.absolutePath)
+              }
+              decodeAnswer(Native.start(config.toString()), JsonElement.serializer())
+              Engine(NativeBridge).also {
+                it.startReading()
+                instance = it
+              }
+            }
+        }
+
+    /** Reads `{"ok": ..}` as [answer], or throws the `{"err": ..}`. */
+    fun <T> decodeAnswer(text: String, answer: KSerializer<T>): T {
+      val root = json.parseToJsonElement(text).jsonObject
+      root["err"]?.let { err ->
+        val e = err.jsonObject
+        throw EngineException(
+          e["kind"]?.jsonPrimitive?.content ?: "unknown",
+          e["message"]?.jsonPrimitive?.content ?: "",
+        )
+      }
+      return json.decodeFromJsonElement(answer, root["ok"] ?: JsonNull)
+    }
+
+    /** One event as the engine writes it: `{"event": <name>, "data": ..}`. Null for a name this app does not know. */
+    fun parseEvent(text: String): EngineEvent? {
+      val root = json.parseToJsonElement(text).jsonObject
+      val data = root["data"] ?: return null
+      return when (root["event"]?.jsonPrimitive?.content) {
+        "player-state" -> EngineEvent.State(json.decodeFromJsonElement(PlayerStateDto.serializer(), data))
+        "player-position" -> EngineEvent.Position(json.decodeFromJsonElement(PositionDto.serializer(), data))
+        "library-changed" -> EngineEvent.Library(json.decodeFromJsonElement(LibrarySnapshotDto.serializer(), data))
+        "notice" -> EngineEvent.Notice(json.decodeFromJsonElement(NoticeDto.serializer(), data))
+        "stream-quality" -> EngineEvent.Quality(json.decodeFromJsonElement(QualityDto.serializer(), data))
+        "song-shape" -> EngineEvent.Shape(json.decodeFromJsonElement(ShapeDto.serializer(), data))
+        else -> null
+      }
+    }
+  }
+}
