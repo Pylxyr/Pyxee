@@ -2445,7 +2445,9 @@ mod tests {
         }
     }
 
-    #[cfg(unix)]
+    // A shell script stands in for yt-dlp (`#!/bin/sh`). Not on Android: there is no `/bin/sh`, and the phone app never
+    // runs yt-dlp.
+    #[cfg(all(unix, not(target_os = "android")))]
     mod fake_tool {
         use super::*;
         use std::os::unix::fs::PermissionsExt;

@@ -10,7 +10,7 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { chromium } from 'playwright-core';
+import { _android as android } from 'playwright-core';
 
 const PACKAGE = 'dev.pyxee.app';
 const out = process.argv[2] ?? 'emulator-out';
@@ -51,16 +51,17 @@ const screenshot = (name) => writeFileSync(join(out, `${name}.png`), execFileSyn
 const pid = await until('the app runs', () => shell(`pidof ${PACKAGE}`).trim() || null, 60_000);
 check(Boolean(pid), 'the app starts');
 if (!pid) process.exit(1);
-const socket = await until('the WebView is debuggable', () => {
-  const sockets = shell('cat /proc/net/unix');
-  return sockets.match(new RegExp(`@(webview_devtools_remote_${pid})`))?.[1] ?? null;
-}, 60_000);
-check(Boolean(socket), 'the WebView is reachable (debug build)');
-if (!socket) process.exit(1);
-adb('forward', 'tcp:9333', `localabstract:${socket}`);
-const browser = await chromium.connectOverCDP('http://127.0.0.1:9333');
-const page = await until('the page', () => browser.contexts().flatMap((c) => c.pages()).find((p) => p.url().includes('tauri.localhost')) ?? null, 30_000);
-check(Boolean(page), 'the page is loaded');
+const [device] = await android.devices();
+check(Boolean(device), 'adb sees the emulator');
+if (!device) process.exit(1);
+let page = null;
+try {
+  const webview = await device.webView({ pkg: PACKAGE }, { timeout: 60_000 });
+  page = await webview.page();
+} catch (e) {
+  console.log(String(e));
+}
+check(Boolean(page), 'the WebView is reachable (debug build)');
 if (!page) process.exit(1);
 await page.waitForSelector('.island', { timeout: 60_000 });
 check((await page.evaluate(() => document.documentElement.dataset.os)) === 'android', 'the page knows it is on a phone');
@@ -114,7 +115,7 @@ shell('cmd statusbar collapse');
 // The page itself at the phone's size, after all that (it was hidden and shown again).
 await page.screenshot({ path: join(out, '05-page.png') });
 writeFileSync(join(out, 'dumpsys-media_session.txt'), shell('dumpsys media_session'));
-await browser.close();
+await device.close();
 
 if (failures.length) {
   console.log(`\n${failures.length} check(s) failed: ${failures.join('; ')}`);
