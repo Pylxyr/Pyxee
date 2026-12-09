@@ -1,5 +1,9 @@
 # Pyxee on Linux
 
+> [!WARNING]
+> Linux support is experimental: CI builds and tests it, but it gets far less day-to-day use than Windows and Android.
+> Please report what does not work.
+
 Pyxee on Linux is the same player, library and settings as on Windows. It is built on your own machine from source, so
 it is tuned for your CPU and installed the way your distribution installs software. This guide takes you from nothing to
 a running Pyxee, with every step explained, and has extra options for advanced users along the way.

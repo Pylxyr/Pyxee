@@ -4,11 +4,11 @@
 
 # Pyxee
 
-A gapless music player for Windows and Linux that plays music found online and the music on your PC.
+A gapless music player for Windows and Android (Linux is experimental) that plays music found online and the music on your PC or phone.
 
 [![Latest release](https://img.shields.io/github/v/release/Pylxyr/Pyxee?include_prereleases&color=e8061f&label=release)](https://github.com/Pylxyr/Pyxee/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/Pylxyr/Pyxee/total?color=111111&label=downloads)](https://github.com/Pylxyr/Pyxee/releases)
-[![Platforms](https://img.shields.io/badge/platforms-Windows%2010%20%7C%2011%20%7C%20Linux-111111)](#install)
+[![Platforms](https://img.shields.io/badge/platforms-Windows%2010%20%7C%2011%20%7C%20Android%208%2B%20%7C%20Linux%20(experimental)-111111)](#install)
 [![CI](https://img.shields.io/github/actions/workflow/status/Pylxyr/Pyxee/ci.yml?branch=main&label=CI)](https://github.com/Pylxyr/Pyxee/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/github/license/Pylxyr/Pyxee?color=blue)](LICENSE)
 
@@ -73,7 +73,12 @@ Windows 10 (22H2) or 11. Download `Pyxee_0.9.3_x64-setup.exe` from the [latest r
 
 Android 8.0 or later. Download `Pyxee-<version>-universal.apk` from the [latest release](https://github.com/Pylxyr/Pyxee/releases/latest) (or the smaller `arm64-v8a` one for most phones, `armeabi-v7a` for older 32-bit ones) and open it on the phone. Not in the Play Store. See [docs/android.md](docs/android.md).
 
-### Linux
+### Linux (experimental)
+
+> [!WARNING]
+> Linux support is experimental. CI builds and tests Pyxee on Linux, but it gets far less day-to-day use than the Windows
+> and Android apps, and parts of it (the tray, media keys, how it fits your desktop) may not work as well everywhere.
+> Please report what you find.
 
 Pyxee is built from source on your machine. On Arch Linux and CachyOS:
 
