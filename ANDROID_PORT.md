@@ -30,7 +30,7 @@ Status: `[x]` done, `[ ]` open, `[!]` blocked (reason given). Updated as the wor
 | User PATH additions | JDK `bin`, SDK `platform-tools` | user environment only |
 
 ### Skills used
-android-cli (SDK, project template, devices, AVD), agp-9-upgrade (AGP 9 DSL: `androidComponents.sdkComponents`, built-in Kotlin, variant API), android-profiler (Perfetto recording and trace_processor queries for the bake-off), pyxee-checks; to come: edge-to-edge, navigation-3, navigation-event, adaptive, jetpack-compose-performance, android-profiler, testing-setup, android-jni-security, android-intent-security, android-permissions-security, r8-analyzer, and the Flutter/Dart skills for the bake-off prototype.
+android-cli (SDK, project template, devices, AVD), agp-9-upgrade (AGP 9 DSL: `androidComponents.sdkComponents`, built-in Kotlin, variant API), android-profiler (Perfetto recording and trace_processor queries for the bake-off), pyxee-checks; to come: edge-to-edge, navigation-3, navigation-event, adaptive, jetpack-compose-performance, android-profiler, testing-setup, android-jni-security, android-intent-security, android-permissions-security, r8-analyzer, and the Flutter/Dart skills for the bake-off prototype. Note: the Compose prototype was written without the Compose skills (throwaway rig); the real app loads each before the work it covers (edge-to-edge and navigation-3 for the shell, navigation-event for predictive back, jetpack-compose-performance before and while profiling screens, adaptive, testing-setup for the test and screenshot harness).
 
 ## 2. Explore and Tauri decoupling
 - [x] Engine, sources, library, shell, app orchestration read; review findings confirmed or corrected
@@ -49,8 +49,8 @@ android-cli (SDK, project template, devices, AVD), agp-9-upgrade (AGP 9 DSL: `an
 - [x] Kotlin DTOs generated from the Rust (`cargo xtask kotlin-dtos`, drift test); cross-language contract fixture from the real engine, decoded strictly in Kotlin tests
 - [x] FFmpeg for the NDK built on Windows (arm64, x86_64) via `cargo xtask ffmpeg --target`; `libpyxee.so` 16 KB-aligned (LOAD align 0x4000), libc++ linked statically (no `libc++_shared.so`)
 - [ ] Engine shape for a phone (service ownership, Doze, optimistic updates), audio backend decision (cpal/AAudio vs Oboe), architecture write-up
-- [ ] Name every engine thread (unnamed Rust threads take the spawner's name: `DefaultDispatch` in traces)
-- [ ] Position events only while something listens; UI collects with the lifecycle (bake-off: 0.35 s/min of background CPU)
+- [x] Every engine thread named within Linux's 15 bytes (`pyxee-engine`, `-load`, `-radio`, `-decode`, `-session`, `-sponsor`, `-prefetch`, `-sim`; `spawn_named` in runtime and audio)
+- [x] Position events only while something listens: `positionEvents {on}` gates them in the FFI queue; the Kotlin `Engine` follows `positionMs`'s collectors (off 2 s after the last); UI collects with the lifecycle. Phone, playing in background: 1.49 → 0.82–0.86 s CPU/min
 - [x] Native build per variant through the variant API (`CargoJniLibs`): each variant's jniLibs hold exactly the requested ABIs; the app filters its ABIs to the engine's
 - [ ] Baseline Profile + startup profile (Macrobenchmark)
 - [ ] Lifecycle survival tests (adb) + `dumpsys media_session` / `dumpsys audio`
