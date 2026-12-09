@@ -88,12 +88,13 @@ const audio = shell('dumpsys audio');
 check(/state:started/.test(audio), 'an audio player is started with the screen off');
 writeFileSync(join(out, 'dumpsys-audio.txt'), audio);
 
-// The media buttons (a headset, the lock screen, a watch) through the session.
-shell('input keyevent KEYCODE_MEDIA_PAUSE');
+// The media buttons (a headset, the lock screen, a watch): dispatched by the system to the active media session.
+const press = (key) => shell(`cmd media_session dispatch ${key}`);
+press('pause');
 check(Boolean(await until('paused', paused, 10_000)), 'the pause button pauses');
-shell('input keyevent KEYCODE_MEDIA_PLAY');
+press('play');
 check(Boolean(await until('playing', playing, 10_000)), 'the play button plays');
-shell('input keyevent KEYCODE_MEDIA_NEXT');
+press('next');
 const next = await until('another song', () => {
   const s = session();
   return s && s.title && s.title !== first ? s.title : null;
@@ -118,6 +119,7 @@ writeFileSync(join(out, 'dumpsys-media_session.txt'), shell('dumpsys media_sessi
 await device.close();
 
 if (failures.length) {
+  console.log(`\nPyxee's session as the system sees it:\n${session()?.block ?? '(none)'}`);
   console.log(`\n${failures.length} check(s) failed: ${failures.join('; ')}`);
   process.exit(1);
 }

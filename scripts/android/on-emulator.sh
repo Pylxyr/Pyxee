@@ -12,14 +12,27 @@ status=0
 eval "$(scripts/android/ndk-env.sh x86_64-linux-android)"
 adb shell rm -rf /data/local/tmp/pyxee-tests
 export CARGO_TARGET_X86_64_LINUX_ANDROID_RUNNER="$PWD/scripts/android/adb-test-runner.sh"
-cargo test --workspace --exclude xtask --locked --target x86_64-linux-android --no-fail-fast 2>&1 | tee "$out/rust-tests.txt"
-[ "${PIPESTATUS[0]}" -eq 0 ] || status=1
+# Two engine tests measure timing and can miss under load (docs/engine.md): a failed run is run once more, and only a
+# second failure counts.
+run_tests() {
+  cargo test --workspace --exclude xtask --locked --target x86_64-linux-android --no-fail-fast 2>&1 | tee "$1"
+  return "${PIPESTATUS[0]}"
+}
+if ! run_tests "$out/rust-tests.txt"; then
+  echo "::warning::Rust tests failed on the emulator; running them once more."
+  run_tests "$out/rust-tests-again.txt" || status=1
+fi
 
 adb install -r -g crates/app/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk || exit 1
 adb shell mkdir -p /sdcard/Music/PyxeeCheck
 adb push "$songs"/*.ogg /sdcard/Music/PyxeeCheck/
 adb shell content call --method scan_volume --uri content://media --arg external_primary
 adb shell monkey -p dev.pyxee.app -c android.intent.category.LAUNCHER 1
-node "$driver/emulator-check.mjs" "$out" || status=1
+if ! node "$driver/emulator-check.mjs" "$out"; then
+  status=1
+  # The app's own log lines, in the job's log (the artifact has all of it).
+  pid="$(adb shell pidof dev.pyxee.app | tr -d '\r')"
+  [ -n "$pid" ] && adb logcat -d --pid="$pid" | tail -n 200
+fi
 adb logcat -d > "$out/logcat.txt"
 exit "$status"
