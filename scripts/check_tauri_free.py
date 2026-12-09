@@ -12,7 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
-# Every crate the Android app links. The FFI crate joins this list when it lands.
+# Every crate the Android app links, and the FFI crate that is the app's native library.
 SHARED = [
     "pyxee-core",
     "pyxee-audio",
@@ -22,6 +22,7 @@ SHARED = [
     "pyxee-shell",
     "pyxee-net",
     "pyxee-runtime",
+    "pyxee-ffi",
 ]
 
 

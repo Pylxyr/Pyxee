@@ -6,6 +6,7 @@
 //! A CI check keeps this crate free of any `tauri*` dependency (`scripts/check_tauri_free.py`).
 
 pub mod analyzer;
+pub mod api;
 pub mod audio_cache;
 pub mod covers;
 pub mod dto;

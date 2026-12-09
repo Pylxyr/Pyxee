@@ -29,11 +29,6 @@ pub fn with_library<T>(
     pyxee_runtime::with_library(&app.state::<AppState>(), f)
 }
 
-/// See [`pyxee_runtime::emit_library`].
-pub fn emit_library(app: &AppHandle) {
-    pyxee_runtime::emit_library(&app.state::<AppState>());
-}
-
 /// The desktop UI: the main window, the flyout and the mini player, all listening on Tauri's event bus by the event's
 /// name. A window whose page is asleep is skipped for state that it reads again when it wakes.
 pub struct TauriUi(pub AppHandle);

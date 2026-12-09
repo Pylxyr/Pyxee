@@ -1,0 +1,401 @@
+//! What a front end asks of the engine, in one place: the desktop's Tauri commands and the Android app's FFI both call
+//! these, so the two never drift apart. Every function is synchronous and may block (a network request, `SQLite`):
+//! callers run them off their UI thread.
+
+use crate::dto::{
+    ArtistDto, ChartsDto, CommandDto, CoverRefreshDto, ExploreShelfDto, FilterInfoDto, GenreDto,
+    HistoryItemDto, HomeDto, LibrarySnapshotDto, PlayerStateDto, PlaylistDto, PlaylistSnapshotDto,
+    RemovedEntryDto, SearchErrorDto, SearchErrorKind, SearchFilterDto, SearchItemDto,
+    SearchResponseDto, TrackDto, VideoStreamDto,
+};
+use crate::library_service::LibraryService;
+use crate::state::{AppState, emit_library, now_ms, publish, with_library};
+use pyxee_sources::{SearchFilter, SourceError, gate};
+
+fn source_error(e: &SourceError) -> SearchErrorDto {
+    SearchErrorDto::from(e)
+}
+
+fn other(message: &str) -> SearchErrorDto {
+    SearchErrorDto {
+        kind: SearchErrorKind::Other,
+        message: message.to_string(),
+    }
+}
+
+// ---------------------------------------------------------------- playback
+
+/// Hands a listener's command to the player.
+pub fn dispatch(state: &AppState, command: CommandDto) {
+    publish(state, |p| p.command(command.into()));
+}
+
+/// The player as the UI shows it.
+#[must_use]
+pub fn player_state(state: &AppState) -> PlayerStateDto {
+    state.snapshot()
+}
+
+/// Output volume, 0-100. Takes effect within the next audio buffer, ramped so it never clicks.
+pub fn set_volume(state: &AppState, percent: u8) {
+    state.volume.set_percent(percent);
+}
+
+/// Turns volume levelling on or off. What is playing follows at once.
+pub fn set_leveling(state: &AppState, on: bool) {
+    state.leveling.set(on);
+}
+
+/// The loudness (LUFS) levelling brings songs to. What is playing follows at once.
+pub fn set_level_target(state: &AppState, lufs: f64) {
+    state.leveling.set_target(lufs);
+}
+
+/// How many seconds one song fades into the next, 0 (off) to 12. Only songs that follow each other by themselves fade;
+/// a skip, a seek or a stop is always instant. Takes effect from the next song change.
+pub fn set_crossfade(state: &AppState, seconds: u8) {
+    state.crossfade.set_secs(seconds);
+}
+
+/// Whether automix chooses how each measured pair of songs goes into the next (a gapless join, a beat-matched mix or an
+/// outro mix; see `pyxee_audio::automix`). A pair that is not measured yet uses the crossfade.
+pub fn set_automix(state: &AppState, on: bool) {
+    state.crossfade.set_automix(on);
+}
+
+/// Lets Pyxee run a yt-dlp that is found (on) or never starts one (off, the default). Read before every run.
+pub fn set_ytdlp(state: &AppState, on: bool) {
+    state.ytdlp.set(on);
+}
+
+/// The songs kept for playing offline and the room they may take.
+#[must_use]
+pub fn audio_cache(state: &AppState) -> crate::dto::AudioCacheDto {
+    state.audio_cache.usage().into()
+}
+
+/// 0 turns the cache off and empties it.
+#[must_use]
+pub fn audio_cache_set_limit(state: &AppState, limit_mb: u32) -> crate::dto::AudioCacheDto {
+    state.audio_cache.set_limit_mb(limit_mb);
+    state.audio_cache.usage().into()
+}
+
+#[must_use]
+pub fn audio_cache_clear(state: &AppState) -> crate::dto::AudioCacheDto {
+    state.audio_cache.clear();
+    state.audio_cache.usage().into()
+}
+
+// ---------------------------------------------------------------- the music source
+
+/// Searches the music source.
+pub fn search(
+    state: &AppState,
+    query: &str,
+    filter: SearchFilterDto,
+) -> Result<SearchResponseDto, SearchErrorDto> {
+    state
+        .source
+        .search(query, filter.into())
+        .map(|items| SearchResponseDto {
+            items: items.iter().map(SearchItemDto::from).collect(),
+        })
+        .map_err(|e| source_error(&e))
+}
+
+/// Names the song behind a pasted `YouTube` link: the video's title, artist, length and cover, from the same lookup
+/// that playing it makes. Only a plain video id is accepted, and the key that is looked up is rebuilt from that id, so
+/// nothing the UI sends is ever handed on as an address or a command line of its own.
+pub fn link_track(state: &AppState, key: &str) -> Result<TrackDto, SearchErrorDto> {
+    let Some(pyxee_sources::key::TrackKey::Youtube(id)) = pyxee_sources::key::parse(key) else {
+        return Err(other("That is not a link to a YouTube video."));
+    };
+    let key = pyxee_sources::key::youtube(id);
+    let meta = state
+        .source
+        .resolve_stream(&key)
+        .map_err(|e| source_error(&e))?
+        .meta;
+    let text = |t: Option<String>| t.map(|t| t.trim().to_string()).filter(|t| !t.is_empty());
+    let Some(title) = text(meta.title) else {
+        return Err(other("YouTube did not say what that video is."));
+    };
+    Ok(TrackDto {
+        key,
+        title,
+        artist: text(meta.artist).unwrap_or_else(|| pyxee_core::UNKNOWN_ARTIST.to_string()),
+        duration_ms: meta
+            .duration_secs
+            .filter(|s| s.is_finite() && *s > 0.0)
+            .map(|s| (s * 1000.0) as u64),
+        thumbnail: meta.thumbnail,
+    })
+}
+
+/// Live suggestions. Failures are quiet: no suggestions is better than an error while typing.
+#[must_use]
+pub fn suggest(state: &AppState, prefix: &str) -> Vec<String> {
+    state.source.suggest(prefix).unwrap_or_default()
+}
+
+/// Songs similar to `key` (a `YouTube` mix), at most `count` (1-30), never the seed itself. Background priority.
+pub fn related(state: &AppState, key: &str, count: u32) -> Result<Vec<TrackDto>, SearchErrorDto> {
+    let count = count.clamp(1, 30) as usize;
+    gate::background(|| state.source.related(key, count))
+        .map(|tracks| tracks.iter().map(TrackDto::from).collect())
+        .map_err(|e| source_error(&e))
+}
+
+/// The video-only streams of a song's music video, at most `max_height` pixels tall, tallest first. Background priority.
+pub fn video_streams(
+    state: &AppState,
+    key: &str,
+    max_height: u32,
+) -> Result<Vec<VideoStreamDto>, SearchErrorDto> {
+    let max_height = max_height.clamp(144, 2160);
+    gate::background(|| state.source.video_streams(key, max_height))
+        .map(|videos| videos.iter().map(VideoStreamDto::from).collect())
+        .map_err(|e| source_error(&e))
+}
+
+/// The shelves of `YouTube` Music's Explore page. Background priority.
+pub fn explore(state: &AppState) -> Result<Vec<ExploreShelfDto>, SearchErrorDto> {
+    gate::background(|| state.source.explore())
+        .map(|shelves| shelves.iter().map(ExploreShelfDto::from).collect())
+        .map_err(|e| source_error(&e))
+}
+
+/// `YouTube` Music's genres and moods. Background priority.
+pub fn genres(state: &AppState) -> Result<Vec<GenreDto>, SearchErrorDto> {
+    gate::background(|| state.source.genres())
+        .map(|genres| genres.iter().map(GenreDto::from).collect())
+        .map_err(|e| source_error(&e))
+}
+
+/// The shelves of one genre (`params` from [`genres`]). The listener asked, so not at background priority.
+pub fn genre(state: &AppState, params: &str) -> Result<Vec<ExploreShelfDto>, SearchErrorDto> {
+    state
+        .source
+        .genre(params)
+        .map(|shelves| shelves.iter().map(ExploreShelfDto::from).collect())
+        .map_err(|e| source_error(&e))
+}
+
+/// The songs of a `YouTube` Music playlist, to play.
+pub fn playlist_tracks(state: &AppState, id: &str) -> Result<Vec<TrackDto>, SearchErrorDto> {
+    state
+        .source
+        .playlist_tracks(id)
+        .map(|tracks| tracks.iter().map(TrackDto::from).collect())
+        .map_err(|e| source_error(&e))
+}
+
+/// The page of a `YouTube` Music artist.
+pub fn artist(state: &AppState, id: &str) -> Result<ArtistDto, SearchErrorDto> {
+    state
+        .source
+        .artist(id)
+        .map(|page| ArtistDto::from(&page))
+        .map_err(|e| source_error(&e))
+}
+
+/// `YouTube` Music's charts for `country` (an ISO code, `ZZ` for the world; none: the network's country).
+pub fn charts(state: &AppState, country: Option<&str>) -> Result<ChartsDto, SearchErrorDto> {
+    state
+        .source
+        .charts(country)
+        .map(|charts| ChartsDto::from(&charts))
+        .map_err(|e| source_error(&e))
+}
+
+/// The songs of a station (an artist's `RDEM...`, or the radio of a playlist or release), at most `count` (1-50).
+pub fn station(state: &AppState, id: &str, count: u32) -> Result<Vec<TrackDto>, SearchErrorDto> {
+    let count = count.clamp(1, 50) as usize;
+    state
+        .source
+        .station(id, count)
+        .map(|tracks| tracks.iter().map(TrackDto::from).collect())
+        .map_err(|e| source_error(&e))
+}
+
+/// The channel id of the artist called `name`, or nothing when no artist of that name is found.
+pub fn artist_find(state: &AppState, name: &str) -> Result<Option<String>, SearchErrorDto> {
+    state.source.find_artist(name).map_err(|e| source_error(&e))
+}
+
+/// Every search filter and whether this source supports it.
+#[must_use]
+pub fn search_filters(state: &AppState) -> Vec<FilterInfoDto> {
+    use SearchFilter as F;
+    let supported = state.source.supported_filters();
+    [
+        F::All,
+        F::Songs,
+        F::Videos,
+        F::Albums,
+        F::Artists,
+        F::Playlists,
+    ]
+    .into_iter()
+    .map(|f| FilterInfoDto {
+        filter: f.into(),
+        supported: supported.contains(&f),
+    })
+    .collect()
+}
+
+// ---------------------------------------------------------------- the library
+
+fn read_library<T>(
+    state: &AppState,
+    f: impl FnOnce(&LibraryService) -> Result<T, String>,
+) -> Result<T, String> {
+    let lib = state
+        .library
+        .lock()
+        .map_err(|_| "The library is unavailable.".to_string())?;
+    f(&lib)
+}
+
+pub fn library(state: &AppState) -> Result<LibrarySnapshotDto, String> {
+    read_library(state, LibraryService::snapshot)
+}
+
+pub fn set_liked(state: &AppState, track: &TrackDto, liked: bool) -> Result<(), String> {
+    with_library(state, |l| l.set_liked(track, liked, now_ms()))
+}
+
+pub fn liked(state: &AppState) -> Result<Vec<TrackDto>, String> {
+    read_library(state, LibraryService::liked)
+}
+
+pub fn playlist_create(state: &AppState, name: &str, tracks: &[TrackDto]) -> Result<i64, String> {
+    with_library(state, |l| l.create_playlist(name, tracks, now_ms()))
+}
+
+pub fn playlist_rename(state: &AppState, id: i64, name: &str) -> Result<(), String> {
+    with_library(state, |l| l.rename_playlist(id, name, now_ms()))
+}
+
+pub fn playlist_delete(state: &AppState, id: i64) -> Result<PlaylistSnapshotDto, String> {
+    with_library(state, |l| l.delete_playlist(id))
+}
+
+pub fn playlist_restore(state: &AppState, snapshot: &PlaylistSnapshotDto) -> Result<(), String> {
+    with_library(state, |l| l.restore_playlist(snapshot))
+}
+
+pub fn playlist_add(
+    state: &AppState,
+    id: i64,
+    tracks: &[TrackDto],
+) -> Result<crate::dto::AddResultDto, String> {
+    with_library(state, |l| l.add_to_playlist(id, tracks, now_ms()))
+}
+
+pub fn playlist(state: &AppState, id: i64) -> Result<PlaylistDto, String> {
+    read_library(state, |l| l.playlist(id))
+}
+
+pub fn playlist_remove_entry(state: &AppState, entry_id: i64) -> Result<RemovedEntryDto, String> {
+    with_library(state, |l| l.remove_entry(entry_id, now_ms()))
+}
+
+pub fn playlist_restore_entry(state: &AppState, removed: &RemovedEntryDto) -> Result<i64, String> {
+    with_library(state, |l| l.restore_entry(removed, now_ms()))
+}
+
+pub fn playlist_move_entry(state: &AppState, entry_id: i64, to: usize) -> Result<(), String> {
+    with_library(state, |l| l.move_entry(entry_id, to, now_ms()))
+}
+
+pub fn history(state: &AppState, limit: usize) -> Result<Vec<HistoryItemDto>, String> {
+    read_library(state, |l| l.history(limit))
+}
+
+pub fn history_clear(state: &AppState) -> Result<Vec<HistoryItemDto>, String> {
+    with_library(state, LibraryService::clear_history)
+}
+
+pub fn history_remove(state: &AppState, key: &str) -> Result<Vec<HistoryItemDto>, String> {
+    with_library(state, |l| l.remove_from_history(key))
+}
+
+pub fn history_restore(state: &AppState, items: &[HistoryItemDto]) -> Result<(), String> {
+    with_library(state, |l| l.restore_history(items))
+}
+
+pub fn home(state: &AppState) -> Result<HomeDto, String> {
+    read_library(state, |l| l.home(now_ms()))
+}
+
+/// Gives every saved `YouTube` song the cover of its song version, the artist's own release (see `crate::covers`), and
+/// the same cover to the songs in the queue. One song at a time; it stops early if `YouTube` Music asks Pyxee to slow
+/// down or the network is gone.
+pub fn refresh_covers(state: &AppState) -> Result<CoverRefreshDto, String> {
+    let songs = state
+        .library
+        .lock()
+        .map_err(|_| "The library is unavailable.".to_string())?
+        .youtube_songs()?;
+    let done = crate::covers::refresh(
+        &*state.source,
+        &songs,
+        crate::covers::PAUSE,
+        |key, cover| {
+            state
+                .library
+                .lock()
+                .ok()
+                .and_then(|mut l| l.set_cover(key, cover).ok())
+                .unwrap_or(false)
+        },
+    );
+    log::info!(
+        "covers refreshed: {} of {} saved songs changed{}",
+        done.updated.len(),
+        done.checked,
+        done.stopped
+            .as_deref()
+            .map_or_default(|s| format!(", stopped: {s}"))
+    );
+    if !done.updated.is_empty() {
+        emit_library(state);
+        let covers: std::collections::HashMap<&str, &str> = done
+            .updated
+            .iter()
+            .map(|(k, c)| (k.as_str(), c.as_str()))
+            .collect();
+        publish(state, |p| {
+            let changed: Vec<(pyxee_core::EntryId, pyxee_core::Track)> = p
+                .queue()
+                .entries()
+                .iter()
+                .filter_map(|e| {
+                    let cover = covers.get(e.track.key.as_str())?;
+                    let mut t = e.track.clone();
+                    t.thumbnail = Some((*cover).to_string());
+                    Some((e.id, t))
+                })
+                .collect();
+            changed
+                .into_iter()
+                .flat_map(|(id, t)| {
+                    p.engine(pyxee_core::EngineEvent::TrackDetails {
+                        id,
+                        details: pyxee_core::TrackDetails {
+                            version: Some(t),
+                            ..pyxee_core::TrackDetails::default()
+                        },
+                    })
+                })
+                .collect()
+        });
+    }
+    Ok(CoverRefreshDto {
+        checked: u32::try_from(done.checked).unwrap_or(u32::MAX),
+        updated: u32::try_from(done.updated.len()).unwrap_or(u32::MAX),
+        stopped: done.stopped,
+    })
+}

@@ -3406,6 +3406,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "pyxee-ffi"
+version = "0.9.4"
+dependencies = [
+ "jni 0.22.4",
+ "log",
+ "ndk-context",
+ "pyxee-runtime",
+ "pyxee-shell",
+ "pyxee-sources",
+ "rustls-platform-verifier",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "pyxee-library"
 version = "0.9.4"
 dependencies = [

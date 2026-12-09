@@ -20,7 +20,7 @@ mod updater;
 mod window;
 
 // The shared, Tauri-free parts (see `pyxee_runtime`), under the names the desktop code has always used.
-pub(crate) use pyxee_runtime::{covers, dto, library_service, list_import, sim};
+pub(crate) use pyxee_runtime::{dto, list_import, sim};
 
 use pyxee_sources::ytdlp::{FORMAT_SELECTOR, ToolSwitch, YtDlpSource};
 use state::AppState;
