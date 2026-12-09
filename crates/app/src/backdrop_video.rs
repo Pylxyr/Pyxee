@@ -1,18 +1,20 @@
-//! The video behind Now Playing, from a file on this PC the listener chose (Settings > Layout). The window plays it from a
-//! `pyxeevideo` address, answered here in byte ranges so it can seek and loop. Only the one chosen file is ever opened:
-//! the address carries no path (only a version, so a new choice is a new address), the choice is made in the system's
-//! file dialog, and it is kept in the data folder as one line so it is there again after a restart.
+//! The video behind Now Playing, from a file on this device the listener chose (Settings > Layout). The window plays it
+//! from a `pyxeevideo` address, answered here in byte ranges so it can seek and loop. Only the one chosen file is ever
+//! opened: the address carries no path (only a version, so a new choice is a new address), the choice is made in the
+//! system's file dialog (on Android its document picker, which keeps the permission to read it), and it is kept in the
+//! data folder (the path, then the file's name on a second line) so it is there again after a restart.
 
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
+use pyxee_sources::content;
 use serde::Serialize;
 use tauri::http::{Response, StatusCode, header};
 use tauri::{AppHandle, State};
-use tauri_plugin_dialog::DialogExt;
 use ts_rs::TS;
 
+use crate::picker;
 use crate::state::AppState;
 
 pub const VIDEO_SCHEME: &str = "pyxeevideo";
@@ -23,16 +25,54 @@ const VIDEO_EXTENSIONS: &[&str] = &["mp4", "m4v", "webm"];
 /// The most one answer carries; the window asks for the next part as it plays.
 const CHUNK_MAX: u64 = 4 << 20;
 
-static CHOSEN: Mutex<Option<PathBuf>> = Mutex::new(None);
+/// The chosen video: where it is (a path, or on Android a `content://` address) and its file name, which says what
+/// kind of video it is when the address does not.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Choice {
+    path: PathBuf,
+    name: String,
+}
 
-fn chosen() -> Option<PathBuf> {
+impl Choice {
+    fn new(path: PathBuf, name: Option<String>) -> Self {
+        let name = name.unwrap_or_else(|| {
+            path.file_name()
+                .map_or_else(String::new, |n| n.to_string_lossy().into_owned())
+        });
+        Self { path, name }
+    }
+
+    /// The kept form: the path, and the name on a second line.
+    fn to_text(&self) -> String {
+        format!("{}\n{}", self.path.display(), self.name)
+    }
+
+    /// What `to_text` wrote; an older one-line file is the path alone.
+    fn from_text(text: &str) -> Option<Self> {
+        let mut lines = text.lines();
+        let path = PathBuf::from(lines.next()?.trim());
+        let name = lines
+            .next()
+            .map(|n| n.trim().to_string())
+            .filter(|n| !n.is_empty());
+        Some(Self::new(path, name))
+    }
+
+    fn is_video(&self) -> bool {
+        is_video(Path::new(&self.name))
+    }
+}
+
+static CHOSEN: Mutex<Option<Choice>> = Mutex::new(None);
+
+fn chosen() -> Option<Choice> {
     CHOSEN
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .clone()
 }
 
-fn set_chosen(path: Option<PathBuf>) {
+fn set_chosen(path: Option<Choice>) {
     *CHOSEN
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner) = path;
@@ -55,8 +95,8 @@ pub fn is_video(path: &Path) -> bool {
         .is_some_and(|e| VIDEO_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
 }
 
-fn mime_of(path: &Path) -> &'static str {
-    match path
+fn mime_of(name: &Path) -> &'static str {
+    match name
         .extension()
         .and_then(|e| e.to_str())
         .map(str::to_ascii_lowercase)
@@ -69,26 +109,19 @@ fn mime_of(path: &Path) -> &'static str {
 
 /// The address for `path`: no path in it, only a version taken from the file's size and modified time.
 fn url_for(path: &Path) -> String {
-    let meta = std::fs::metadata(path).ok();
-    let modified = meta
-        .as_ref()
-        .and_then(|m| m.modified().ok())
-        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-        .map_or(0, |d| d.as_secs());
-    let version = format!("{:x}-{:x}", meta.map_or(0, |m| m.len()), modified);
-    if cfg!(windows) {
+    let (modified, len) = content::stamp(path).unwrap_or((0, 0));
+    let version = format!("{len:x}-{modified:x}");
+    if cfg!(any(windows, target_os = "android")) {
         format!("http://{VIDEO_SCHEME}.localhost/video?v={version}")
     } else {
         format!("{VIDEO_SCHEME}://localhost/video?v={version}")
     }
 }
 
-fn dto_for(path: &Path) -> BackdropVideoDto {
+fn dto_for(choice: &Choice) -> BackdropVideoDto {
     BackdropVideoDto {
-        name: path
-            .file_name()
-            .map_or_else(String::new, |n| n.to_string_lossy().into_owned()),
-        url: url_for(path),
+        name: choice.name.clone(),
+        url: url_for(&choice.path),
     }
 }
 
@@ -124,15 +157,15 @@ pub fn range(header: Option<&str>, len: u64) -> Option<(u64, u64)> {
     Some((start, end.min(start + CHUNK_MAX - 1)))
 }
 
-/// The answer to a request with `Range` header `range_header`, for the chosen file `path`.
-pub fn answer(path: Option<&Path>, range_header: Option<&str>) -> Response<Vec<u8>> {
+/// The answer to a request with `Range` header `range_header`, for the chosen file.
+fn answer(choice: Option<&Choice>, range_header: Option<&str>) -> Response<Vec<u8>> {
     let built = (|| {
-        let Some(path) = path.filter(|p| is_video(p)) else {
+        let Some(choice) = choice.filter(|c| c.is_video()) else {
             return Response::builder()
                 .status(StatusCode::NOT_FOUND)
                 .body(Vec::new());
         };
-        let Ok(mut file) = std::fs::File::open(path) else {
+        let Ok(mut file) = content::open(&choice.path) else {
             return Response::builder()
                 .status(StatusCode::NOT_FOUND)
                 .body(Vec::new());
@@ -155,7 +188,7 @@ pub fn answer(path: Option<&Path>, range_header: Option<&str>) -> Response<Vec<u
         }
         Response::builder()
             .status(StatusCode::PARTIAL_CONTENT)
-            .header(header::CONTENT_TYPE, mime_of(path))
+            .header(header::CONTENT_TYPE, mime_of(Path::new(&choice.name)))
             .header(header::ACCEPT_RANGES, "bytes")
             .header(header::CONTENT_RANGE, format!("bytes {start}-{end}/{len}"))
             .header(header::CONTENT_LENGTH, body.len().to_string())
@@ -174,7 +207,7 @@ pub fn register<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder
             .and_then(|v| v.to_str().ok())
             .map(str::to_owned);
         std::thread::spawn(move || {
-            responder.respond(answer(chosen().as_deref(), range_header.as_deref()));
+            responder.respond(answer(chosen().as_ref(), range_header.as_deref()));
         });
     })
 }
@@ -189,17 +222,26 @@ fn choice_file(state: &AppState) -> Option<PathBuf> {
 
 /// Reads back the choice kept in the data folder, at start. A file that has gone or is no video is forgotten.
 pub fn load(data_dir: Option<&Path>) {
-    let path = data_dir
+    let choice = data_dir
         .and_then(|d| std::fs::read_to_string(d.join(CHOICE_FILE)).ok())
-        .map(|s| PathBuf::from(s.trim()))
-        .filter(|p| is_video(p) && p.is_file());
-    set_chosen(path);
+        .and_then(|s| Choice::from_text(&s))
+        .filter(|c| c.is_video() && content::is_openable(&c.path));
+    set_chosen(choice);
 }
+
+/// What a backdrop video is, for the pickers.
+static VIDEO: picker::Filter = picker::Filter {
+    name: "Video",
+    extensions: VIDEO_EXTENSIONS,
+    mime_types: &["video/mp4", "video/webm"],
+};
 
 /// The chosen video, if there is one.
 #[tauri::command]
 pub fn backdrop_video_get() -> Option<BackdropVideoDto> {
-    chosen().filter(|p| p.is_file()).map(|p| dto_for(&p))
+    chosen()
+        .filter(|c| content::is_openable(&c.path))
+        .map(|c| dto_for(&c))
 }
 
 /// Asks for a video file in the system's dialog and makes it the one behind Now Playing. `None` when the dialog was
@@ -209,35 +251,48 @@ pub async fn backdrop_video_pick(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<Option<BackdropVideoDto>, String> {
-    let picked = tauri::async_runtime::spawn_blocking(move || {
-        app.dialog()
-            .file()
-            .set_title("Choose a video for behind Now Playing")
-            .add_filter("Video", VIDEO_EXTENSIONS)
-            .blocking_pick_file()
-    })
-    .await
-    .map_err(|e| e.to_string())?;
-    let Some(picked) = picked else {
+    let Some(picked) =
+        picker::open(&app, "Choose a video for behind Now Playing", &VIDEO, true).await?
+    else {
         return Ok(None);
     };
-    let path = picked.into_path().map_err(|e| e.to_string())?;
-    if !is_video(&path) || !path.is_file() {
-        return Err("Choose an MP4 or WebM video on this PC.".into());
+    let choice = Choice::new(picked.path, Some(picked.name));
+    if !choice.is_video() || !content::is_openable(&choice.path) {
+        return Err("Choose an MP4 or WebM video on this device.".into());
     }
     if let Some(file) = choice_file(&state) {
-        pyxee_shell::atomic::write(&file, path.display().to_string().as_bytes())
+        pyxee_shell::atomic::write(&file, choice.to_text().as_bytes())
             .map_err(|e| format!("Could not remember the video: {e}"))?;
     }
-    set_chosen(Some(path.clone()));
-    Ok(Some(dto_for(&path)))
+    let previous = chosen();
+    set_chosen(Some(choice.clone()));
+    #[cfg(mobile)]
+    forget(previous.filter(|p| p.path != choice.path)).await;
+    #[cfg(desktop)]
+    drop(previous);
+    Ok(Some(dto_for(&choice)))
+}
+
+/// Gives back the permission to read a video that is no longer the one chosen (Android keeps one for each document).
+#[cfg(mobile)]
+async fn forget(previous: Option<Choice>) {
+    if let Some(old) = previous
+        && let Some(uri) = old.path.to_str().filter(|_| content::is_content(&old.path))
+    {
+        crate::shell::android::release_document(uri).await;
+    }
 }
 
 /// Forgets the chosen video.
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value)] // Tauri hands commands their state by value.
-pub fn backdrop_video_clear(state: State<'_, AppState>) -> Result<(), String> {
+pub async fn backdrop_video_clear(state: State<'_, AppState>) -> Result<(), String> {
+    let previous = chosen();
     set_chosen(None);
+    #[cfg(mobile)]
+    forget(previous).await;
+    #[cfg(desktop)]
+    drop(previous);
     if let Some(file) = choice_file(&state) {
         match std::fs::remove_file(&file) {
             Ok(()) => {}
@@ -275,26 +330,34 @@ mod tests {
         let video = dir.join("loop.webm");
         std::fs::write(&video, b"0123456789").unwrap();
 
-        let part = answer(Some(&video), Some("bytes=2-4"));
+        let pick = |p: &Path| Choice::new(p.to_path_buf(), None);
+        let part = answer(Some(&pick(&video)), Some("bytes=2-4"));
         assert_eq!(part.status(), StatusCode::PARTIAL_CONTENT);
         assert_eq!(part.body(), b"234");
         assert_eq!(part.headers()[header::CONTENT_RANGE], "bytes 2-4/10");
         assert_eq!(part.headers()[header::CONTENT_TYPE], "video/webm");
 
         assert_eq!(
-            answer(Some(&video), Some("bytes=20-")).status(),
+            answer(Some(&pick(&video)), Some("bytes=20-")).status(),
             StatusCode::RANGE_NOT_SATISFIABLE
         );
         assert_eq!(answer(None, None).status(), StatusCode::NOT_FOUND);
         // Something that is not a video is never read, even if it were chosen somehow.
         let text = dir.join("notes.txt");
         std::fs::write(&text, b"secret").unwrap();
-        assert_eq!(answer(Some(&text), None).status(), StatusCode::NOT_FOUND);
+        assert_eq!(
+            answer(Some(&pick(&text)), None).status(),
+            StatusCode::NOT_FOUND
+        );
 
-        // The choice is kept in the data folder and read back; one that is gone is forgotten.
+        // The choice is kept in the data folder and read back (an older file has the path alone); one that is gone is
+        // forgotten.
         std::fs::write(dir.join(CHOICE_FILE), video.display().to_string()).unwrap();
         load(Some(&dir));
-        assert_eq!(chosen(), Some(video.clone()));
+        assert_eq!(chosen(), Some(pick(&video)));
+        std::fs::write(dir.join(CHOICE_FILE), pick(&video).to_text()).unwrap();
+        load(Some(&dir));
+        assert_eq!(chosen(), Some(pick(&video)));
         let shown = backdrop_video_get().unwrap();
         assert_eq!(shown.name, "loop.webm");
         assert!(shown.url.contains("pyxeevideo") && !shown.url.contains("loop"));
@@ -302,5 +365,24 @@ mod tests {
         load(Some(&dir));
         assert_eq!(chosen(), None);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_video_document_without_an_extension_goes_by_the_name_the_listener_saw() {
+        let doc = Choice::from_text(
+            "content://com.android.providers.media.documents/document/video%3A12\nBeach.webm",
+        )
+        .unwrap();
+        assert_eq!(doc.name, "Beach.webm");
+        assert!(doc.is_video());
+        assert_eq!(mime_of(Path::new(&doc.name)), "video/webm");
+        assert_eq!(Choice::from_text(&doc.to_text()), Some(doc));
+        let not_video = Choice::from_text("content://x/document/1\nnotes.txt").unwrap();
+        assert!(!not_video.is_video());
+        assert_eq!(
+            answer(Some(&not_video), None).status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(Choice::from_text(""), None);
     }
 }

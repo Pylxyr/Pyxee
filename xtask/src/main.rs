@@ -71,14 +71,14 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = match args.first().map(String::as_str) {
         Some("tools") => tools(&args[1..]),
-        Some("ffmpeg") => ffmpeg(),
+        Some("ffmpeg") => ffmpeg(&args[1..]),
         Some("installer") => installer(),
         Some("portable") => portable(),
         Some("sign-file") => sign_file(&args[1..]),
         Some("signing-config") => signing_config(),
         Some("update-keygen") => update_keygen(),
         Some("sign-sums") => sign_sums(&args[1..]),
-        _ => Err("usage:\n  cargo xtask tools [--update] [--dir <folder>]   development only: download the newest yt-dlp into crates/app/binaries (not shipped)\n  cargo xtask ffmpeg                              build the minimal static FFmpeg (once per FFmpeg change)\n  cargo xtask installer                           build the Windows installer (signed when a certificate is configured)\n  cargo xtask portable                            build the portable zip (signed program when a certificate is configured)\n  cargo xtask signing-config                      print the tauri bundle config to use (CI builds the installer with it)\n  cargo xtask sign-file <file>                    sign one file with the configured certificate (used by tauri build)\n  cargo xtask update-keygen                       make the key pair that signs release checksum lists (once; see docs/releasing.md)\n  cargo xtask sign-sums <SHA256SUMS.txt>          write <file>.sig, signed with PYXEE_UPDATE_SIGNING_SEED (used by the release workflow)".into()),
+        _ => Err("usage:\n  cargo xtask tools [--update] [--dir <folder>]   development only: download the newest yt-dlp into crates/app/binaries (not shipped)\n  cargo xtask ffmpeg [--target <android triple>]  build the minimal static FFmpeg (once per FFmpeg change); --target aarch64-linux-android, armv7-linux-androideabi or x86_64-linux-android cross-compiles it with the NDK (ANDROID_NDK_HOME)\n  cargo xtask installer                           build the Windows installer (signed when a certificate is configured)\n  cargo xtask portable                            build the portable zip (signed program when a certificate is configured)\n  cargo xtask signing-config                      print the tauri bundle config to use (CI builds the installer with it)\n  cargo xtask sign-file <file>                    sign one file with the configured certificate (used by tauri build)\n  cargo xtask update-keygen                       make the key pair that signs release checksum lists (once; see docs/releasing.md)\n  cargo xtask sign-sums <SHA256SUMS.txt>          write <file>.sig, signed with PYXEE_UPDATE_SIGNING_SEED (used by the release workflow)".into()),
     };
     if let Err(e) = result {
         eprintln!("\nerror: {e}");
@@ -224,11 +224,57 @@ pub fn parse_host(rustc_vv: &str) -> Option<String> {
         .filter(|h| !h.is_empty())
 }
 
+/// The Android targets `FFmpeg` is cross-compiled for (the app's ABIs, and `x86_64` for the emulator).
+pub const ANDROID_TARGETS: [&str; 3] = [
+    "aarch64-linux-android",
+    "armv7-linux-androideabi",
+    "x86_64-linux-android",
+];
+/// The lowest Android API level the app runs on: `minSdk` in `crates/app/gen/android/app/build.gradle.kts`.
+pub const ANDROID_MIN_API: u32 = 26;
+
+/// What `cargo xtask ffmpeg` was asked to build for: `None` for this computer, or an Android target triple.
+pub fn ffmpeg_target(args: &[String]) -> Res<Option<String>> {
+    match args {
+        [] => Ok(None),
+        [flag, triple] if flag == "--target" => {
+            if ANDROID_TARGETS.contains(&triple.as_str()) {
+                Ok(Some(triple.clone()))
+            } else {
+                Err(format!(
+                    "no FFmpeg build for {triple}; the targets are this computer's (no --target) and {}",
+                    ANDROID_TARGETS.join(", ")
+                ))
+            }
+        }
+        _ => Err("usage: cargo xtask ffmpeg [--target <android triple>]".into()),
+    }
+}
+
+/// The Android NDK: `ANDROID_NDK_HOME`, else `NDK_HOME`, else `ANDROID_NDK_ROOT` (what the SDK manager, Tauri and the
+/// GitHub runners set).
+fn android_ndk() -> Res<PathBuf> {
+    ["ANDROID_NDK_HOME", "NDK_HOME", "ANDROID_NDK_ROOT"]
+        .iter()
+        .filter_map(std::env::var_os)
+        .map(PathBuf::from)
+        .find(|p| p.join("toolchains/llvm").is_dir())
+        .ok_or_else(|| {
+            "the Android NDK was not found: set ANDROID_NDK_HOME to its folder (the SDK manager installs it in \
+             <sdk>/ndk/<version>)"
+                .into()
+        })
+}
+
 /// Where the audio crate's `build.rs` looks for the libraries: `PYXEE_FFMPEG_DIR`, else
-/// `target/ffmpeg/<host triple>`. Keep in sync with `crates/audio/build.rs`.
-fn ffmpeg_prefix(root: &Path) -> Res<PathBuf> {
+/// `target/ffmpeg/<target triple>` (this computer's, unless an Android target was asked for). Keep in sync with
+/// `crates/audio/build.rs`.
+fn ffmpeg_prefix(root: &Path, target: Option<&str>) -> Res<PathBuf> {
     if let Some(dir) = std::env::var_os("PYXEE_FFMPEG_DIR") {
         return Ok(PathBuf::from(dir));
+    }
+    if let Some(target) = target {
+        return Ok(root.join("target/ffmpeg").join(target));
     }
     let out = Command::new("rustc")
         .arg("-vV")
@@ -404,12 +450,18 @@ fn dump_msvc_env(vcvars: &Path) -> Res<String> {
 /// Builds the minimal static `FFmpeg` with `scripts/build-ffmpeg.sh` (skipped when it is current).
 /// Windows: needs MSYS2 (`make`, `nasm`, `diffutils`) and the MSVC tools. When `cl` is not on PATH (a plain shell,
 /// a CI step) the Visual Studio environment is imported with vswhere + `vcvars64.bat` for the build only.
-fn ffmpeg() -> Res<()> {
+fn ffmpeg(args: &[String]) -> Res<()> {
+    let target = ffmpeg_target(args)?;
     let root = workspace_root();
-    let prefix = ffmpeg_prefix(&root)?;
+    let prefix = ffmpeg_prefix(&root, target.as_deref())?;
     let script = root.join("scripts/build-ffmpeg.sh");
     let mut cmd;
-    if cfg!(windows) {
+    if let Some(target) = &target {
+        cmd = Command::new("bash");
+        cmd.env("PYXEE_FF_TARGET", target)
+            .env("PYXEE_FF_NDK", android_ndk()?)
+            .env("PYXEE_FF_API", ANDROID_MIN_API.to_string());
+    } else if cfg!(windows) {
         let msvc_env = msvc_environment(
             Command::new("cl").output().is_ok(),
             find_vs_install,
@@ -706,7 +758,7 @@ fn prepare() -> Res<Prepared> {
     if signing.is_none() {
         unsigned_notice(signing_required())?;
     }
-    ffmpeg()?;
+    ffmpeg(&[])?;
     if ui_ready(std::env::var_os("PYXEE_UI_READY")) {
         if !root.join("ui/dist/index.html").is_file() {
             return Err("PYXEE_UI_READY is set, but ui/dist/index.html is missing (run `npm run build --prefix ui` first)".into());
@@ -1006,6 +1058,30 @@ mod tests {
                 .unwrap()
                 .to_string_lossy()
                 .starts_with("tauri")
+        );
+    }
+
+    #[test]
+    fn ffmpeg_builds_for_this_computer_or_an_android_abi_and_nothing_else() {
+        let args = |a: &[&str]| a.iter().map(ToString::to_string).collect::<Vec<_>>();
+        assert_eq!(ffmpeg_target(&[]), Ok(None));
+        assert_eq!(
+            ffmpeg_target(&args(&["--target", "armv7-linux-androideabi"])),
+            Ok(Some("armv7-linux-androideabi".into()))
+        );
+        assert!(ffmpeg_target(&args(&["--target", "aarch64-apple-ios"])).is_err());
+        assert!(ffmpeg_target(&args(&["--target"])).is_err());
+        assert!(ffmpeg_target(&args(&["aarch64-linux-android"])).is_err());
+    }
+
+    #[test]
+    fn the_ffmpeg_api_level_is_the_apps_minimum() {
+        let gradle = include_str!("../../crates/app/gen/android/app/build.gradle.kts");
+        // Line by line: a Windows checkout may have turned the file's line ends into CRLF.
+        let wanted = format!("minSdk = {ANDROID_MIN_API}");
+        assert!(
+            gradle.lines().any(|l| l.trim() == wanted),
+            "minSdk in build.gradle.kts and ANDROID_MIN_API must agree"
         );
     }
 

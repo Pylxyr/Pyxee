@@ -9,6 +9,7 @@
 
 use crate::dto::TrackDto;
 use crate::list_import;
+use crate::picker;
 use crate::state::{AppState, now_ms, with_library};
 use pyxee_sources::key::{self, TrackKey};
 use pyxee_sources::songlist;
@@ -17,7 +18,6 @@ use std::collections::HashSet;
 use std::io::Read;
 use std::path::Path;
 use tauri::{AppHandle, Manager};
-use tauri_plugin_dialog::DialogExt;
 use ts_rs::TS;
 
 const FORMAT: &str = "pyxee-playlist";
@@ -185,7 +185,8 @@ fn is_local(path: &Path) -> bool {
 
 /// The text of a file chosen by the listener, refusing anything that is not a plain, small text file.
 fn read_capped(path: &Path) -> Result<String, String> {
-    let file = std::fs::File::open(path).map_err(|e| format!("Could not open the file: {e}"))?;
+    let file =
+        pyxee_sources::content::open(path).map_err(|e| format!("Could not open the file: {e}"))?;
     let meta = file.metadata().map_err(|e| e.to_string())?;
     if !meta.is_file() {
         return Err("That is not a file.".into());
@@ -205,6 +206,30 @@ fn read_capped(path: &Path) -> Result<String, String> {
     Ok(text)
 }
 
+/// What a playlist file is, for the pickers.
+static PLAYLIST_FILE: picker::Filter = picker::Filter {
+    name: "Pyxee playlist",
+    extensions: &["json"],
+    mime_types: &["application/json"],
+};
+
+/// What can be imported: a Pyxee playlist or a song list.
+static IMPORTABLE: picker::Filter = picker::Filter {
+    name: "Playlist or song list",
+    extensions: &["json", "csv", "txt", "m3u", "m3u8"],
+    // Document providers label these files loosely (a CSV can come as text/plain, an M3U as application/octet-stream),
+    // so the picker offers them all and the file's own first bytes decide.
+    mime_types: &[
+        "application/json",
+        "text/*",
+        "audio/x-mpegurl",
+        "audio/mpegurl",
+        "application/vnd.apple.mpegurl",
+        "application/x-mpegurl",
+        "application/octet-stream",
+    ],
+};
+
 /// Playlist > Export: writes the playlist to a `.json` file chosen in the system's save dialog. Resolves to what to
 /// tell the listener, or `None` when the dialog was closed without a choice.
 #[tauri::command]
@@ -220,42 +245,32 @@ pub async fn playlist_export(app: AppHandle, id: i64) -> Result<Option<String>, 
     let songs: Vec<TrackDto> = playlist.entries.iter().map(|e| e.track.clone()).collect();
     let (text, skipped) = export_text(&playlist.name, &songs)?;
     if skipped == songs.len() {
-        return Err(
-            "No song of this playlist can be exported: songs on this PC are left out.".into(),
-        );
+        return Err(format!(
+            "No song of this playlist can be exported: songs on {} are left out.",
+            crate::THIS_DEVICE
+        ));
     }
     let file_name = format!("{}.json", file_stem(&playlist.name));
-    let asker = app.clone();
-    let picked = tauri::async_runtime::spawn_blocking(move || {
-        asker
-            .dialog()
-            .file()
-            .set_title("Save the playlist")
-            .set_file_name(file_name)
-            .add_filter("Pyxee playlist", &["json"])
-            .blocking_save_file()
-    })
-    .await
-    .map_err(|e| e.to_string())?;
-    let Some(picked) = picked else {
+    let Some(picked) = picker::save(&app, "Save the playlist", file_name, &PLAYLIST_FILE).await?
+    else {
         return Ok(None);
     };
-    let path = picked.into_path().map_err(|e| e.to_string())?;
-    if !is_local(&path) {
-        return Err("Choose a place on this PC.".into());
+    if !is_local(&picked.path) {
+        return Err(format!("Choose a place on {}.", crate::THIS_DEVICE));
     }
-    let shown = path.file_name().map_or_else(
-        || "the file".to_string(),
-        |n| n.to_string_lossy().into_owned(),
-    );
-    tauri::async_runtime::spawn_blocking(move || std::fs::write(&path, text))
-        .await
-        .map_err(|e| e.to_string())?
-        .map_err(|e| format!("Could not save the file: {e}"))?;
+    let shown = picked.name;
+    let path = picked.path;
+    tauri::async_runtime::spawn_blocking(move || {
+        use std::io::Write as _;
+        pyxee_sources::content::create(&path)?.write_all(text.as_bytes())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| format!("Could not save the file: {e}"))?;
     let kept = songs.len() - skipped;
     let noun = if kept == 1 { "song" } else { "songs" };
     let left_out = if skipped > 0 {
-        format!(" {skipped} on this PC left out.")
+        format!(" {skipped} on {} left out.", crate::THIS_DEVICE)
     } else {
         String::new()
     };
@@ -267,30 +282,23 @@ pub async fn playlist_export(app: AppHandle, id: i64) -> Result<Option<String>, 
 /// `None` when the dialog was closed without a choice.
 #[tauri::command]
 pub async fn playlist_import(app: AppHandle) -> Result<Option<ImportedPlaylistDto>, String> {
-    let asker = app.clone();
-    let picked = tauri::async_runtime::spawn_blocking(move || {
-        asker
-            .dialog()
-            .file()
-            .set_title("Choose a playlist file or a song list")
-            .add_filter(
-                "Playlist or song list",
-                &["json", "csv", "txt", "m3u", "m3u8"],
-            )
-            .blocking_pick_file()
-    })
-    .await
-    .map_err(|e| e.to_string())?;
-    let Some(picked) = picked else {
+    let Some(picked) = picker::open(
+        &app,
+        "Choose a playlist file or a song list",
+        &IMPORTABLE,
+        false,
+    )
+    .await?
+    else {
         return Ok(None);
     };
-    let path = picked.into_path().map_err(|e| e.to_string())?;
-    if !is_local(&path) {
-        return Err("Choose a file on this PC.".into());
+    if !is_local(&picked.path) {
+        return Err(format!("Choose a file on {}.", crate::THIS_DEVICE));
     }
-    let stem = path
+    let stem = Path::new(&picked.name)
         .file_stem()
         .map_or_else(String::new, |s| plain(&s.to_string_lossy(), MAX_NAME_CHARS));
+    let path = picked.path;
     let text = tauri::async_runtime::spawn_blocking(move || read_capped(&path))
         .await
         .map_err(|e| e.to_string())??;

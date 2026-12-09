@@ -29,12 +29,15 @@ export const noLibrary: LibraryBackend = {
   stationGet: async () => [],
   artistGet: async (id) => ({ id, name: 'Artist', banner: null, audience: null, about: null, top: [], shelves: [], similar: [], station: null }),
   artistFind: async () => null,
-  localGet: async () => ({ revision: 1, folders: [], trackCount: 0, scanning: false, unreachable: [] }),
+  localGet: async () => ({ revision: 1, folders: [], trackCount: 0, scanning: false, unreachable: [], picked: [], musicAccess: null }),
   onLocal: async () => () => {},
   localTracks: async () => [],
-  localAddFolder: async () => ({ revision: 1, folders: [], trackCount: 0, scanning: false, unreachable: [] }),
-  localRemoveFolder: async () => ({ revision: 1, folders: [], trackCount: 0, scanning: false, unreachable: [] }),
-  localRescan: async () => ({ revision: 1, folders: [], trackCount: 0, scanning: false, unreachable: [] }),
+  localAddFolder: async () => ({ revision: 1, folders: [], trackCount: 0, scanning: false, unreachable: [], picked: [], musicAccess: null }),
+  localRemoveFolder: async () => ({ revision: 1, folders: [], trackCount: 0, scanning: false, unreachable: [], picked: [], musicAccess: null }),
+  localAllowMusic: async () => ({ revision: 1, folders: [], trackCount: 0, scanning: false, unreachable: [], picked: [], musicAccess: 'granted' }),
+  localAddFiles: async () => ({ revision: 1, folders: [], trackCount: 0, scanning: false, unreachable: [], picked: [], musicAccess: null }),
+  localRemoveFile: async () => ({ revision: 1, folders: [], trackCount: 0, scanning: false, unreachable: [], picked: [], musicAccess: null }),
+  localRescan: async () => ({ revision: 1, folders: [], trackCount: 0, scanning: false, unreachable: [], picked: [], musicAccess: null }),
   audioCacheGet: async () => ({ songs: 0, usedMb: 0, limitMb: 1024 }),
   audioCacheSetLimit: async (limitMb: number) => ({ songs: 0, usedMb: 0, limitMb }),
   audioCacheClear: async () => ({ songs: 0, usedMb: 0, limitMb: 1024 }),
@@ -44,6 +47,8 @@ export const noLibrary: LibraryBackend = {
 /** Diagnostics methods for test backends that do not care about them. */
 export const noDiagnostics = {
   setWindowTheme: async () => {},
+  setBackEnabled: async () => {},
+  haptic: async () => {},
   setWindowTint: async () => {},
   logInfo: async () => ({ dir: '', file: '', enabled: false, error: null }),
   openLogFolder: async () => {},
@@ -60,6 +65,8 @@ export const noDiagnostics = {
   perfEnabled: async () => false,
   seekMode: async () => 'step',
   platform: async () => 'windows',
+  setFetchAheadOnMetered: async () => {},
+  onNetwork: async () => () => {},
   perfLog: async () => {},
 };
 

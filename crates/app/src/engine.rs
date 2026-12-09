@@ -252,6 +252,11 @@ pub struct Engine {
     /// Last heard position of each track, in ms from its start (including a seek offset).
     last_heard_ms: HashMap<EntryId, u64>,
     prefetch_req: Option<(EntryId, String)>,
+    /// The next song is not downloaded yet because the connection is metered (see `fetch_ahead`): it is when that
+    /// changes, or when it is reached.
+    prefetch_waiting: bool,
+    /// Whether downloading and measuring ahead may happen now (not on a metered connection unless allowed).
+    fetch_ahead: pyxee_shell::fetch_ahead::FetchAhead,
     offsets: HashMap<EntryId, u64>,
     audible: HashSet<EntryId>,
     /// Tracks that died after being heard: (why, frames played before it died).
@@ -333,6 +338,8 @@ impl Engine {
             versions: Versions::default(),
             last_heard_ms: HashMap::new(),
             prefetch_req: None,
+            prefetch_waiting: false,
+            fetch_ahead: pyxee_shell::fetch_ahead::FetchAhead::new(),
             offsets: HashMap::new(),
             audible: HashSet::new(),
             failed_later: HashMap::new(),
@@ -369,6 +376,11 @@ impl Engine {
     pub fn set_leveling(&mut self, leveling: Leveling) {
         self.leveling_seen = leveling.revision();
         self.leveling = leveling;
+    }
+
+    /// What decides whether the next song is downloaded and songs measured ahead of time (see `fetch_ahead`).
+    pub fn set_fetch_ahead(&mut self, fetch_ahead: pyxee_shell::fetch_ahead::FetchAhead) {
+        self.fetch_ahead = fetch_ahead;
     }
 
     /// Songs are measured by `analyzer` as they are opened: their loudness (see `leveling`) and shape.
@@ -541,7 +553,9 @@ impl Engine {
         self.starving_since = None;
         if let (Some((id, track)), Some(ms)) = (self.current.clone(), at) {
             self.start(id, &track, ms, true);
-            if let Some((pid, pkey)) = self.prefetch_req.clone() {
+            if !self.prefetch_waiting
+                && let Some((pid, pkey)) = self.prefetch_req.clone()
+            {
                 self.spawn_prefetch(pid, pkey);
             }
         }
@@ -587,13 +601,26 @@ impl Engine {
                 }
             }
             Effect::Prefetch { id, track } => {
-                log::info!("prefetch: \"{}\" ({})", track.title, track.key);
-                self.want_ranges(&track);
                 self.prefetch_req = Some((id, track.key.clone()));
                 self.known.insert(id, track.clone());
-                self.spawn_prefetch(id, track.key);
+                if self.fetch_ahead.allowed() {
+                    log::info!("prefetch: \"{}\" ({})", track.title, track.key);
+                    self.prefetch_waiting = false;
+                    self.want_ranges(&track);
+                    self.spawn_prefetch(id, track.key);
+                } else {
+                    // On a metered connection the next song is opened when it is reached (or when the network is
+                    // no longer metered, see `tick`).
+                    log::info!(
+                        "prefetch waits (metered connection): \"{}\" ({})",
+                        track.title,
+                        track.key
+                    );
+                    self.prefetch_waiting = true;
+                }
             }
             Effect::CancelPrefetch => {
+                self.prefetch_waiting = false;
                 self.prefetch_req = None;
                 self.prefetch_token += 1;
                 self.held_prefetch = None;
@@ -825,6 +852,21 @@ impl Engine {
             .engine_event(EngineEvent::TrackDetails { id, details });
     }
 
+    /// A prefetch that waited for a metered connection starts once ahead is allowed again.
+    fn follow_fetch_ahead(&mut self) {
+        if !self.prefetch_waiting || !self.fetch_ahead.allowed() {
+            return;
+        }
+        self.prefetch_waiting = false;
+        if let Some((id, key)) = self.prefetch_req.clone() {
+            log::info!("prefetch: {key} (the connection allows it now)");
+            if let Some(track) = self.known.get(&id).cloned() {
+                self.want_ranges(&track);
+            }
+            self.spawn_prefetch(id, key);
+        }
+    }
+
     fn spawn_prefetch(&mut self, id: EntryId, key: String) {
         self.prefetch_token += 1;
         self.prefetched = None;
@@ -850,10 +892,15 @@ impl Engine {
         );
         let (generation, token) = (self.generation, self.prefetch_token);
         let live = Arc::clone(&self.live_generation);
-        let measure = self.analyzer.as_ref().map(|a| Measure {
-            analyzer: Arc::clone(a),
-            done: self.work_tx.clone(),
-        });
+        // Measuring for automix and leveling waits on a metered connection, like downloading ahead.
+        let measure = self
+            .analyzer
+            .as_ref()
+            .filter(|_| self.fetch_ahead.allowed())
+            .map(|a| Measure {
+                analyzer: Arc::clone(a),
+                done: self.work_tx.clone(),
+            });
         thread::spawn(move || {
             let details_tx = tx.clone();
             let on_meta = move |meta: StreamMeta| {
@@ -1305,6 +1352,7 @@ impl Engine {
 
     fn tick(&mut self) {
         self.follow_leveling();
+        self.follow_fetch_ahead();
         let now = Instant::now();
         if let Some((id, attempt, at)) = self.revive_at
             && now >= at
@@ -1507,7 +1555,10 @@ fn open_stream(
             probe = Some(http.probe());
             LibavSource::open(Box::new(http))
         } else {
-            LibavSource::open_path(std::path::Path::new(&s.url))
+            // A path, or on Android a `content://` address the system opens (see `pyxee_sources::content`).
+            LibavSource::open(Box::new(pyxee_sources::content::open(
+                std::path::Path::new(&s.url),
+            )?))
         }
     };
     let mut src = open().inspect_err(|e| {
@@ -1733,8 +1784,8 @@ mod tests {
         }
         fn resolve_stream(&self, _key: &str) -> Result<StreamInfo, SourceError> {
             Ok(StreamInfo {
-                url: std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .join("../audio/tests/fixtures/a_44k.wav")
+                url: pyxee_audio::test_fixtures()
+                    .join("a_44k.wav")
                     .display()
                     .to_string(),
                 ext: "wav".into(),

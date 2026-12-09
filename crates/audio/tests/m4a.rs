@@ -9,12 +9,10 @@ use pyxee_audio::decode::{LibavSource, SampleSource};
 use pyxee_audio::http::HttpRangeSource;
 mod common;
 use common::range_server;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 fn fixture(name: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures")
-        .join(name)
+    pyxee_audio::test_fixtures().join(name)
 }
 
 fn frames_left(s: &mut dyn SampleSource) -> usize {

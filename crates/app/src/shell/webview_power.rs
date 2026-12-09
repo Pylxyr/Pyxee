@@ -25,13 +25,18 @@
 //!
 //! Once the suspend is done, `trim` also hands the memory of the hidden window back to Windows at once.
 //!
-//! Only `WebView2` (Windows) needs this; elsewhere `set_active` only keeps its bookkeeping and `emit_awake` sends to all.
+//! Only `WebView2` (Windows) needs this; on Linux `set_active` only keeps its bookkeeping and `emit_awake` sends to
+//! all. On Android the system pauses the web view itself when the app leaves the screen; `set_visible` keeps the same
+//! bookkeeping from the activity's pause and resume, so `emit_awake` stops pushing the position to a page nobody sees
+//! while the music plays on in the background.
 
 use serde::Serialize;
 use std::collections::VecDeque;
 use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
-use tauri::{AppHandle, Emitter, EventTarget, WebviewWindow};
+#[cfg(desktop)]
+use tauri::WebviewWindow;
+use tauri::{AppHandle, Emitter, EventTarget};
 
 /// Labels of the windows whose page was put to sleep.
 static ASLEEP: Mutex<Vec<String>> = Mutex::new(Vec::new());
@@ -52,9 +57,11 @@ fn note(label: &str, active: bool) -> bool {
 }
 
 /// Per window, how many sleep or wake requests it has had. A delayed check made for an older request is stale.
+#[cfg(desktop)]
 static GENERATION: Mutex<Vec<(String, u64)>> = Mutex::new(Vec::new());
 
 /// Counts a new sleep or wake request for `label` and returns its number.
+#[cfg(desktop)]
 fn next_generation(label: &str) -> u64 {
     let mut all = GENERATION.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some((_, n)) = all.iter_mut().find(|(l, _)| l == label) {
@@ -67,7 +74,7 @@ fn next_generation(label: &str) -> u64 {
 }
 
 /// Whether `generation` is still the latest request for `label` (nothing slept or woke it since).
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg(windows)]
 fn is_current(label: &str, generation: u64) -> bool {
     GENERATION
         .lock()
@@ -116,9 +123,9 @@ pub fn emit_noted<S: Serialize + Clone>(
     app.emit(event, payload)
 }
 
-/// Whether the page of the window labelled `label` is asleep. Always false off Windows, where nothing is put to sleep.
+/// Whether the page of the window labelled `label` is asleep. Always false on Linux, where nothing is put to sleep.
 pub fn is_asleep(label: &str) -> bool {
-    cfg!(windows)
+    cfg!(any(windows, target_os = "android"))
         && ASLEEP
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -141,7 +148,20 @@ pub fn emit_awake<S: Serialize + Clone>(
     })
 }
 
+/// Android: the app's screen went away (`false`) or came back (`true`). The system has already paused or resumed the
+/// web view; this only stops or restarts the events pushed to it. Safe to call as often as you like.
+#[cfg(mobile)]
+pub fn set_visible(label: &str, visible: bool) {
+    if note(label, visible) {
+        crate::commands::perf_note(&format!(
+            "{label} page: {}",
+            if visible { "on screen" } else { "off screen" }
+        ));
+    }
+}
+
 /// Wakes (`true`) or sleeps (`false`) the page of `window`. Safe to call as often as you like.
+#[cfg(desktop)]
 pub fn set_active(window: &WebviewWindow, active: bool) {
     if !note(window.label(), active) {
         return;
@@ -339,7 +359,7 @@ mod imp {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(all(desktop, not(windows)))]
 mod imp {
     use tauri::WebviewWindow;
 
@@ -363,7 +383,7 @@ mod tests {
         assert!(!note("t-awake", true));
     }
 
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "android"))]
     #[test]
     fn is_asleep_follows_the_bookkeeping() {
         assert!(!is_asleep("t-asleep"));

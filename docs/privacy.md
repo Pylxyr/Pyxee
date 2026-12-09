@@ -24,6 +24,16 @@ Like any request on the internet, each of these also sees your IP address. yt-dl
 | **SponsorBlock** (sponsor.ajay.app, or a server you name) | The first four characters of a hash of the video id of each YouTube song that starts playing (never the id itself), the categories you chose, and your IP address. | Stepping over the parts of a video that are not the song. **Opt-in:** **Settings** -> **Playback**, off by default; nothing is sent while it is off. Songs from your own folders send nothing. |
 | **YouTube / Google** (youtube.com, googlevideo.com): music video | The video id of the YouTube song playing now, a request to YouTube's player for that video's streams (with the anonymous visitor id above), and then requests for the video picture itself, at the size you chose (up to 4K). | Showing the song's music video, muted, behind **Now Playing**. **Opt-in:** **Settings** -> **Layout** -> **Video behind Now Playing** -> **Music video from YouTube**, off by default. Nothing is asked while Now Playing is closed, the window is hidden or minimised, or the music is paused; songs from your own folders send nothing. A video file of your own sends nothing at all. |
 
+### On Android
+
+The phone app sends what the desktop app sends, as above, and nothing else; these are the differences.
+
+- **Mobile data.** On a connection the phone calls metered (mobile data, a hotspot, a Wi-Fi network marked as metered), Pyxee does not fetch ahead: the next song is not downloaded before it starts, songs are not measured in advance for automix and **Even out the volume**, and no music video is played behind Now Playing. What you listen to still plays and is measured while it plays. **Settings** -> **Phone** -> **Fetch ahead on mobile data** turns that back on (off by default). Pyxee learns whether the connection is metered from the phone itself (Android's connectivity service), which sends nothing.
+- **Songs on the phone.** With **Allow access to music**, Pyxee reads the list of music files from the phone's media store (titles, artists, albums, lengths) and the files you play. Nothing about them is sent anywhere. Files you add with **Add from files** are opened through the system's file picker; only those files can be read.
+- **HTTPS** is checked against the phone's own certificate store.
+- **The lock screen and the notification** show the song that plays and its cover. For a YouTube song Pyxee loads the cover from YouTube's servers for them, the same picture the page shows; the cover of your own file is read on the phone.
+- **Not on the phone:** the self-updater (new versions are APKs from GitHub, downloaded by you), yt-dlp, Discord Rich Presence and the Windows notification-area buttons. None of them sends anything there.
+
 ### Good to know
 
 - Search suggestions while you type are **off** in normal builds, so what you type is only sent when you run a search.

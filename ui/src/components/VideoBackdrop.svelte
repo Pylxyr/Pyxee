@@ -3,6 +3,8 @@
   import { isLocalKey } from '$lib/keys';
   import { library } from '$lib/library.svelte';
   import { player } from '$lib/player.svelte';
+  import { network } from '$lib/network.svelte';
+  import { prefs } from '$lib/prefs.svelte';
 
   /**
    * The video behind Now Playing, muted, under a veil of the page colour so the text on it keeps its contrast: a video
@@ -31,7 +33,9 @@
 
   const songKey = $derived(player.shown?.track.key ?? null);
   const youtube = $derived(backdropVideo.mode === 'youtube');
-  const videoKey = $derived(youtube && songKey && !isLocalKey(songKey) ? songKey : null);
+  // On mobile data the music video is not fetched unless the listener allowed it (Settings > Phone).
+  const ahead = $derived(!network.metered || prefs.fetchAheadOnMetered);
+  const videoKey = $derived(youtube && ahead && songKey && !isLocalKey(songKey) ? songKey : null);
   const live = $derived(visible && player.isPlaying);
 
   // The music video is asked for only while it would be seen: Now Playing open (this component), window visible, a song playing.

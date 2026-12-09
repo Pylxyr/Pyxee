@@ -1,6 +1,7 @@
 <script lang="ts">
   import { shellSettings } from '$lib/shell.svelte';
   import Icon from './Icon.svelte';
+  import { layers } from '$lib/layers.svelte';
 
   // The player bar's output device: a pill with the device's name that opens a small menu of the devices, drawn in the
   // theme like the song menu (a native <select> list is drawn by Windows, in its own grey). The same choice as
@@ -13,6 +14,9 @@
   );
 
   let open = $state(false);
+  $effect(() => {
+    if (open) return layers.push(() => hide());
+  });
   let button = $state<HTMLButtonElement>();
   let menu = $state<HTMLElement>();
 

@@ -98,6 +98,12 @@ export interface LibraryBackend {
   /** Asks which folder to add in the system's own dialog, then scans it. Choosing nothing changes nothing. */
   localAddFolder(): Promise<LocalLibraryDto>;
   localRemoveFolder(folder: string): Promise<LocalLibraryDto>;
+  /** Android: asks for the permission to read the phone's music (the system's dialog), then reads it. */
+  localAllowMusic(): Promise<LocalLibraryDto>;
+  /** Android: adds songs chosen in the system's document picker. Choosing nothing changes nothing. */
+  localAddFiles(): Promise<LocalLibraryDto>;
+  /** Android: takes a file added with the picker out of the list (the file stays on the phone). */
+  localRemoveFile(path: string): Promise<LocalLibraryDto>;
   /** Reads the chosen folders again (only the files that changed). */
   localRescan(): Promise<LocalLibraryDto>;
   /** The songs kept on this PC after they were played (they play again without the network), and the room they may take. */
@@ -110,6 +116,9 @@ export interface LibraryBackend {
 }
 
 /** Everything the UI needs from Rust. Implemented by Tauri at runtime and by a mock in the browser and in tests. */
+/** The vibrations a gesture can end with (Android). */
+export type Haptic = 'tick' | 'confirm' | 'reject' | 'press';
+
 export interface Backend extends LibraryBackend {
   getState(): Promise<PlayerStateDto>;
   dispatch(command: CommandDto): Promise<void>;
@@ -124,6 +133,10 @@ export interface Backend extends LibraryBackend {
   setCrossfade(seconds: number): Promise<void>;
   /** Whether automix chooses how each measured pair of songs goes into the next (gapless, beat-matched or outro mix). */
   setAutomix(on: boolean): Promise<void>;
+  /** On a metered connection, fetch and measure ahead anyway (the next song, automix's measuring). */
+  setFetchAheadOnMetered(on: boolean): Promise<void>;
+  /** The phone's network as Android reports it (never on the desktop, which reports no metering). */
+  onNetwork(cb: (n: NetworkDto) => void): Promise<() => void>;
   /** Whether songs are brought to a common loudness. What is playing follows at once. */
   setLeveling(on: boolean): Promise<void>;
   /** The loudness (LUFS) they are brought to. */
@@ -132,6 +145,10 @@ export interface Backend extends LibraryBackend {
   setYtdlp(on: boolean): Promise<void>;
   /** Makes the native window frame and backdrop follow the chosen theme; `null` follows the system again. */
   setWindowTheme(theme: 'dark' | 'light' | null): Promise<void>;
+  /** Android: whether the page takes the system's Back gesture (see systemback.svelte.ts). Not called elsewhere. */
+  setBackEnabled(enabled: boolean): Promise<void>;
+  /** Android: a short vibration (the system's touch-feedback setting decides whether it is felt). Not called elsewhere. */
+  haptic(kind: Haptic): Promise<void>;
   /** Colours the native window's border (and the Windows title bar) like the cover-tinted theme; `null` goes back to the system's. */
   setWindowTint(tint: WindowTint | null): Promise<void>;
   /** Where the log file is, for the Diagnostics section. */
@@ -248,6 +265,12 @@ export const STATE_EVENT = 'player-state';
 export const POSITION_EVENT = 'player-position';
 export const LIBRARY_EVENT = 'library-changed';
 export const LOCAL_EVENT = 'local-changed';
+export const NETWORK_EVENT = 'network-changed';
+/** The phone's network: whether there is one and whether it is metered. */
+export interface NetworkDto {
+  online: boolean;
+  metered: boolean;
+}
 export const NOTICE_EVENT = 'notice';
 export const QUALITY_EVENT = 'stream-quality';
 export const SHAPE_EVENT = 'song-shape';
@@ -285,10 +308,14 @@ export async function tauriBackend(): Promise<Backend> {
     setVolume: (percent) => invoke<void>('set_volume', { percent: Math.round(percent) }),
     setCrossfade: (seconds) => invoke<void>('set_crossfade', { seconds: Math.round(seconds) }),
     setAutomix: (on) => invoke<void>('set_automix', { on }),
+    setFetchAheadOnMetered: (on) => invoke<void>('set_fetch_ahead_on_metered', { on }),
+    onNetwork: async (cb) => listen<NetworkDto>(NETWORK_EVENT, (e) => cb(e.payload)),
     setLeveling: (on) => invoke<void>('set_leveling', { on }),
     setLevelTarget: (lufs) => invoke<void>('set_level_target', { lufs }),
     setYtdlp: (on) => invoke<void>('set_ytdlp', { on }),
     setWindowTheme: (theme) => invoke<void>('set_window_theme', { theme }).catch(() => {}),
+    setBackEnabled: (enabled) => invoke<void>('set_back_enabled', { enabled }),
+    haptic: (kind) => invoke<void>('haptic', { kind }),
     setWindowTint: (tint) =>
       invoke<void>('set_window_tint', {
         border: tint?.border ?? null,
@@ -346,6 +373,9 @@ export async function tauriBackend(): Promise<Backend> {
     localTracks: (query) => invoke<TrackDto[]>('local_tracks', { query }),
     localAddFolder: () => invoke<LocalLibraryDto>('local_add_folder'),
     localRemoveFolder: (folder) => invoke<LocalLibraryDto>('local_remove_folder', { folder }),
+    localAllowMusic: () => invoke<LocalLibraryDto>('local_allow_music'),
+    localAddFiles: () => invoke<LocalLibraryDto>('local_add_files'),
+    localRemoveFile: (path) => invoke<LocalLibraryDto>('local_remove_file', { path }),
     localRescan: () => invoke<LocalLibraryDto>('local_rescan'),
     audioCacheGet: () => invoke<AudioCacheDto>('audio_cache_get'),
     audioCacheSetLimit: (limitMb) => invoke<AudioCacheDto>('audio_cache_set_limit', { limitMb }),

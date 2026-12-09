@@ -13,6 +13,18 @@ pub mod pipeline;
 pub mod resample;
 pub mod tune;
 
+/// Where the audio test fixtures are (`tests/fixtures` of this crate), for the tests of this crate and of the app.
+/// `PYXEE_TEST_FIXTURES` points elsewhere: tests built for Android run on a phone or an emulator, where the source tree
+/// is not, and the fixtures are pushed next to them (`scripts/android/adb-test-runner.sh`).
+#[doc(hidden)]
+#[must_use]
+pub fn test_fixtures() -> std::path::PathBuf {
+    std::env::var_os("PYXEE_TEST_FIXTURES").map_or_else(
+        || std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures"),
+        std::path::PathBuf::from,
+    )
+}
+
 use thiserror::Error;
 
 /// Output format used by the engine: interleaved stereo `f32` at a device rate.

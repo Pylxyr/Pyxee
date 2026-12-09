@@ -204,6 +204,33 @@ Oklab (colour conversion, part of Pyxee's interface code)
   Copyright (c) 2020 Björn Ottosson. Published in the public domain and also offered under the MIT license.
 
 
+The Android app (in the APK only)
+  These are part of the Android app and not of the desktop one. Apache-2.0 is in Apache-2.0.txt next to this file.
+
+  AndroidX Media3 (media3-common, media3-session 1.11), the media session, the notification and the lock-screen
+  controls. https://github.com/androidx/media  License: Apache-2.0. Copyright The Android Open Source Project.
+
+  AndroidX (core, appcompat, activity, lifecycle-process, webkit), the activity, the system bars, Back and the web
+  view's document-start script. https://developer.android.com/jetpack/androidx  License: Apache-2.0.
+  Copyright The Android Open Source Project.
+
+  Kotlin standard library, the language of the app's Android part. https://kotlinlang.org  License: Apache-2.0.
+  Copyright JetBrains s.r.o. and Kotlin Programming Language contributors.
+
+  rustls-platform-verifier and its Android support library, which check HTTPS certificates with Android's own trust
+  store. https://github.com/rustls/rustls-platform-verifier  License: MIT or Apache-2.0, used under MIT.
+  Copyright (c) 2022 1Password and the rustls-platform-verifier contributors.
+
+  jni (https://github.com/jni-rs/jni-rs) and ndk-context (https://github.com/rust-mobile/ndk-context), Rust's bridge to
+  the Java side (opening files the system's picker or media store hands over, and the verifier above).
+  License: MIT or Apache-2.0, used under MIT. Copyright the jni-rs and rust-mobile contributors.
+
+  LLVM libc++ (libc++_shared.so, from the Android NDK), the C++ runtime of the tempo and pitch code.
+  https://libcxx.llvm.org  License: Apache-2.0 with LLVM exception. Copyright the LLVM Project contributors.
+
+  The MIT text these are used under is the one quoted for ebur128 above, with each project's own copyright line.
+
+
 Rust crates and npm packages (compiled into Pyxee)
   Pyxee is built from open-source Rust crates and npm packages, all under permissive or weak-copyleft licences
   (MIT, Apache-2.0 (some with the LLVM exception), BSD-2-Clause, BSD-3-Clause, ISC, Zlib, Unicode-3.0, CDLA-Permissive-2.0, MPL-2.0, 0BSD, CC0-1.0, MIT-0, Unlicense; CI checks the list with cargo-deny). The exact packages and versions are in Cargo.lock and ui/package-lock.json in the source

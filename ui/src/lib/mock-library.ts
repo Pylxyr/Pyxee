@@ -32,6 +32,11 @@ interface Pl { id: number; name: string; createdAt: number; updatedAt: number; e
  * `pyxee-library`: names are trimmed and limited, adding skips songs already present, delete / remove /
  * clear return what is needed to undo them. Rust is the source of truth; keep this in step with it.
  */
+/** The system the mock plays (`?os=android` in the address previews the phone). */
+function mockOs(): string {
+  return typeof location !== 'undefined' ? (new URLSearchParams(location.search).get('os') ?? 'windows') : 'windows';
+}
+
 export class MockLibrary implements LibraryBackend {
   #liked: TrackDto[] = [];
   #playlists: Pl[] = [];
@@ -42,11 +47,26 @@ export class MockLibrary implements LibraryBackend {
   #listeners = new Set<(s: LibrarySnapshotDto) => void>();
   #now = () => Date.now();
   #localFolders: string[] = [];
+  /** Android (`?os=android`): whether the phone's music may be read, and the files added from the picker. */
+  #musicAccess: string | null = mockOs() === 'android' ? 'prompt' : null;
+  #picked: string[] = [];
   #localRevision = 1;
   #localListeners = new Set<(s: LocalLibraryDto) => void>();
 
   #local(): LocalLibraryDto {
-    return { revision: this.#localRevision, folders: [...this.#localFolders], trackCount: this.#localFolders.length > 0 ? MOCK_LOCAL.length : 0, scanning: false, unreachable: [] };
+    return {
+      revision: this.#localRevision,
+      folders: [...this.#localFolders],
+      trackCount: this.#hasLocal() ? MOCK_LOCAL.length : 0,
+      scanning: false,
+      unreachable: [],
+      picked: [...this.#picked],
+      musicAccess: this.#musicAccess,
+    };
+  }
+
+  #hasLocal(): boolean {
+    return this.#localFolders.length > 0 || this.#musicAccess === 'granted' || this.#picked.length > 0;
   }
 
   #localChanged(): LocalLibraryDto {
@@ -113,7 +133,7 @@ export class MockLibrary implements LibraryBackend {
     return () => { this.#localListeners.delete(cb); };
   }
   async localTracks(query: string) {
-    if (this.#localFolders.length === 0) return [];
+    if (!this.#hasLocal()) return [];
     const q = query.trim().toLowerCase();
     return clone(MOCK_LOCAL.filter((t) => !q || t.title.toLowerCase().includes(q) || t.artist.toLowerCase().includes(q)));
   }
@@ -126,6 +146,18 @@ export class MockLibrary implements LibraryBackend {
     return this.#localChanged();
   }
   async localRescan() { return this.#localChanged(); }
+  async localAllowMusic() {
+    this.#musicAccess = 'granted';
+    return this.#localChanged();
+  }
+  async localAddFiles() {
+    this.#picked.push(`content://com.android.externalstorage.documents/document/primary%3ADownload%2Fsong-${this.#picked.length + 1}.mp3`);
+    return this.#localChanged();
+  }
+  async localRemoveFile(path: string) {
+    this.#picked = this.#picked.filter((p) => p !== path);
+    return this.#localChanged();
+  }
 
   #cache: AudioCacheDto = { songs: 12, usedMb: 58, limitMb: 1024 };
   async audioCacheGet() { return { ...this.#cache }; }

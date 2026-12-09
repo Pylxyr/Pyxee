@@ -15,7 +15,6 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
-use std::time::UNIX_EPOCH;
 
 /// Songs waiting to be measured. The newest goes first (it is the one about to be heard); beyond this the oldest is
 /// forgotten, and is measured if it comes up again.
@@ -103,18 +102,14 @@ fn rename_old_results(dir: &Path) {
 
 /// The identity of the file at `path` as it is now.
 fn file_identity(path: &Path) -> Option<String> {
-    let meta = std::fs::metadata(path).ok()?;
-    let modified = meta
-        .modified()
-        .ok()
-        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-        .map_or(0, |d| d.as_secs());
+    // A path or a `content://` address alike (an Android song is asked through its open descriptor).
+    let (modified, len) = pyxee_sources::content::stamp(path).ok()?;
     let digest = Sha256::digest(path.as_os_str().as_encoded_bytes());
     let hex = digest[..16].iter().fold(String::new(), |mut hex, b| {
         let _ = write!(hex, "{b:02x}");
         hex
     });
-    Some(format!("file-{hex}-{}-{modified}", meta.len()))
+    Some(format!("file-{hex}-{len}-{modified}"))
 }
 
 /// The identity of what `url` (a stream address or a path) holds for the song `key`.
@@ -226,7 +221,7 @@ fn measure(
     stop: &AtomicBool,
 ) -> Result<Option<TrackAnalysis>, pyxee_audio::AudioError> {
     let mut source = match input {
-        Input::File(path) => LibavSource::open_path(&path)?,
+        Input::File(path) => LibavSource::open(Box::new(pyxee_sources::content::open(&path)?))?,
         Input::Chunks(chunks) => LibavSource::open(Box::new(ChunkSource::new(&chunks)))?,
     };
     analysis::analyze(&mut source, &|| !stop.load(Ordering::Relaxed))
@@ -290,9 +285,7 @@ mod tests {
     use std::time::Duration;
 
     fn fixture(name: &str) -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../audio/tests/fixtures")
-            .join(name)
+        pyxee_audio::test_fixtures().join(name)
     }
 
     fn some_fixture() -> PathBuf {

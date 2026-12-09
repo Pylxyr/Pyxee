@@ -841,6 +841,8 @@ pub enum Event {
 enum Msg {
     NowPlaying(Song),
     Scrobble(Scrobble),
+    /// The app quits (desktop only: Android ends the process without asking, and what waits is on disk anyway).
+    #[cfg(desktop)]
     Shutdown(Sender<()>),
     /// Scrobbling was turned off: drop what is waiting, on disk too, and stop.
     Forget(Sender<()>),
@@ -1151,6 +1153,7 @@ fn run(
         match msg {
             Some(Msg::NowPlaying(song)) => worker.now_playing(&song),
             Some(Msg::Scrobble(s)) => worker.enqueue(s),
+            #[cfg(desktop)]
             Some(Msg::Shutdown(done)) => {
                 worker.finish();
                 let _ = done.send(());
@@ -1248,6 +1251,7 @@ impl Lastfm {
     }
 
     /// Sends what is still waiting before the app exits, waiting only briefly.
+    #[cfg(desktop)]
     pub fn shutdown(&self) {
         let (done_tx, done_rx) = mpsc::channel();
         if self.tx.send(Msg::Shutdown(done_tx)).is_ok() {

@@ -35,6 +35,19 @@ export interface MenuPoint {
 /** Pages in the order they sit in: a page after the current one slides in from the right, before it from the left. */
 const ORDER: Route[] = ['home', 'explore', 'library', 'playlist', 'artist', 'release', 'queue', 'search'];
 
+/** The pages the bottom bar (or the sidebar) goes to: moving between them is a change of place, not a step deeper. */
+const PLACES: readonly Route[] = ['home', 'explore', 'library', 'queue'];
+
+/**
+ * How a page change moves (the phone's transitions in app.css, `data-page-move`): between two places it fades through;
+ * opening something (a playlist, an artist, results) pushes the new page over the old; Back and Forward through the
+ * history pop and push again.
+ */
+export function pageMove(from: Route, to: Route, how: 'open' | 'back' | 'forward'): 'place' | 'push' | 'pop' {
+  if (PLACES.includes(from) && PLACES.includes(to)) return 'place';
+  return how === 'back' ? 'pop' : 'push';
+}
+
 /** Where the person was: the page and what it was showing, so Back and Forward can return to it. */
 interface Visit {
   route: Route;
@@ -107,13 +120,26 @@ class NavStore {
     this.#back = [...this.#back, this.#visit()].slice(-HISTORY_MAX);
     this.#forward = [];
   }
-  /** Back to the page before (the toolbar's arrow, Alt+Left, the mouse's back button). */
-  back() {
+  /** Which way a page change that is not an opening goes (Back or Forward), for its transition. */
+  #going: 'back' | 'forward' = 'forward';
+  /** Back to the page before (the toolbar's arrow, Alt+Left, the mouse's back button, Android's Back). `inUpdate` runs as
+   *  the page before is drawn, after the transition's picture of this one (the Back gesture's preview is cleared there). */
+  back(inUpdate?: () => void) {
     const to = this.#back.at(-1);
     if (!to) return;
+    this.#going = 'back';
     this.#back = this.#back.slice(0, -1);
     this.#forward = [...this.#forward, this.#visit()];
-    this.#show(to.route, () => this.#restore(to), undefined, false);
+    this.#show(
+      to.route,
+      () => {
+        this.#restore(to);
+        inUpdate?.();
+      },
+      undefined,
+      false,
+    );
+    this.#going = 'forward';
   }
   /** And forward again to the page Back left. */
   forward() {
@@ -142,6 +168,7 @@ class NavStore {
     }
     const dir = ORDER.indexOf(route) >= ORDER.indexOf(this.route) ? 1 : -1;
     const host = () => document.querySelector<HTMLElement>('.page-host');
+    const move = pageMove(this.route, route, remember ? 'open' : this.#going);
     withViewTransition(
       () => {
         before?.();
@@ -151,11 +178,13 @@ class NavStore {
         dir,
         before: () => {
           host()?.style.setProperty('view-transition-name', 'page');
+          document.documentElement.dataset.pageMove = move;
           shared?.before();
         },
         during: () => shared?.during(),
         after: () => {
           host()?.style.removeProperty('view-transition-name');
+          delete document.documentElement.dataset.pageMove;
           shared?.after();
         },
       },
@@ -266,8 +295,9 @@ class NavStore {
       if (opener?.isConnected && !opener.closest('[inert]')) opener.focus({ preventScroll: true });
     }
   }
-  /** And back: the big cover shrinks into the deck's. Given a page, it closes onto that page. */
-  closeNowPlaying(then?: Route) {
+  /** And back: the big cover shrinks into the deck's. Given a page, it closes onto that page. `inUpdate` runs as the
+   *  closed state is drawn (after the transition's picture of the open one): the Back gesture's preview is cleared there. */
+  closeNowPlaying(then?: Route, inUpdate?: () => void) {
     if (!this.nowPlayingOpen || this.sheetBusy) return;
     this.npCovering = false;
     const source = () => document.querySelector<HTMLElement>('[data-np-source]');
@@ -275,6 +305,7 @@ class NavStore {
       () => {
         this.nowPlayingOpen = false;
         if (then) this.route = then;
+        inUpdate?.();
         // Focus goes back to the button that opened Now Playing (the cover on the deck or dock), not to the document.
         if (!then) {
           queueMicrotask(() => {

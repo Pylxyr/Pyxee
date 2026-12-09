@@ -2,8 +2,10 @@
 # Builds the minimal static FFmpeg (libavformat/avcodec/swresample/avutil) that Pyxee links in-process.
 # Usage: scripts/build-ffmpeg.sh <install-prefix> [work-dir]
 #
-# One script for Linux (tested in CI-less sandboxes) and Windows (MSYS2 bash with the MSVC tools on
-# PATH, PYXEE_FF_TOOLCHAIN=msvc; `cargo xtask ffmpeg` sets this up). LGPL only: no --enable-gpl, no
+# One script for Linux (tested in CI-less sandboxes), Windows (MSYS2 bash with the MSVC tools on
+# PATH, PYXEE_FF_TOOLCHAIN=msvc; `cargo xtask ffmpeg` sets this up) and Android (cross-compiled with
+# the NDK: PYXEE_FF_TARGET=<Rust target triple>, PYXEE_FF_NDK=<NDK folder>, PYXEE_FF_API=<minimum API
+# level>; `cargo xtask ffmpeg --target <triple>` sets this up). LGPL only: no --enable-gpl, no
 # --enable-nonfree, no external libraries. Audio decode only: no programs, filters, devices, network.
 set -euo pipefail
 
@@ -14,7 +16,10 @@ FFMPEG_URL="https://github.com/FFmpeg/FFmpeg.git"
 
 prefix="${1:?usage: build-ffmpeg.sh <install-prefix> [work-dir]}"
 # FFmpeg's configure stops with a long message when these are missing; say it up front (Linux: apt install nasm make).
-for tool in nasm make git; do
+# nasm assembles the x86 code; an ARM build (Android) uses the compiler's own assembler.
+tools="make git"
+case "${PYXEE_FF_TARGET:-x86}" in aarch64-* | armv7-*) ;; *) tools="nasm $tools" ;; esac
+for tool in $tools; do
   if ! command -v "$tool" >/dev/null 2>&1; then
     echo "error: '$tool' is required to build FFmpeg but was not found on PATH." >&2
     exit 1
@@ -44,6 +49,36 @@ flags=(
 # instructions, e.g. PYXEE_FF_MARCH=native or x86-64-v3. Unset, nothing changes (the Windows installer never sets it).
 if [ -n "${PYXEE_FF_MARCH:-}" ]; then
   flags+=("--extra-cflags=-O3 -march=${PYXEE_FF_MARCH}")
+fi
+# Android: the same libraries, cross-compiled with the NDK's clang for the app's minimum API level. The configure
+# flags above are unchanged; these only say what to build for and with what.
+if [ -n "${PYXEE_FF_TARGET:-}" ]; then
+  ndk="${PYXEE_FF_NDK:?PYXEE_FF_NDK must name the Android NDK folder}"
+  api="${PYXEE_FF_API:?PYXEE_FF_API must name the minimum Android API level}"
+  case "$(uname -s)" in
+    Linux) host_tag=linux-x86_64 ;;
+    Darwin) host_tag=darwin-x86_64 ;;
+    MINGW* | MSYS*) host_tag=windows-x86_64 ;;
+    *) echo "error: no NDK toolchain for $(uname -s)" >&2; exit 1 ;;
+  esac
+  ndk_bin="$ndk/toolchains/llvm/prebuilt/$host_tag/bin"
+  case "$PYXEE_FF_TARGET" in
+    aarch64-linux-android) arch=aarch64; cpu=armv8-a; clang="aarch64-linux-android$api-clang"; extra=(--enable-neon) ;;
+    # ARMv7 with NEON: every armeabi-v7a device Android 8.0 runs on has it.
+    armv7-linux-androideabi) arch=arm; cpu=armv7-a; clang="armv7a-linux-androideabi$api-clang"; extra=(--enable-neon --enable-thumb) ;;
+    x86_64-linux-android) arch=x86_64; cpu=x86-64; clang="x86_64-linux-android$api-clang"; extra=() ;;
+    *) echo "error: no Android FFmpeg build for $PYXEE_FF_TARGET" >&2; exit 1 ;;
+  esac
+  if [ ! -x "$ndk_bin/$clang" ]; then
+    echo "error: $ndk_bin/$clang not found (is $ndk an NDK of API level $api or later?)" >&2
+    exit 1
+  fi
+  flags+=(
+    --enable-cross-compile --target-os=android --arch="$arch" --cpu="$cpu"
+    --cc="$ndk_bin/$clang" --ar="$ndk_bin/llvm-ar" --nm="$ndk_bin/llvm-nm"
+    --ranlib="$ndk_bin/llvm-ranlib" --strip="$ndk_bin/llvm-strip"
+    "${extra[@]}"
+  )
 fi
 if [ "${PYXEE_FF_TOOLCHAIN:-}" = "msvc" ]; then
   flags+=(--toolchain=msvc)

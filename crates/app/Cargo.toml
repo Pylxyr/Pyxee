@@ -4,12 +4,19 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-description = "Pyxee desktop music player: the Tauri shell"
+description = "Pyxee music player: the Tauri shell (desktop and Android)"
 repository.workspace = true
 readme.workspace = true
 keywords.workspace = true
 categories.workspace = true
 build = "build.rs"
+
+# A library for Android, where the activity loads it as `libpyxee_app_lib.so` (`cdylib`) and calls `run` through
+# `tauri::mobile_entry_point`; `main.rs` is the desktop program and calls the same `run`. The name differs from the
+# package's so the library and the program do not write files of the same name on Windows.
+[lib]
+name = "pyxee_app_lib"
+crate-type = ["rlib", "cdylib"]
 
 [dependencies]
 log = { workspace = true, features = ["std"] }
@@ -19,22 +26,35 @@ pyxee-library.workspace = true
 pyxee-sources.workspace = true
 pyxee-lyrics.workspace = true
 pyxee-shell.workspace = true
-tauri = { version = "2.13.0", features = ["tray-icon", "image-png"] }
+tauri = { version = "2.13.0", features = ["image-png"] }
 serde.workspace = true
 serde_json.workspace = true
 pyxee-net.workspace = true
 ureq.workspace = true
 ts-rs = { version = "12.0.1", features = ["serde-compat"] }
+md-5 = "0.11.0"
+sha2.workspace = true
+base64.workspace = true
+getrandom = "0.4.3"
+
+# Only on the desktop (Windows, Linux): the tray and its buttons, one running copy, start at sign-in, toasts, the
+# system's media keys and media widgets (Android has its own media session, see `shell/android.rs`), Discord Rich
+# Presence (no Discord client on a phone) and the system file dialogs (Android uses its own pickers).
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri = { version = "2.13.0", features = ["tray-icon"] }
 tauri-plugin-single-instance = "2.5.5"
 tauri-plugin-autostart = "2.7.0"
 tauri-plugin-notification = "2.8.1"
 souvlaki = { version = "0.9.3", default-features = false, features = ["use_zbus"] }
 discord-rich-presence = "1.1.0"
-md-5 = "0.11.0"
-sha2.workspace = true
-base64.workspace = true
-getrandom = "0.4.3"
 tauri-plugin-dialog = "2.9.0"
+
+# Android: the JVM, for what Rust asks of the system directly (the certificate check of every HTTPS connection, opening
+# the songs and documents Android hands out as `content://` addresses). The versions are the ones cpal and ureq use.
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.22.4"
+ndk-context = "0.1.1"
+rustls-platform-verifier = "0.7.1"
 
 [target.'cfg(windows)'.dependencies]
 window-vibrancy = "0.8.1"

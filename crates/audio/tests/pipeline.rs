@@ -11,7 +11,7 @@ use pyxee_audio::gap::find_gaps;
 use pyxee_audio::gapless::{FailKind, PreparedTrack};
 use pyxee_audio::pipeline::{Consumer, Crossfade, PipeEvent, Pipeline, Volume, gain_for_percent};
 use pyxee_core::{EntryId, Heard};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, channel};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
@@ -20,9 +20,7 @@ const RATE: u32 = 48_000;
 const CHUNK: usize = 480; // frames per simulated device callback (10 ms)
 
 fn fixture(name: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures")
-        .join(name)
+    pyxee_audio::test_fixtures().join(name)
 }
 
 fn track(id: u64, file: &str) -> PreparedTrack {
@@ -507,6 +505,49 @@ fn the_fade_multiplier_is_clamped_and_ignores_garbage() {
     assert_eq!(v.fade(), 0.0);
     v.set_fade(f32::NAN);
     assert_eq!(v.fade(), 1.0);
+    assert_eq!(v.gain(), gain_for_percent(80));
+}
+
+#[test]
+fn ducking_lowers_the_output_and_a_sleep_fade_and_a_duck_never_undo_each_other() {
+    let (tx, _rx) = channel();
+    let vol = Volume::new(100);
+    let p = Pipeline::new(RATE, tx, vol.clone());
+    let c = p.consumer();
+    p.push(level_track(1, 3, 0.4));
+    sleep(Duration::from_millis(150));
+    let mut buf = vec![0f32; CHUNK * 2];
+    vol.set_duck(0.25);
+    c.pull(&mut buf, 0); // ramps down
+    c.pull(&mut buf, 0);
+    assert!(
+        buf.iter().all(|s| (s - 0.1).abs() < 1e-4),
+        "{:?}",
+        &buf[..4]
+    );
+    // A sleep timer fading out while the music is ducked: both apply, and lifting the duck keeps the fade.
+    vol.set_fade(0.5);
+    vol.set_duck(1.0);
+    c.pull(&mut buf, 0);
+    c.pull(&mut buf, 0);
+    assert!(
+        buf.iter().all(|s| (s - 0.2).abs() < 1e-4),
+        "{:?}",
+        &buf[..4]
+    );
+    assert_eq!(vol.percent(), 100, "the user's setting is untouched");
+}
+
+#[test]
+fn the_duck_multiplier_is_clamped_and_ignores_garbage() {
+    let v = Volume::new(80);
+    v.set_duck(2.0);
+    assert_eq!(v.duck(), 1.0);
+    v.set_duck(-1.0);
+    assert_eq!(v.duck(), 0.0);
+    assert_eq!(v.gain(), 0.0);
+    v.set_duck(f32::INFINITY);
+    assert_eq!(v.duck(), 1.0);
     assert_eq!(v.gain(), gain_for_percent(80));
 }
 

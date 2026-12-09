@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tick } from 'svelte';
+  import { layers } from '$lib/layers.svelte';
   import type { TrackDto } from '$lib/bindings/TrackDto';
   import { nav } from '$lib/nav.svelte';
   import { player } from '$lib/player.svelte';
@@ -42,6 +43,9 @@
 
   let menu = $state<HTMLElement>();
   const popup = $derived(nav.menuAt !== null && nav.menuTrack !== null);
+  $effect(() => {
+    if (popup) return layers.push(() => nav.closeMenu());
+  });
 
   /** Puts the pop-up where it was asked for, kept inside the window, before it is first drawn. */
   function place(node: HTMLElement, at: { x: number; y: number; align: 'start' | 'end' }) {

@@ -30,9 +30,7 @@ use std::path::{Path, PathBuf};
 const TOLERANCE: f64 = 0.01;
 
 fn fixture(name: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures")
-        .join(name)
+    pyxee_audio::test_fixtures().join(name)
 }
 
 /// The sample rate the file decodes at and how many stereo frames come out of it.

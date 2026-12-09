@@ -3,6 +3,7 @@
   import { library } from '$lib/library.svelte';
   import { snackbar } from '$lib/snackbar.svelte';
   import { messageOf } from '$lib/backend';
+  import { thisDevice } from '$lib/platform.svelte';
   import type { AudioCacheDto } from '$lib/bindings/AudioCacheDto';
   import Button from './Button.svelte';
 
@@ -44,7 +45,7 @@
 <section class="flex max-w-xl flex-col gap-4" aria-label="Offline songs">
   <div class="flex flex-col gap-1">
     <p class="muted">
-      Songs you play are kept on this PC, so they play again at once, without the network and when YouTube does not answer. The songs you
+      Songs you play are kept on {thisDevice()}, so they play again at once, without the network and when YouTube does not answer. The songs you
       played longest ago are removed first when the limit is reached.
     </p>
     <p class="muted t-caption">The lyrics you open are kept with them, so they show again without the network too. With the limit Off, no lyrics are kept either.</p>

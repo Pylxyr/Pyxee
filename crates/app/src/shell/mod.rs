@@ -1,18 +1,30 @@
-//! Windows shell integration (tray, flyout, mini player, media keys, taskbar, sleep timer, power events).
-//! The decisions live in `pyxee-shell` / `pyxee-lyrics` and are unit tested there; this module only connects them to
-//! Tauri. Anything that needs real Windows, a tray or a display can only be checked on the user's PC.
+//! System integration: on the desktop the tray, flyout, mini player, media keys, taskbar, Discord and power events; on
+//! Android the media session, its notification and the phone's connection (`android`); everywhere the sleep timer,
+//! Last.fm and lyrics. The decisions live in `pyxee-shell` / `pyxee-lyrics` and are unit tested there; this module
+//! only connects them to Tauri. Anything that needs real Windows, a tray, a display or a phone can only be checked on one.
 
+#[cfg(mobile)]
+pub mod android;
+#[cfg(target_os = "android")]
+pub mod android_files;
 pub mod commands;
+#[cfg(desktop)]
 pub mod discord;
 pub mod dto;
+#[cfg(desktop)]
 mod flyout;
 pub mod lastfm;
+#[cfg(desktop)]
 mod media;
+#[cfg(desktop)]
 mod mini;
 mod power;
 mod sleep;
+#[cfg(desktop)]
 mod tray;
+#[cfg(desktop)]
 mod tray_buttons;
+#[cfg(windows)]
 mod trim;
 pub mod vault;
 mod webview_power;
@@ -22,10 +34,14 @@ use crate::dto::{PlayerStateDto, TransportDto};
 use crate::state::AppState;
 use pyxee_core::{Command, EngineEvent};
 use pyxee_lyrics::{Cooldown, Lyrics};
+#[cfg(desktop)]
 use pyxee_shell::cli::{CliAction, parse_args};
-use pyxee_shell::progress::{Phase, TaskbarProgress, taskbar_progress};
+use pyxee_shell::progress::Phase;
+#[cfg(desktop)]
+use pyxee_shell::progress::{TaskbarProgress, taskbar_progress};
 use pyxee_shell::settings::{self, ShellSettings};
 use pyxee_shell::sleep::SleepTimer;
+#[cfg(desktop)]
 use pyxee_shell::toast::ToastGate;
 use pyxee_shell::uiprefs::{self, UiPrefs};
 use std::collections::{BTreeMap, HashMap};
@@ -34,11 +50,13 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 use tauri::{AppHandle, Manager};
+#[cfg(desktop)]
 use tauri_plugin_autostart::ManagerExt as _;
 
 pub const MAIN: &str = "main";
 
 /// What was last pushed to the OS, so unchanged values are not sent again on every position tick.
+#[cfg(desktop)]
 #[derive(Default)]
 struct Sent {
     progress: Option<TaskbarProgressKey>,
@@ -48,6 +66,7 @@ struct Sent {
     controls: Option<Phase>,
 }
 
+#[cfg(desktop)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct TaskbarProgressKey(TaskbarProgress);
 
@@ -61,19 +80,27 @@ pub struct ShellState {
     /// The cooldown's clock: milliseconds since the app started.
     pub clock: Instant,
     /// Set by "Quit" so closing the window really ends the app even with close-to-tray on.
+    #[cfg(desktop)]
     pub quitting: AtomicBool,
+    #[cfg(desktop)]
     pub flyout_hidden_at: Mutex<Option<Instant>>,
     /// After a sleep timer fired its fade-out stays at silence until playback starts again.
     restore_fade: AtomicBool,
     /// The song that is audible now (for "a song ended" and for the change toast).
     audible: Mutex<Option<u64>>,
     /// Decides which song changes get a toast (never a pile of them while the listener is away).
+    #[cfg(desktop)]
     toasts: Mutex<ToastGate>,
+    #[cfg(desktop)]
     sent: Mutex<Sent>,
+    #[cfg(desktop)]
     media: Mutex<Option<media::Media>>,
+    #[cfg(desktop)]
     discord: Mutex<Option<discord::Discord>>,
     lastfm: Mutex<Option<lastfm::Lastfm>>,
+    #[cfg(desktop)]
     mini_dirty: AtomicBool,
+    #[cfg(desktop)]
     mini_saved: Mutex<Option<Instant>>,
 }
 
@@ -96,16 +123,24 @@ impl ShellState {
             lyrics: Mutex::new(HashMap::new()),
             lyrics_cooldown: Mutex::new(Cooldown::default()),
             clock: Instant::now(),
+            #[cfg(desktop)]
             quitting: AtomicBool::new(false),
+            #[cfg(desktop)]
             flyout_hidden_at: Mutex::new(None),
             restore_fade: AtomicBool::new(false),
             audible: Mutex::new(None),
+            #[cfg(desktop)]
             toasts: Mutex::new(ToastGate::default()),
+            #[cfg(desktop)]
             sent: Mutex::new(Sent::default()),
+            #[cfg(desktop)]
             media: Mutex::new(None),
+            #[cfg(desktop)]
             discord: Mutex::new(None),
             lastfm: Mutex::new(None),
+            #[cfg(desktop)]
             mini_dirty: AtomicBool::new(false),
+            #[cfg(desktop)]
             mini_saved: Mutex::new(None),
         }
     }
@@ -199,6 +234,7 @@ fn apply_saved_sponsorblock(app: &AppHandle) {
 }
 
 /// Called once from `setup`, after `AppState` is managed.
+#[cfg(desktop)]
 pub fn init(app: &AppHandle, args: &[String]) {
     apply_saved_equalizer(app);
     apply_saved_tune(app);
@@ -242,8 +278,21 @@ pub fn init(app: &AppHandle, args: &[String]) {
     run_actions(app, &cli.actions);
 }
 
+/// Called once from `setup`, after `AppState` is managed. The media session's service and notification start with
+/// the first song (`android::on_state`); the phone tells the app when its connection changes (`power::on_network`).
+#[cfg(mobile)]
+pub fn init(app: &AppHandle, _args: &[String]) {
+    apply_saved_equalizer(app);
+    apply_saved_tune(app);
+    apply_saved_sponsorblock(app);
+    sleep::spawn(app.clone());
+    android::init(app);
+    sync_lastfm(app, false);
+}
+
 /// Makes Discord Rich Presence match the saved setting: starts it when it is on (and an application ID is
 /// configured), and clears the presence and stops it when it is off. Safe to call at any time.
+#[cfg(desktop)]
 pub fn sync_discord(app: &AppHandle) {
     let shell = app.state::<ShellState>();
     let want = shell.settings.lock().is_ok_and(|s| s.discord_presence);
@@ -424,6 +473,7 @@ pub fn clear_lastfm(app: &AppHandle) {
 }
 
 /// Makes Windows' start-with-sign-in match the saved setting (the user may have removed it in Task Manager).
+#[cfg(desktop)]
 pub fn sync_autostart(app: &AppHandle) {
     let want = app
         .state::<ShellState>()
@@ -451,6 +501,7 @@ pub fn sync_autostart(app: &AppHandle) {
 }
 
 /// A second launch or a jump-list task: forward its actions to the running player.
+#[cfg(desktop)]
 pub fn on_second_launch(app: &AppHandle, argv: &[String]) {
     let cli = parse_args(argv);
     if cli.actions.is_empty() {
@@ -459,6 +510,7 @@ pub fn on_second_launch(app: &AppHandle, argv: &[String]) {
     run_actions(app, &cli.actions);
 }
 
+#[cfg(desktop)]
 pub(crate) fn run_actions(app: &AppHandle, actions: &[CliAction]) {
     for a in actions {
         match a {
@@ -476,6 +528,7 @@ pub fn command(app: &AppHandle, c: Command) {
     crate::state::publish(app, |p| p.command(c));
 }
 
+#[cfg(desktop)]
 pub fn show_main(app: &AppHandle) {
     if let Some(w) = app.get_webview_window(MAIN) {
         webview_power::set_active(&w, true);
@@ -486,6 +539,7 @@ pub fn show_main(app: &AppHandle) {
 }
 
 /// Really ends the app: saves, flushes settings, and exits even if close-to-tray is on.
+#[cfg(desktop)]
 pub fn quit(app: &AppHandle) {
     let shell = app.state::<ShellState>();
     shell.quitting.store(true, Ordering::Relaxed);
@@ -505,6 +559,7 @@ pub fn quit(app: &AppHandle) {
 }
 
 /// Window events from `main.rs`.
+#[cfg(desktop)]
 pub fn on_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
     let app = window.app_handle();
     match (window.label(), event) {
@@ -551,20 +606,50 @@ pub fn on_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
     }
 }
 
+/// The window's events on Android: the app has one window, which the system closes and opens again as it likes; the
+/// music and its notification carry on without it.
+#[cfg(mobile)]
+pub fn on_window_event(_window: &tauri::Window, _event: &tauri::WindowEvent) {}
+
+/// The transport as the system's media controls see it, and the song it is about.
+fn phase_of(t: &TransportDto) -> (Phase, Option<u64>) {
+    match t {
+        TransportDto::Idle => (Phase::Idle, None),
+        TransportDto::Loading { id } | TransportDto::Stalled { id } => (Phase::Loading, Some(*id)),
+        TransportDto::Playing { id } => (Phase::Playing, Some(*id)),
+        TransportDto::Paused { id, .. } => (Phase::Paused, Some(*id)),
+        TransportDto::Failed { id, .. } => (Phase::Failed, Some(*id)),
+    }
+}
+
 /// After every state change the player publishes. Cheap: it only touches the OS when something visible changed.
+#[cfg(mobile)]
+pub fn on_state(app: &AppHandle, s: &PlayerStateDto) {
+    let Some(shell) = app.try_state::<ShellState>() else {
+        return;
+    };
+    let entry = s.current.and_then(|id| s.queue.iter().find(|e| e.id == id));
+    let (phase, id) = phase_of(&s.transport);
+    if phase == Phase::Playing && shell.restore_fade.swap(false, Ordering::Relaxed) {
+        app.state::<AppState>().volume.set_fade(1.0);
+    }
+    android::on_state(app, s, phase);
+    if let Ok(guard) = shell.lastfm.lock()
+        && let Some(lastfm) = guard.as_ref()
+    {
+        lastfm.on_state(phase, id, entry.map(|e| &e.track), s.position_ms);
+    }
+}
+
+/// After every state change the player publishes. Cheap: it only touches the OS when something visible changed.
+#[cfg(desktop)]
 pub fn on_state(app: &AppHandle, s: &PlayerStateDto) {
     let Some(shell) = app.try_state::<ShellState>() else {
         return;
     };
     let entry = s.current.and_then(|id| s.queue.iter().find(|e| e.id == id));
     let duration = entry.and_then(|e| e.track.duration_ms);
-    let (phase, id) = match &s.transport {
-        TransportDto::Idle => (Phase::Idle, None),
-        TransportDto::Loading { id } | TransportDto::Stalled { id } => (Phase::Loading, Some(*id)),
-        TransportDto::Playing { id } => (Phase::Playing, Some(*id)),
-        TransportDto::Paused { id, .. } => (Phase::Paused, Some(*id)),
-        TransportDto::Failed { id, .. } => (Phase::Failed, Some(*id)),
-    };
+    let (phase, id) = phase_of(&s.transport);
 
     if phase == Phase::Playing && shell.restore_fade.swap(false, Ordering::Relaxed) {
         app.state::<AppState>().volume.set_fade(1.0);
@@ -635,6 +720,7 @@ pub fn on_state(app: &AppHandle, s: &PlayerStateDto) {
     }
 }
 
+#[cfg(desktop)]
 fn apply_taskbar_progress(app: &AppHandle, p: TaskbarProgress) {
     use tauri::window::{ProgressBarState, ProgressBarStatus};
     let Some(w) = app.get_webview_window(MAIN) else {
@@ -666,9 +752,12 @@ pub fn on_engine_event(app: &AppHandle, e: &EngineEvent) {
                 .audible
                 .lock()
                 .is_ok_and(|mut a| a.replace(id.0) != Some(id.0));
+            #[cfg(desktop)]
             if changed {
                 toast_for(app, id.0);
             }
+            #[cfg(mobile)]
+            let _ = changed;
         }
         EngineEvent::Ended { id } => {
             let genuine = shell
@@ -683,6 +772,7 @@ pub fn on_engine_event(app: &AppHandle, e: &EngineEvent) {
     }
 }
 
+#[cfg(desktop)]
 fn toast_for(app: &AppHandle, id: u64) {
     use tauri_plugin_notification::NotificationExt;
     let shell = app.state::<ShellState>();
@@ -721,19 +811,12 @@ fn toast_for(app: &AppHandle, id: u64) {
 }
 
 /// The player's phase right now (for code that is not handed a state, like the taskbar button callback).
+#[cfg(desktop)]
 pub(crate) fn current_phase(app: &AppHandle) -> (Phase, bool) {
     let Some(state) = app.try_state::<AppState>() else {
         return (Phase::Idle, false);
     };
     let p = state.player();
     let dto = crate::dto::state_dto(&p);
-    let has_track = dto.current.is_some();
-    let phase = match dto.transport {
-        TransportDto::Idle => Phase::Idle,
-        TransportDto::Loading { .. } | TransportDto::Stalled { .. } => Phase::Loading,
-        TransportDto::Playing { .. } => Phase::Playing,
-        TransportDto::Paused { .. } => Phase::Paused,
-        TransportDto::Failed { .. } => Phase::Failed,
-    };
-    (phase, has_track)
+    (phase_of(&dto.transport).0, dto.current.is_some())
 }

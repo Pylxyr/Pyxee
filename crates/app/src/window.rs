@@ -56,6 +56,7 @@ const DWMWA_TEXT_COLOR: u32 = 36;
 const DWMWA_COLOR_DEFAULT: u32 = 0xFFFF_FFFF;
 
 /// A `#rrggbb` colour as a Win32 `COLORREF` (`0x00BBGGRR`); `None` for anything else.
+#[cfg(desktop)]
 pub fn colorref(hex: &str) -> Option<u32> {
     let hex = hex.strip_prefix('#')?;
     if hex.len() != 6 || !hex.is_ascii() {
@@ -98,7 +99,7 @@ pub fn set_tint(
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(all(desktop, not(windows)))]
 pub fn set_tint(
     _window: &tauri::WebviewWindow,
     _border: Option<u32>,
@@ -123,7 +124,7 @@ pub fn apply_backdrop(_window: &tauri::WebviewWindow) -> BackdropDto {
     BackdropDto::None
 }
 
-#[cfg(test)]
+#[cfg(all(test, desktop))]
 mod tests {
     use super::colorref;
 
