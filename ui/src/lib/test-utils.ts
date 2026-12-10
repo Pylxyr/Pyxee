@@ -20,6 +20,7 @@ export const noLibrary: LibraryBackend = {
   historyClear: async () => [],
   libraryRefreshCovers: async () => ({ checked: 0, updated: 0, albums: 0, stopped: null }),
   libraryAlbums: async () => ({ albums: [], withoutAlbum: 0 }),
+  libraryArtists: async () => ({ artists: [] }),
   libraryAlbum: async () => null,
   albumPlaylist: async () => null,
   historyRemove: async () => [],

@@ -239,28 +239,4 @@
     flex-wrap: wrap;
     gap: 8px;
   }
-  .portraits {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-    gap: 24px 16px;
-    margin-top: 8px;
-  }
-  .portrait {
-    display: block;
-    width: 100%;
-    padding: 8px;
-    border-radius: var(--r-md);
-    text-align: center;
-  }
-  .portrait:hover {
-    background: var(--hover);
-  }
-  .portrait-face {
-    display: block;
-    width: min(100%, 140px);
-    aspect-ratio: 1;
-    margin: 0 auto 10px;
-    border-radius: 999px;
-    box-shadow: 0 10px 24px -14px rgb(0 0 0 / 0.5);
-  }
 </style>

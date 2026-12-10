@@ -32,13 +32,41 @@ export function artistNames(credit: string): string[] {
   return creditedArtists(credit).map((s) => s.toLowerCase());
 }
 
-/** The same artists as the credit writes them, for showing ("Sān-Z, HOYO-MiX & Reol" is three). */
+/**
+ * The same artists as the credit writes them, for showing ("Sān-Z, HOYO-MiX & Reol" is three). The rules of
+ * `crates/core/src/credits.rs`, checked against the same cases (`credits.cases.json`): `,` `&` `・` `、` split anywhere;
+ * `and`, `x`, `with`, `feat(.)`, `ft(.)` and `/` only standing alone, so "Featherstone" and "AC/DC" stay whole; "Co." or
+ * "Friends" after `&` or `and` ends the name before it ("Wren & Co.").
+ */
 export function creditedArtists(credit: string): string[] {
-  return credit
-    .split(/\s*(?:,|&|\band\b|\bx\b|\bfeat\.?|\bft\.?|\bwith\b|\/|・|、)\s*/i)
-    .map((s) => s.trim())
-    .filter((s) => s.length > 1);
+  // Each part with the mark or word before it.
+  const parts: { before: string | null; name: string }[] = [];
+  let before: string | null = null;
+  let words: string[] = [];
+  const cut = (next: string) => {
+    parts.push({ before, name: words.join(' ') });
+    before = next;
+    words = [];
+  };
+  for (const piece of credit.split(/(?<=[,&・、])/)) {
+    const mark = /[,&・、]$/.test(piece) ? piece.slice(-1) : null;
+    for (const word of (mark ? piece.slice(0, -1) : piece).split(/\s+/).filter(Boolean)) {
+      if (JOINS.has(word.toLowerCase())) cut(word.toLowerCase());
+      else words.push(word);
+    }
+    if (mark) cut(mark);
+  }
+  cut('');
+  const out: string[] = [];
+  for (const { before: j, name } of parts) {
+    if (!/[\p{L}\p{N}]/u.test(name)) continue;
+    if ((j === '&' || j === 'and') && out.length > 0 && ENDS_A_NAME.has(name.toLowerCase())) out[out.length - 1] += ` ${j} ${name}`;
+    else out.push(name);
+  }
+  return out;
 }
+const JOINS = new Set(['and', 'x', 'with', 'feat', 'feat.', 'ft', 'ft.', '/']);
+const ENDS_A_NAME = new Set(['co', 'co.', 'company', 'friends']);
 
 /** The artists of a genre page: those of its songs, and those its playlists name in their subtitles. */
 export function pageArtists(shelves: ExploreShelfDto[], max = 300): string[] {

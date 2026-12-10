@@ -1,0 +1,22 @@
+{
+ "about": "The artists a credit names: the same cases run by crates/core/src/credits.rs and ui/src/lib/featured.test.ts. Each case is [credit, artists].",
+ "cases": [
+  ["Radiohead", ["Radiohead"]],
+  ["Sān-Z, HOYO-MiX & Reol", ["Sān-Z", "HOYO-MiX", "Reol"]],
+  ["Calvin Harris feat. Dua Lipa", ["Calvin Harris", "Dua Lipa"]],
+  ["Calvin Harris FT Dua Lipa", ["Calvin Harris", "Dua Lipa"]],
+  ["Ann and Bob with Cy x Dee", ["Ann", "Bob", "Cy", "Dee"]],
+  ["AC/DC", ["AC/DC"]],
+  ["Ann / Bob", ["Ann", "Bob"]],
+  ["Featherstone", ["Featherstone"]],
+  ["Maxx Andy", ["Maxx Andy"]],
+  ["嵐", ["嵐"]],
+  ["  Björk  ", ["Björk"]],
+  ["Ann , - & Bob", ["Ann", "Bob"]],
+  ["米津玄師・宇多田ヒカル、Ado", ["米津玄師", "宇多田ヒカル", "Ado"]],
+  ["Wren & Co.", ["Wren & Co."]],
+  ["Ann and friends, Bob & co", ["Ann and friends", "Bob & co"]],
+  ["Co. & Ann", ["Co.", "Ann"]],
+  ["", []]
+ ]
+}

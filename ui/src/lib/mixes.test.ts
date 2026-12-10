@@ -53,7 +53,7 @@ describe("Home's mixes, made from the history on this PC", () => {
   });
 
   it('is made only of artists a song credits first', () => {
-    const credits = [play(t('w1', 'Wren & Co.'), 10), play(t('w2', 'Wren & Co.'), 12), play(t('w3', 'Wren & Co.'), 14), play(t('w4', 'Wren & Co.'), 16)];
+    const credits = [play(t('w1', 'Wren & Cole'), 10), play(t('w2', 'Wren & Cole'), 12), play(t('w3', 'Wren & Cole'), 14), play(t('w4', 'Wren & Cole'), 16)];
     const mixes = buildMixes(credits, [], NOW, '2026-12-08');
     expect(mixes.map((m) => m.lead)).toEqual(['Wren']);
     expect(mixes[0]!.artists).toEqual(['Wren']);

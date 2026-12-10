@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fold, shownAlbums, sortName } from './albums';
+import { fold, shownAlbums, shownArtists, sortName } from './albums';
 import type { AlbumSummaryDto } from './bindings/AlbumSummaryDto';
 
 const album = (title: string, artist: string, year: number | null, source: 'device' | 'saved' = 'device'): AlbumSummaryDto => ({
@@ -42,5 +42,20 @@ describe('Library albums', () => {
     const copy = [...all];
     shownAlbums(all, 'title', 'all', '');
     expect(all).toEqual(copy);
+  });
+});
+
+describe('Library artists', () => {
+  const a = (name: string, songCount: number, addedAt: number) => ({ key: `artist:${name.toLowerCase()}`, name, songCount, addedAt, thumbnail: null, onDevice: false });
+  const list = [a('The Zephyrs', 5, 1), a('Björk', 3, 9), a('ABBA', 3, 4)];
+  const names = (xs: { name: string }[]) => xs.map((x) => x.name);
+  it('keeps the most songs first, sorts by name as shops file them, or the newest first', () => {
+    expect(names(shownArtists([...list], 'songs', ''))).toEqual(['The Zephyrs', 'Björk', 'ABBA']);
+    expect(names(shownArtists([...list], 'name', ''))).toEqual(['ABBA', 'Björk', 'The Zephyrs']);
+    expect(names(shownArtists([...list], 'added', ''))).toEqual(['Björk', 'ABBA', 'The Zephyrs']);
+  });
+  it('finds a name in any case and without its accents', () => {
+    expect(names(shownArtists([...list], 'songs', 'BJORK'))).toEqual(['Björk']);
+    expect(names(shownArtists([...list], 'songs', 'nobody'))).toEqual([]);
   });
 });

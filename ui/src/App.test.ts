@@ -845,16 +845,17 @@ describe('search', () => {
     expect(mock.artistFindCalls).toEqual([]);
   });
 
-  it('Go to artist on one artist whose name reads like several ("Wren & Co.") opens that artist at once', async () => {
+  it('Go to artist on one artist whose name only reads like several ("Wren & Co.") opens that artist at once', async () => {
     await openApp();
     await typeAndSubmit('parade');
     await fireEvent.click(await screen.findByRole('button', { name: 'More options for Low Light Parade' }));
     await fireEvent.click(await screen.findByRole('button', { name: 'Go to artist' }));
     await screen.findByTestId('artist-page');
     expect(nav.route).toBe('artist');
-    // Found among the artists of the search, by the id the result carries: no lookup by name.
-    expect(mock.artistCalls).toEqual(['UC-wren-co-']);
-    expect(mock.artistFindCalls).toEqual([]);
+    // "& Co." ends the name: one artist, looked up by that name, not a search for several.
+    expect(nav.artist?.name).toBe('Wren & Co.');
+    expect(mock.artistFindCalls).toEqual(['Wren & Co.']);
+    expect(search.filter).not.toBe('artists');
   });
 
   it('an album result opens its page, with its songs, artist and year', async () => {

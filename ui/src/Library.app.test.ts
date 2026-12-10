@@ -254,6 +254,25 @@ describe('playlists', () => {
     expect(within(await screen.findByRole('list', { name: 'Saved from YouTube Music' })).getByText('Road Mix')).toBeTruthy();
   });
 
+  it('Artists lists the artists of the saved songs, the one with the most first; it sorts, searches and opens an artist', async () => {
+    await mock.setLiked(NEON, true);
+    await mock.setLiked(PAPER, true);
+    await mock.playlistCreate('Mix', [PAPER, { ...ORBIT, key: 'yt:alma2', artist: 'alma vey & Lowtide' }]);
+    await openApp();
+    await go(/Library/);
+    await fireEvent.click(await screen.findByRole('tab', { name: 'Artists' }));
+    const grid = await screen.findByRole('list', { name: 'Artists' });
+    const names = () => within(grid).getAllByRole('button').map((b) => b.getAttribute('aria-label'));
+    // A shared credit counts for each artist; case makes no other artist.
+    expect(names()).toEqual(['Open Alma Vey, 2 songs', 'Open Lowtide, 2 songs']);
+    expect(screen.getByRole('status').textContent).toBe('2 artists');
+    await fireEvent.input(screen.getByRole('searchbox', { name: 'Search your artists' }), { target: { value: 'LOW' } });
+    await waitFor(() => expect(names()).toEqual(['Open Lowtide, 2 songs']));
+    await fireEvent.click(within(grid).getByRole('button', { name: /^Open Lowtide/ }));
+    await waitFor(() => expect(nav.route).toBe('artist'));
+    expect(nav.artist?.name).toBe('Lowtide');
+  });
+
   it('creating from the Library opens the new, empty playlist', async () => {
     await openApp();
     await go(/Library/);

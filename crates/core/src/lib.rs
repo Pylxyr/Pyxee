@@ -1,6 +1,7 @@
 //! Pyxee core: queue, playback state machine and "what is audible" tracking.
 //! Pure logic: no I/O, no audio hardware, no clocks, no randomness except a seeded generator.
 
+pub mod credits;
 pub mod heard;
 pub mod history;
 pub mod player;

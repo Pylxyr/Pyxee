@@ -1,7 +1,9 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { ExploreShelfDto } from './bindings/ExploreShelfDto';
 import type { HistoryItemDto } from './bindings/HistoryItemDto';
-import { artistNames, dayKey, genreOf, listening, pageArtists, pagePlaylists, pickFeatured, scoreGenres, seededOrder, type GenrePage } from './featured';
+import { artistNames, creditedArtists, dayKey, genreOf, listening, pageArtists, pagePlaylists, pickFeatured, scoreGenres, seededOrder, type GenrePage } from './featured';
 
 const DAY = 86_400_000;
 const NOW = Date.UTC(2026, 11, 8, 12);
@@ -71,4 +73,9 @@ describe('featured playlists (worked out on this PC)', () => {
     expect(dayKey(new Date(2026, 0, 5, 23, 59))).toBe('2026-01-05');
     expect(dayKey(new Date(2026, 0, 6, 0, 1))).toBe('2026-01-06');
   });
+});
+
+describe('creditedArtists (shared cases with credits.rs)', () => {
+  const cases = (JSON.parse(readFileSync(resolve(process.cwd(), 'src/lib/credits.cases.json'), 'utf8')) as { cases: [string, string[]][] }).cases;
+  it.each(cases)('%j', (credit, want) => expect(creditedArtists(credit)).toEqual(want));
 });

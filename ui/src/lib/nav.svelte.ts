@@ -5,7 +5,7 @@ import { withViewTransition } from './motion';
 import { takeCoverOrigin } from './coverorigin';
 
 export type Route = 'home' | 'explore' | 'library' | 'playlist' | 'smart' | 'year' | 'artist' | 'release' | 'album' | 'queue' | 'search';
-export type LibraryTab = 'liked' | 'playlists' | 'albums' | 'history' | 'device' | 'downloads';
+export type LibraryTab = 'liked' | 'playlists' | 'albums' | 'artists' | 'history' | 'device' | 'downloads';
 
 /** An in-page prompt for a name (new playlist, rename, save queue). Never a native dialog. */
 export interface NamePrompt {

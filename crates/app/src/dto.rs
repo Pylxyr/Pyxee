@@ -188,6 +188,33 @@ pub struct AlbumsDto {
     pub without_album: u32,
 }
 
+/// One artist of Library's Artists (see `artists.rs`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ArtistSummaryDto {
+    /// Names the artist in the list; opaque to the window.
+    pub key: String,
+    /// As most of its songs write it.
+    pub name: String,
+    pub song_count: u32,
+    /// When its newest song came into the library (ms).
+    #[ts(type = "number")]
+    pub added_at: i64,
+    /// The cover of its newest saved song; none for an artist only on this device.
+    pub thumbnail: Option<String>,
+    /// Some of its songs are on this device.
+    pub on_device: bool,
+}
+
+/// Library's Artists: every artist, the one with the most songs first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ArtistsDto {
+    pub artists: Vec<ArtistSummaryDto>,
+}
+
 /// One album with its songs in playing order.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]

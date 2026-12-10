@@ -26,6 +26,7 @@
   const SHELVES: { tab: LibraryTab; label: string; icon: string }[] = [
     { tab: 'liked', label: 'Liked songs', icon: 'heart' },
     { tab: 'albums', label: 'Albums', icon: 'album' },
+    { tab: 'artists', label: 'Artists', icon: 'user' },
     { tab: 'history', label: 'Recently played', icon: 'clock' },
     { tab: 'device', label: 'On this device', icon: 'monitor' },
   ];

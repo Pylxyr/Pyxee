@@ -42,6 +42,7 @@ import type { PlaylistSnapshotDto } from './bindings/PlaylistSnapshotDto';
 import type { RemovedEntryDto } from './bindings/RemovedEntryDto';
 import type { AlbumPageDto } from './bindings/AlbumPageDto';
 import type { AlbumsDto } from './bindings/AlbumsDto';
+import type { ArtistsDto } from './bindings/ArtistsDto';
 import type { SearchErrorDto } from './bindings/SearchErrorDto';
 import type { SearchFilterDto } from './bindings/SearchFilterDto';
 import type { SearchResponseDto } from './bindings/SearchResponseDto';
@@ -76,6 +77,11 @@ export interface LibraryBackend {
    * playlist; YouTube names their album), the most recently added first.
    */
   libraryAlbums(): Promise<AlbumsDto>;
+  /**
+   * Library's Artists: the artists of the saved songs and of the songs on this device, each artist of a shared credit on
+   * its own, the one with the most songs first.
+   */
+  libraryArtists(): Promise<ArtistsDto>;
   /** One album of `libraryAlbums` with its songs in playing order; null when it is gone from the library. */
   libraryAlbum(key: string): Promise<AlbumPageDto | null>;
   /**
@@ -392,6 +398,7 @@ export async function tauriBackend(): Promise<Backend> {
     historyClear: () => invoke<HistoryItemDto[]>('history_clear'),
     libraryRefreshCovers: () => invoke<CoverRefreshDto>('library_refresh_covers'),
     libraryAlbums: () => invoke<AlbumsDto>('library_albums'),
+    libraryArtists: () => invoke<ArtistsDto>('library_artists'),
     libraryAlbum: (key) => invoke<AlbumPageDto | null>('library_album', { key }),
     albumPlaylist: (title, artist, releaseId) => invoke<string | null>('album_playlist', { title, artist, releaseId }),
     historyRemove: (key) => invoke<HistoryItemDto[]>('history_remove', { key }),

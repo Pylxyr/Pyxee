@@ -1,0 +1,45 @@
+{
+ "about": "Library -> Artists: the same cases run by crates/app/src/artists.rs and ui/src/lib/artist-groups.test.ts. Artists are listed in the order expected.",
+ "cases": [
+  {
+   "name": "each artist of a credit counts; case does not make another; the name most songs write; the most songs first",
+   "saved": [
+    { "key": "yt:aaaaaaaaaaa", "title": "One", "artist": "Ann & Bob", "thumbnail": "https://lh3.googleusercontent.com/one=w544-h544", "addedAt": 300 },
+    { "key": "yt:bbbbbbbbbbb", "title": "Two", "artist": "ANN", "thumbnail": "https://i.ytimg.com/vi/bbbbbbbbbbb/hqdefault.jpg", "addedAt": 400 },
+    { "key": "yt:ccccccccccc", "title": "Three", "artist": "Bob feat. Cy", "thumbnail": null, "addedAt": 100 },
+    { "key": "yt:ddddddddddd", "title": "Four", "artist": "Unknown artist", "thumbnail": null, "addedAt": 500 }
+   ],
+   "device": [
+    { "path": "/m/x.flac", "title": "Ex", "artist": "Ann", "modified": 1 },
+    { "path": "/m/y.flac", "title": "Why", "artist": "", "modified": 2 }
+   ],
+   "expect": [
+    { "key": "artist:ann", "name": "Ann", "songCount": 3, "addedAt": 1000, "thumbnail": "https://lh3.googleusercontent.com/one=w544-h544", "onDevice": true },
+    { "key": "artist:bob", "name": "Bob", "songCount": 2, "addedAt": 300, "thumbnail": "https://lh3.googleusercontent.com/one=w544-h544", "onDevice": false },
+    { "key": "artist:cy", "name": "Cy", "songCount": 1, "addedAt": 100, "thumbnail": null, "onDevice": false }
+   ]
+  },
+  {
+   "name": "a video's still is a cover when nothing better is there; a song credits an artist once; ties go by name",
+   "saved": [
+    { "key": "yt:vvvvvvvvvvv", "title": "Vid", "artist": "Zed", "thumbnail": "https://i.ytimg.com/vi/vvvvvvvvvvv/hqdefault.jpg", "addedAt": 50 },
+    { "key": "yt:wwwwwwwwwww", "title": "Wire", "artist": "alpha", "thumbnail": null, "addedAt": 60 }
+   ],
+   "device": [
+    { "path": "/m/b.mp3", "title": "Bee", "artist": "Beta", "modified": 0 },
+    { "path": "/m/a.mp3", "title": "Aye", "artist": "Zed, zed", "modified": 3 }
+   ],
+   "expect": [
+    { "key": "artist:zed", "name": "Zed", "songCount": 2, "addedAt": 3000, "thumbnail": "https://i.ytimg.com/vi/vvvvvvvvvvv/hqdefault.jpg", "onDevice": true },
+    { "key": "artist:alpha", "name": "alpha", "songCount": 1, "addedAt": 60, "thumbnail": null, "onDevice": false },
+    { "key": "artist:beta", "name": "Beta", "songCount": 1, "addedAt": 0, "thumbnail": null, "onDevice": true }
+   ]
+  },
+  {
+   "name": "nothing kept, no artists",
+   "saved": [],
+   "device": [],
+   "expect": []
+  }
+ ]
+}

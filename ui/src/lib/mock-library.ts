@@ -1,5 +1,7 @@
 import type { AlbumPageDto } from './bindings/AlbumPageDto';
 import type { AlbumsDto } from './bindings/AlbumsDto';
+import type { ArtistsDto } from './bindings/ArtistsDto';
+import { artistGroups } from './artist-groups';
 import type { ChartsDto } from './bindings/ChartsDto';
 import type { CoverRefreshDto } from './bindings/CoverRefreshDto';
 import type { ArtistDto } from './bindings/ArtistDto';
@@ -313,6 +315,10 @@ export class MockLibrary implements LibraryBackend {
   async libraryAlbums(): Promise<AlbumsDto> {
     const { albums, withoutAlbum } = this.#albums();
     return clone({ albums: albums.map((g) => g.summary), withoutAlbum });
+  }
+  async libraryArtists(): Promise<ArtistsDto> {
+    const saved: SavedSong[] = this.#saved().map((track, i) => ({ track, addedAt: 1_800_000_000_000 - i }));
+    return clone({ artists: artistGroups(saved, this.#hasLocal() ? MOCK_DEVICE : []) });
   }
   async libraryAlbum(key: string): Promise<AlbumPageDto | null> {
     const g = this.#albums().albums.find((x) => x.summary.key === key);

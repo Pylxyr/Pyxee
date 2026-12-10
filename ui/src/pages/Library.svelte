@@ -30,6 +30,7 @@
   import TrackList from '../components/TrackList.svelte';
   import LocalMusic from '../components/LocalMusic.svelte';
   import LibraryAlbums from '../components/LibraryAlbums.svelte';
+  import LibraryArtists from '../components/LibraryArtists.svelte';
   import SavedReleases from '../components/SavedReleases.svelte';
   import TaskProgress from '../components/TaskProgress.svelte';
   import OfflineCache from '../components/OfflineCache.svelte';
@@ -40,6 +41,7 @@
     { id: 'liked', label: 'Liked songs' },
     { id: 'playlists', label: 'Playlists' },
     { id: 'albums', label: 'Albums' },
+    { id: 'artists', label: 'Artists' },
     { id: 'history', label: 'History' },
     { id: 'device', label: 'On this device' },
     { id: 'downloads', label: 'Offline' },
@@ -199,6 +201,8 @@
     <SavedReleases kind="albums" />
     {#if library.savedReleases.some((r) => isAlbumRelease(r.id))}<SectionHead>From your songs</SectionHead>{/if}
     <LibraryAlbums onrefresh={refreshCovers} refreshing={refreshingCovers} />
+  {:else if nav.libraryTab === 'artists'}
+    <LibraryArtists />
   {:else if nav.libraryTab === 'history'}
     {#if historySource.error}<p class="accent-text mb-3" role="alert">{historySource.error}</p>{/if}
     {#if !historySource.loaded && !historySource.error}

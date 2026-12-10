@@ -30,8 +30,8 @@ export interface DeviceSong {
 
 export interface AlbumGroup { summary: AlbumSummaryDto; tracks: TrackDto[] }
 
-const norm = (text: string): string => text.split(/\s+/).filter(Boolean).join(' ').toLowerCase();
-const unknown = (artist: string): boolean => !artist.trim() || artist.trim().toLowerCase() === UNKNOWN_ARTIST.toLowerCase();
+export const norm = (text: string): string => text.split(/\s+/).filter(Boolean).join(' ').toLowerCase();
+export const unknown = (artist: string): boolean => !artist.trim() || artist.trim().toLowerCase() === UNKNOWN_ARTIST.toLowerCase();
 /** Rust's `str` order (by code point, which is code unit order for the text these keys hold). */
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -42,7 +42,7 @@ function bucket<T>(): { put(key: string, item: T): void; list: Map<string, T[]> 
 }
 
 /** The text most values agree on (the first of the most frequent). */
-function mostCommon(values: string[]): string | null {
+export function mostCommon(values: string[]): string | null {
   const counts = new Map<string, number>();
   for (const v of values) if (v.trim()) counts.set(v, (counts.get(v) ?? 0) + 1);
   let best: string | null = null;

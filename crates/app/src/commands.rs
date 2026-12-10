@@ -318,6 +318,19 @@ pub fn library_albums(app: AppHandle) -> Result<crate::dto::AlbumsDto, String> {
     Ok(crate::albums::albums(&saved, &device))
 }
 
+/// Library's Artists: the artists of the saved songs and of the songs on this device (see `artists.rs`).
+#[tauri::command(async)]
+pub fn library_artists(app: AppHandle) -> Result<crate::dto::ArtistsDto, String> {
+    let saved = read_library(
+        &app.state::<AppState>(),
+        super::library_service::LibraryService::saved_songs,
+    )?;
+    let device = app
+        .state::<crate::local_library::LocalLibrary>()
+        .all_tracks();
+    Ok(crate::artists::artists(&saved, &device))
+}
+
 /// One album of Library's Albums with its songs; `None` when it is gone (its songs unliked, its folder removed).
 #[tauri::command(async)]
 pub fn library_album(

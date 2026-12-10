@@ -26,7 +26,7 @@ pub const VARIOUS_ARTISTS: &str = "Various artists";
 const SEP: char = '\u{1f}';
 
 /// Case, surrounding space and runs of space do not make another album ("Kid A" is "kid  a ").
-fn norm(text: &str) -> String {
+pub(crate) fn norm(text: &str) -> String {
     text.split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
@@ -34,7 +34,7 @@ fn norm(text: &str) -> String {
 }
 
 /// An artist the tags or the listing did not really name.
-fn unknown(artist: &str) -> bool {
+pub(crate) fn unknown(artist: &str) -> bool {
     let a = artist.trim();
     a.is_empty() || a.eq_ignore_ascii_case(pyxee_core::UNKNOWN_ARTIST)
 }
@@ -72,7 +72,7 @@ struct Group {
 }
 
 /// The text most of `values` agree on (the first of the most frequent), for an album's title and artist as shown.
-fn most_common<'a>(values: impl Iterator<Item = &'a str>) -> Option<&'a str> {
+pub(crate) fn most_common<'a>(values: impl Iterator<Item = &'a str>) -> Option<&'a str> {
     let mut counts: Vec<(&str, usize)> = Vec::new();
     for v in values.filter(|v| !v.trim().is_empty()) {
         match counts.iter_mut().find(|(seen, _)| *seen == v) {

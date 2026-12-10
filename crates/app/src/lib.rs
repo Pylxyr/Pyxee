@@ -10,6 +10,7 @@ pub(crate) const THIS_DEVICE: &str = if cfg!(mobile) {
 
 mod albums;
 mod analyzer;
+mod artists;
 mod audio_cache;
 mod backdrop_video;
 mod commands;
@@ -448,6 +449,7 @@ pub fn run() {
             commands::library_set_liked,
             commands::liked_get,
             commands::library_albums,
+            commands::library_artists,
             commands::library_album,
             commands::album_playlist,
             commands::playlist_create,

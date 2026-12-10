@@ -1,5 +1,6 @@
 import type { AlbumSummaryDto } from './bindings/AlbumSummaryDto';
-import type { AlbumSort } from './prefs.svelte';
+import type { ArtistSummaryDto } from './bindings/ArtistSummaryDto';
+import type { AlbumSort, ArtistSort } from './prefs.svelte';
 
 /** Which albums Library's Albums shows: all, those of saved songs, or those of the songs on this device. */
 export type AlbumFilter = 'all' | 'saved' | 'device';
@@ -38,4 +39,17 @@ export function shownAlbums(albums: AlbumSummaryDto[], sort: AlbumSort, filter: 
     default:
       return shown;
   }
+}
+
+/**
+ * The artists to show, in order. `artists` arrives with the most songs first, which `songs` keeps. `name` goes from A to
+ * Z as record shops file them; `added` puts the artist of the newest song first. `query` matches the name in any case
+ * and with or without accents.
+ */
+export function shownArtists(artists: ArtistSummaryDto[], sort: ArtistSort, query: string): ArtistSummaryDto[] {
+  const q = fold(query.trim());
+  const shown = artists.filter((a) => !q || fold(a.name).includes(q));
+  if (sort === 'name') return shown.sort((a, b) => byName(a.name, b.name));
+  if (sort === 'added') return shown.sort((a, b) => b.addedAt - a.addedAt || byName(a.name, b.name));
+  return shown;
 }
