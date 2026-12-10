@@ -103,3 +103,9 @@ fun rememberNavigation(start: NavKey = HomeRoute): Navigation {
 }
 
 val LocalNavigation = staticCompositionLocalOf<Navigation> { error("no navigation") }
+
+/**
+ * A scope as long-lived as the app's UI, for work a short-lived surface starts and must not cancel by closing: a menu
+ * that looks up an artist's page and then closes itself.
+ */
+val LocalAppScope = staticCompositionLocalOf<kotlinx.coroutines.CoroutineScope> { error("no app scope") }

@@ -1,5 +1,9 @@
 package dev.pyxee.app.ui.player
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import dev.pyxee.app.ui.common.TrackMenu
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -144,11 +148,17 @@ fun PlayerLayer(state: PlayerStateDto?, navigation: Navigation, openAtStart: Boo
     }
     val open by remember { derivedStateOf { progress() > 0.01f } }
     val expanded = sheet.targetValue == Sheet.Expanded
+    // The lyrics in place of the cover, kept from song to song until closed; closed with Now Playing.
+    var lyricsView by rememberSaveable { mutableStateOf(false) }
+    var coverMenu by remember { mutableStateOf(false) }
+    LaunchedEffect(expanded) { if (!expanded) lyricsView = false }
+    val veil by animateFloatAsState(if (lyricsView) 1f else 0f, Pyxee.Motion.spatial(), label = "veil")
 
+    // One handler: back closes the lyrics first, then Now Playing.
     NavigationBackHandler(
       state = back,
       isBackEnabled = entry != null && expanded,
-      onBackCompleted = { scope.launch { sheet.animateTo(Sheet.Collapsed) } },
+      onBackCompleted = { if (lyricsView) lyricsView = false else scope.launch { sheet.animateTo(Sheet.Collapsed) } },
     )
 
     // Nothing playing: the destinations' capsule stands alone.
@@ -236,6 +246,9 @@ fun PlayerLayer(state: PlayerStateDto?, navigation: Navigation, openAtStart: Boo
             look = look,
             playing = playing,
             calm = calm,
+            veil = { veil },
+            onTap = { lyricsView = !lyricsView },
+            onLongPress = { coverMenu = true },
           )
           if (look == Look.Vinyl && open)
             VinylRing(
@@ -265,8 +278,11 @@ fun PlayerLayer(state: PlayerStateDto?, navigation: Navigation, openAtStart: Boo
             contentTop = with(density) { frame.contentTop.toDp() },
             glass = if (glassOn) light else null,
             onCollapse = { scope.launch { sheet.animateTo(Sheet.Collapsed) } },
+            lyricsView = lyricsView,
+            onLyricsView = { lyricsView = it },
           )
       }
+      if (coverMenu) TrackMenu(entry.track, onDismiss = { coverMenu = false })
       // The destinations, over the surface: one capsule with the song while collapsed, sinking away as it opens.
       NavCapsule(
         navigation = navigation,

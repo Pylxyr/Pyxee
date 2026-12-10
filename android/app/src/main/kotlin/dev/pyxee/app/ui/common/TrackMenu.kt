@@ -33,6 +33,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.pyxee.app.ui.shell.ArtistRoute
+import dev.pyxee.app.ui.shell.LocalAppScope
 import dev.pyxee.app.ui.shell.LocalNavigation
 import dev.pyxee.app.ui.shell.ReleaseRoute
 import dev.pyxee.app.ui.theme.Icons
@@ -56,6 +57,8 @@ fun TrackMenu(track: TrackDto, onDismiss: () -> Unit, extra: List<MenuAction> = 
   val navigation = LocalNavigation.current
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
+  // Lookups that outlive the menu: it closes first, and its own scope ends with it.
+  val appScope = LocalAppScope.current
   val sheet = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
   val liked = track.key in likedKeys()
   var choosingPlaylist by remember { mutableStateOf(false) }
@@ -90,8 +93,8 @@ fun TrackMenu(track: TrackDto, onDismiss: () -> Unit, extra: List<MenuAction> = 
         for (name in artistsOf(track.artist))
           Item(Icons.Person, "Go to $name") {
             close {
-              scope.launch {
-                val id = runCatching { engine.artistFind(name) }.getOrNull()
+              appScope.launch {
+                val id = runCatching { engine.artistFind(name) }.onFailure { android.util.Log.w("pyxee", "go to artist", it) }.getOrNull()
                 if (id != null) navigation.open(ArtistRoute(id, name)) else say("Couldn't find $name's page")
               }
             }
@@ -99,7 +102,7 @@ fun TrackMenu(track: TrackDto, onDismiss: () -> Unit, extra: List<MenuAction> = 
         track.album?.let { album ->
           Item(Icons.Disc, "Go to ${album.title}") {
             close {
-              scope.launch {
+              appScope.launch {
                 val list = runCatching { engine.albumPlaylist(album.title, track.artist, album.id) }.getOrNull()
                 if (list != null) navigation.open(ReleaseRoute(list, album.title, track.artist, track.thumbnail, track.artist))
                 else say("Couldn't find this album")
@@ -111,7 +114,7 @@ fun TrackMenu(track: TrackDto, onDismiss: () -> Unit, extra: List<MenuAction> = 
         val library by engine.library.collectAsStateWithLifecycle()
         Item(Icons.Plus, "New playlist") {
           close {
-            scope.launch {
+            appScope.launch {
               runCatching { engine.playlistCreate(track.title, listOf(track)) }
                 .onSuccess { say("Made a playlist with this song") }
                 .onFailure { say("Couldn't make the playlist") }
@@ -121,7 +124,7 @@ fun TrackMenu(track: TrackDto, onDismiss: () -> Unit, extra: List<MenuAction> = 
         for (p in library?.playlists.orEmpty()) {
           Item(Icons.ListIcon, p.name) {
             close {
-              scope.launch {
+              appScope.launch {
                 runCatching { engine.playlistAdd(p.id, listOf(track)) }
                   .onSuccess { r -> say(if (r.added > 0) "Added to ${p.name}" else "Already in ${p.name}") }
                   .onFailure { say("Couldn't add it") }

@@ -1,5 +1,19 @@
 package dev.pyxee.app.ui.player
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.runtime.rememberUpdatedState
 import android.os.Build
 import androidx.compose.animation.core.spring
 import androidx.compose.ui.geometry.Size
@@ -178,8 +192,15 @@ fun HeroCover(
   look: Look = Look.Glass,
   playing: Boolean = false,
   calm: Boolean = false,
+  /** 0 to 1: the cover steps back behind the full lyrics. */
+  veil: () -> Float = { 0f },
+  /** Open, a tap shows the lyrics and a long press the song's menu. */
+  onTap: () -> Unit = {},
+  onLongPress: () -> Unit = {},
 ) {
   val room = Pyxee.room
+  val tap by rememberUpdatedState(onTap)
+  val hold by rememberUpdatedState(onLongPress)
   // Vinyl's record turns while the song plays (12 rpm: a record's feel without a blur); Bloom's outline drifts round
   // once in 40 s. Both stop where they are when the music does.
   val turn = rememberTurning(running = playing && (look == Look.Vinyl || (look == Look.Bloom && !calm)), degreesPerSecond = if (look == Look.Vinyl) 72f else 9f)
@@ -223,7 +244,10 @@ fun HeroCover(
         clip = true
         compositingStrategy = CompositingStrategy.Offscreen
         translationX = shift.value
-        alpha = 1f - (abs(shift.value) / (size.width.coerceAtLeast(1f))).coerceIn(0f, 0.6f)
+        val v = veil()
+        alpha = (1f - (abs(shift.value) / (size.width.coerceAtLeast(1f))).coerceIn(0f, 0.6f)) * (1f - 0.86f * v)
+        scaleX = 1f - 0.06f * v
+        scaleY = 1f - 0.06f * v
       }
       .drawWithContent {
         drawContent()
@@ -269,6 +293,15 @@ fun HeroCover(
               scope.launch { shift.snapTo(shift.value + dx * 0.85f) }
             }
           }
+          .pointerInput(Unit) {
+            detectTapGestures(
+              onTap = { tap() },
+              onLongPress = {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                hold()
+              },
+            )
+          }
       )
   ) {
     AnimatedContent(track.thumbnail, transitionSpec = { fadeIn(Pyxee.Motion.fade()) togetherWith fadeOut(Pyxee.Motion.fade()) }, label = "cover") { c ->
@@ -292,6 +325,9 @@ fun NowPlaying(
   contentTop: Dp,
   glass: Backdrop?,
   onCollapse: () -> Unit,
+  /** All the song's lyrics in place of the cover (a tap on the cover, or the lyrics button). */
+  lyricsView: Boolean = false,
+  onLyricsView: (Boolean) -> Unit = {},
 ) {
   val room = Pyxee.room
   val track = entry.track
@@ -311,9 +347,19 @@ fun NowPlaying(
     Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
       GlassButton(glass, Icons.Down, "Collapse", onCollapse)
       Spacer(Modifier.weight(1f))
+      GlassButton(glass, if (lyricsView) Icons.Disc else Icons.Lyrics, if (lyricsView) "Show the cover" else "Show the lyrics") { onLyricsView(!lyricsView) }
+      Spacer(Modifier.width(10.dp))
       GlassButton(glass, Icons.More, "More for ${track.title}") { menu = true }
     }
-    Column(Modifier.fillMaxSize().navigationBarsPadding().padding(top = contentTop).padding(horizontal = 22.dp)) {
+    val settings = LocalSettings.current
+    val lyrics by produceState<LyricsDto?>(null, track.key, settings.lyrics || lyricsView) {
+      value = null
+      if (settings.lyrics || lyricsView) value = runCatching { engine.lyrics(track.key, track.title, track.artist, track.durationMs) }.getOrNull()
+    }
+    val smooth = rememberSmoothPosition(position, playing)
+    val statusTop = with(LocalDensity.current) { WindowInsets.statusBars.getTop(this).toDp() }
+    val top by animateDpAsState(if (lyricsView) statusTop + 62.dp else contentTop, Pyxee.Motion.spatial(), label = "top")
+    Column(Modifier.fillMaxSize().navigationBarsPadding().padding(top = top).padding(horizontal = 22.dp)) {
       Row(verticalAlignment = Alignment.Bottom) {
         Column(Modifier.weight(1f)) {
           AnimatedContent(track.title, transitionSpec = { fadeIn(Pyxee.Motion.fade()) togetherWith fadeOut(Pyxee.Motion.fade()) }, label = "title") { t ->
@@ -343,8 +389,12 @@ fun NowPlaying(
         LikeButton(liked) { player.setLiked(track, !liked) }
       }
       statusLine(state)?.let { line -> Text(line, style = Pyxee.Type.body, color = room.accent, modifier = Modifier.padding(top = 6.dp)) }
-      if (LocalSettings.current.lyrics) LyricLines(track, position = rememberSmoothPosition(position, playing), modifier = Modifier.weight(2f).fillMaxWidth())
-      else Spacer(Modifier.weight(2f))
+      val lines = (lyrics as? LyricsDto.Synced)?.lines.orEmpty()
+      when {
+        lyricsView -> FullLyrics(lyrics, smooth, onSeek = player::seek, modifier = Modifier.weight(7f).fillMaxWidth().padding(vertical = 8.dp))
+        settings.lyrics -> LyricLines(lines, position = smooth, modifier = Modifier.weight(2f).fillMaxWidth())
+        else -> Spacer(Modifier.weight(2f))
+      }
       WavySeek(position = { position }, durationMs = track.durationMs ?: 0L, moving = playing && settled, onSeek = player::seek, modifier = Modifier.fillMaxWidth())
       Spacer(Modifier.weight(1f))
       Controls(glass, state, playing, loading)
@@ -362,14 +412,8 @@ fun NowPlaying(
  * come from the engine (a local .lrc, or LRCLIB) once per song.
  */
 @Composable
-private fun LyricLines(track: TrackDto, position: () -> Long, modifier: Modifier) {
+private fun LyricLines(lines: List<LyricLineDto>, position: () -> Long, modifier: Modifier) {
   val room = Pyxee.room
-  val engine = LocalEngine.current
-  val lyrics by produceState<LyricsDto?>(null, track.key) {
-    value = null
-    value = runCatching { engine.lyrics(track.key, track.title, track.artist, track.durationMs) }.getOrNull()
-  }
-  val lines = (lyrics as? LyricsDto.Synced)?.lines.orEmpty()
   val at by remember(lines) { derivedStateOf { lines.indexOfLast { it.timeMs <= position() } } }
   Box(modifier, contentAlignment = Alignment.CenterStart) {
     if (lines.isEmpty()) return@Box
@@ -412,6 +456,60 @@ private fun LyricLines(track: TrackDto, position: () -> Long, modifier: Modifier
         }
       }
     }
+  }
+}
+
+/**
+ * Every line of the song's lyrics, the one being sung lit and kept in view; a tap on a line plays from there. Lyrics
+ * without timing scroll as text; a song without any says so.
+ */
+@Composable
+private fun FullLyrics(lyrics: LyricsDto?, position: () -> Long, onSeek: (Long) -> Unit, modifier: Modifier) {
+  val room = Pyxee.room
+  // The lines fade out at the top and bottom edges instead of being cut.
+  val fade =
+    Modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
+      drawContent()
+      drawRect(Brush.verticalGradient(0f to Color.Transparent, 0.1f to Color.Black, 0.86f to Color.Black, 1f to Color.Transparent), blendMode = BlendMode.DstIn)
+    }
+  when (lyrics) {
+    is LyricsDto.Synced -> {
+      val lines = lyrics.lines
+      val at by remember(lines) { derivedStateOf { lines.indexOfLast { it.timeMs <= position() } } }
+      val list = rememberLazyListState()
+      var height by remember { mutableIntStateOf(0) }
+      // The line being sung a third of the way down; not while the listener scrolls through them.
+      LaunchedEffect(at, height) { if (at >= 0 && height > 0 && !list.isScrollInProgress) list.animateScrollToItem(at, -height / 3) }
+      LazyColumn(modifier.then(fade).onSizeChanged { height = it.height }, state = list, contentPadding = PaddingValues(vertical = 40.dp)) {
+        itemsIndexed(lines, key = { i, _ -> i }) { i, line ->
+          val now = i == at
+          val alpha by animateFloatAsState(if (now) 1f else if (i < at) 0.34f else 0.62f, Pyxee.Motion.fade(), label = "line")
+          Text(
+            line.text.ifBlank { "♪" },
+            style = Pyxee.Type.song.copy(fontSize = 26.sp, lineHeight = 33.sp),
+            color = if (now) room.text else room.textDim,
+            modifier =
+              Modifier.fillMaxWidth()
+                .graphicsLayer { this.alpha = alpha }
+                .clip(RoundedCornerShape(10.dp))
+                .press(pressed = 0.98f, label = "Play from this line") { onSeek(line.timeMs) }
+                .padding(vertical = 7.dp),
+          )
+        }
+      }
+    }
+    is LyricsDto.Plain ->
+      Text(
+        lyrics.text,
+        style = Pyxee.Type.title.copy(lineHeight = 28.sp),
+        color = room.text,
+        modifier = modifier.then(fade).verticalScroll(rememberScrollState()).padding(vertical = 36.dp),
+      )
+    else ->
+      Box(modifier, contentAlignment = Alignment.Center) {
+        val text = when (lyrics) { null -> "Finding the lyrics…"; LyricsDto.Instrumental -> "An instrumental: no words to sing"; else -> "No lyrics for this song" }
+        Text(text, style = Pyxee.Type.title, color = room.textDim)
+      }
   }
 }
 

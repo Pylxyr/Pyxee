@@ -1,5 +1,6 @@
 package dev.pyxee.app
 
+import android.content.Intent
 import android.Manifest
 import android.content.ComponentName
 import android.content.pm.ApplicationInfo
@@ -99,6 +100,12 @@ class MainActivity : ComponentActivity() {
    * Debug builds: `-e play default` (or `-e play "Artist A,Artist B"`) queues the test songs (TestQueue) and plays
    * them, so a test on the phone never depends on what the home screen offers.
    */
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    setIntent(intent)
+    engine?.let(::playTestSongs)
+  }
+
   private fun playTestSongs(engine: Engine) {
     if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) return
     if (!intent.hasExtra("play")) return

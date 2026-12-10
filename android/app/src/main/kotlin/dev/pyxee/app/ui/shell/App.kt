@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -85,6 +86,7 @@ fun PyxeeApp(engine: Engine, start: NavKey = HomeRoute, openPlayer: Boolean = fa
   val state by engine.state.collectAsStateWithLifecycle()
   val current = state?.let { s -> s.queue.firstOrNull { it.id == s.current }?.track }
   val settings = Settings.get(LocalContext.current)
+  val appScope = rememberCoroutineScope()
   val style = RoomStyle(settings.colouring, settings.hue, black = settings.trueBlack || settings.look == Look.Ink)
   val room = rememberCoverRoom(current?.thumbnail, style = style)
   // Glass only in its own look, and not when the phone needs lighter effects: then nothing is recorded for it.
@@ -100,6 +102,7 @@ fun PyxeeApp(engine: Engine, start: NavKey = HomeRoute, openPlayer: Boolean = fa
       LocalEngine provides engine,
       LocalPlayer provides player,
       LocalNavigation provides navigation,
+      LocalAppScope provides appScope,
       LocalNotices provides remember { NoticeBoard() },
       LocalSettings provides settings,
       LocalRoomStyle provides style,
