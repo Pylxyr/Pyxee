@@ -7,6 +7,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.media.AudioAttributes
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.net.ConnectivityManager
@@ -29,7 +31,7 @@ import com.google.common.util.concurrent.ListenableFuture
 
 /**
  * Everything that outlives the activity: the session's player, the connection to the playback service, audio focus,
- * the headphones coming out, the wake lock and the network watch. One per process; the activity (and with it the
+ * the headphones coming out and going back in, the wake lock and the network watch. One per process; the activity (and with it the
  * plugin) can be closed and opened again while the music plays on.
  *
  * Runs on the main thread: [update] and the system's callbacks are posted there.
@@ -47,6 +49,8 @@ object PlaybackBridge {
     private var focusRequest: AudioFocusRequest? = null
     private var hasFocus = false
     private var noisyRegistered = false
+    private val headphones = HeadphonesPolicy()
+    private var devicesWatched = false
     private var wakeLock: PowerManager.WakeLock? = null
     private var networkWatched = false
 
@@ -68,6 +72,10 @@ object PlaybackBridge {
             networkWatched = true
             watchNetwork()
         }
+        if (!devicesWatched) {
+            devicesWatched = true
+            (app.getSystemService(Context.AUDIO_SERVICE) as AudioManager).registerAudioDeviceCallback(devices, main)
+        }
     }
 
     fun emit(kind: String, fill: JSObject.() -> Unit = {}) {
@@ -84,13 +92,18 @@ object PlaybackBridge {
         when (command) {
             EnginePlayer.Command.Play -> {
                 focus.listenerActed()
+                headphones.settled()
                 emit("play")
             }
             EnginePlayer.Command.Pause -> {
                 focus.listenerActed()
+                headphones.settled()
                 emit("pause")
             }
-            EnginePlayer.Command.Stop -> emit("stop")
+            EnginePlayer.Command.Stop -> {
+                headphones.settled()
+                emit("stop")
+            }
             EnginePlayer.Command.Next -> emit("next")
             EnginePlayer.Command.Previous -> emit("previous")
             is EnginePlayer.Command.Seek -> emit("seek") { put("positionMs", command.positionMs) }
@@ -155,6 +168,8 @@ object PlaybackBridge {
     }
 
     private fun startPlaying() {
+        // Playing again, however it came about: earphones connecting later start nothing.
+        headphones.settled()
         requestFocus()
         if (!noisyRegistered) {
             ContextCompat.registerReceiver(
@@ -182,6 +197,7 @@ object PlaybackBridge {
     }
 
     private fun stopPlaying() {
+        headphones.settled()
         pausePlaying()
         abandonFocus()
         runActions(focus.reset())
@@ -189,7 +205,19 @@ object PlaybackBridge {
 
     private val noisy = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (intent.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) emit("pause")
+            // Registered only while playing.
+            if (intent.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY && headphones.cameOut(playing = true)) {
+                emit("pause")
+            }
+        }
+    }
+
+    /** Earphones going back in play on what their coming out paused, once the system has moved the sound to them. */
+    private val devices = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>) {
+            if (headphones.connected(added.filter { it.isSink }.map { it.type })) {
+                main.postDelayed({ emit("play") }, ROUTE_SETTLE_MS)
+            }
         }
     }
 
@@ -273,4 +301,7 @@ object PlaybackBridge {
 
     /** A long song plus generous slack: playback that goes on renews the lock on every state change anyway. */
     private const val WAKE_LOCK_TIMEOUT_MS = 3 * 60 * 60 * 1000L
+
+    /** How long after earphones connect the music plays on: the system needs a moment to route the sound to them. */
+    private const val ROUTE_SETTLE_MS = 500L
 }

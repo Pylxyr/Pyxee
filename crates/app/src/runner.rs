@@ -6,10 +6,12 @@ use crate::recorder::HistoryRecorder;
 use crate::sim::{Sim, SimOut, TICK_MS, catalog};
 use crate::state::{AppState, now_ms, publish, with_library};
 use pyxee_audio::AudioError;
-use pyxee_audio::output::{DeviceIdent, DeviceInfo, Output, StreamStop, output_connected};
-use pyxee_core::{Command, Effect, EngineEvent, Failure};
+use pyxee_audio::output::{
+    DeviceIdent, DeviceInfo, Output, OutputKind, StreamStop, list_outputs, output_connected,
+};
+use pyxee_core::{Command, Effect, EngineEvent};
 use pyxee_shell::audiodev::{
-    Action as DeviceAction, ComeBack, DeviceRef, DeviceWatch, Observation, UserEffect,
+    Action as DeviceAction, DeviceRef, DeviceWatch, Kind, Observation, Preference, UserEffect,
 };
 use std::collections::VecDeque;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
@@ -130,9 +132,9 @@ pub fn spawn(app: AppHandle, rx: Receiver<Effect>) {
 
 /// How often the default output device is looked at (the system gives no "device changed" callback through cpal).
 const DEVICE_CHECK_EVERY: Duration = Duration::from_millis(500);
-/// How often a chosen output device is looked up (listing the devices costs more than asking for the default). A change
-/// of the choice itself is noticed at the next check of the default and looked up at once.
-const CHOSEN_CHECK_EVERY: Duration = Duration::from_secs(2);
+/// How often the connected output devices are listed (costs more than asking for the default): earphones that connect
+/// are played on within this long. A change of the choice in Settings is looked up at once.
+const LIST_EVERY: Duration = Duration::from_secs(1);
 /// The rate assumed for the engine when there is no output device at start; the first device that appears sets it.
 const FALLBACK_RATE: u32 = 48_000;
 /// After a device that is listed could not be opened (earbuds that have only just connected), the next try waits this long.
@@ -150,6 +152,27 @@ fn watched(d: &DeviceIdent) -> DeviceRef {
     DeviceRef {
         id: d.id.clone(),
         name: d.name.clone(),
+        kind: match d.kind {
+            OutputKind::Room => Kind::Room,
+            OutputKind::Headphones => Kind::Headphones,
+            OutputKind::Headset => Kind::Headset,
+        },
+    }
+}
+
+/// Carries out what the device watch asks for, other than a rebuild. A pause stops the engine at once as well as the
+/// player: the stream may be reopened on the speakers right after, and nothing may be heard there meanwhile.
+fn act(engine: &mut Engine, host: &AppHost, action: DeviceAction) {
+    match action {
+        DeviceAction::Rebuild { .. } => {}
+        DeviceAction::PausePlayer => {
+            engine.handle(Effect::Pause);
+            host.command(Command::Pause);
+        }
+        DeviceAction::ResumePlayer => host.command(Command::Resume),
+        DeviceAction::Notice(message) => host.notice(message),
+        DeviceAction::Log { warn: true, text } => log::warn!("{text}"),
+        DeviceAction::Log { warn: false, text } => log::info!("{text}"),
     }
 }
 
@@ -193,10 +216,15 @@ fn spawn_real(app: AppHandle, rx: Receiver<Effect>) {
 fn run_real(app: AppHandle, host: Arc<AppHost>, rx: Receiver<Effect>) {
     {
         let source = Arc::clone(&app.state::<AppState>().source);
-        // What Settings says, and what is really looked for: the chosen device, else the one the stream lost by itself.
+        // What Settings says, and what is really looked for: the chosen device, else a worn output when one is
+        // connected (`Preference`), else the system default.
         let mut chosen = chosen_output(&app);
+        let mut preference = Preference::default();
+        let mut listed: Vec<DeviceRef> = Vec::new();
+        let mut list_due = true;
+        let mut listed_at = Instant::now();
+        let mut aim: Option<String> = None;
         let mut preferred = chosen.clone();
-        let mut comeback = ComeBack::default();
         // After a way back that ended on another device (the earbuds are listed but cannot be opened yet) the next
         // attempt waits, so the stream is not torn down and rebuilt twice a second.
         let mut hold_until: Option<Instant> = None;
@@ -237,9 +265,8 @@ fn run_real(app: AppHandle, host: Arc<AppHost>, rx: Receiver<Effect>) {
             Err(e) => log::warn!("audio output unavailable at start: {e}"),
         }
         let mut last_check = Instant::now();
-        // What the chosen device looked like at the last lookup, and when that was.
-        let mut target_cache = DeviceInfo::target_ident(preferred.as_deref());
-        let mut target_checked = Instant::now();
+        // The device the stream should be on, as last seen.
+        let mut target: Option<DeviceRef> = None;
         loop {
             match rx.recv_timeout(engine.poll_interval()) {
                 Ok(effect) => {
@@ -252,18 +279,13 @@ fn run_real(app: AppHandle, host: Arc<AppHost>, rx: Receiver<Effect>) {
                     ) {
                         watch.on_user(UserEffect::TookOver);
                     }
-                    match effect {
-                        // No device: say so instead of playing into the void. Retry works once one is back.
-                        Effect::StartTrack { id, .. } if watch.is_lost() => {
-                            host.engine_event(EngineEvent::LoadFailed {
-                                id,
-                                failure: Failure::Output(
-                                    "No audio output device. Connect one and press play again."
-                                        .into(),
-                                ),
-                            });
+                    let wants_sound = matches!(effect, Effect::StartTrack { .. } | Effect::Resume);
+                    engine.handle(effect);
+                    // No device: the player waits, paused, and plays as soon as one is back.
+                    if wants_sound {
+                        for a in watch.wait_for_output() {
+                            act(&mut engine, &host, a);
                         }
-                        effect => engine.handle(effect),
                     }
                 }
                 Err(RecvTimeoutError::Timeout) => {}
@@ -283,34 +305,49 @@ fn run_real(app: AppHandle, host: Arc<AppHost>, rx: Receiver<Effect>) {
                 last_check = Instant::now();
                 let now_chosen = chosen_output(&app);
                 if now_chosen != chosen {
-                    comeback.chose();
                     chosen = now_chosen;
+                    list_due = true;
                 }
-                let default_now = DeviceInfo::default_ident();
-                comeback.tick(default_now.as_ref().map(|d| d.id.as_str()));
-                let wanted = chosen
-                    .clone()
-                    .or_else(|| comeback.device().map(str::to_string));
-                let observed = if wanted.is_none() {
-                    default_now
-                } else {
-                    if wanted != preferred || target_checked.elapsed() >= CHOSEN_CHECK_EVERY {
-                        target_cache = DeviceInfo::target_ident(wanted.as_deref());
-                        target_checked = Instant::now();
-                    }
-                    target_cache.clone()
+                if list_due || listed_at.elapsed() >= LIST_EVERY {
+                    list_due = false;
+                    listed_at = Instant::now();
+                    let outputs = list_outputs();
+                    listed = outputs.iter().map(|(d, _)| watched(d)).collect();
+                    // On a phone the system itself moves playback to earphones and back (and the player pauses when
+                    // they come out, see `shell/android.rs`): the stream stays on the default route.
+                    aim = if cfg!(desktop) {
+                        let default_id =
+                            outputs.iter().find(|(_, d)| *d).map(|(d, _)| d.id.as_str());
+                        preference
+                            .look(&listed, default_id, since_start())
+                            .map(str::to_string)
+                    } else {
+                        None
+                    };
+                }
+                let wanted = chosen.clone().or_else(|| aim.clone());
+                let default_now = || DeviceInfo::default_ident().as_ref().map(watched);
+                let observed = match &wanted {
+                    None => default_now(),
+                    // A chosen device that is not connected: the default meanwhile.
+                    Some(id) => listed
+                        .iter()
+                        .find(|d| d.id == *id)
+                        .cloned()
+                        .or_else(default_now),
                 };
+                target.clone_from(&observed);
                 preferred = wanted;
                 // While waiting after a way back that did not end on the device asked for, the stream stays as it is.
                 let waiting = hold_until.is_some_and(|t| Instant::now() < t) && !watch.is_lost();
                 let observed = if waiting {
-                    output.as_ref().map(|o| o.ident().clone())
+                    output.as_ref().map(|o| watched(o.ident()))
                 } else {
                     observed
                 };
                 todo.extend(watch.tick(&Observation {
                     now_ms: since_start(),
-                    default_device: observed.as_ref().map(watched),
+                    default_device: observed,
                     callbacks: output.as_ref().map_or(0, Output::callbacks),
                     playing: engine.is_playing(),
                 }));
@@ -322,25 +359,21 @@ fn run_real(app: AppHandle, host: Arc<AppHost>, rx: Receiver<Effect>) {
                     DeviceAction::Rebuild { .. } if tried => {}
                     DeviceAction::Rebuild { reason } => {
                         tried = true;
-                        // The old stream (dead, or healthy on a device that is no longer the default) goes first.
-                        let leaving = watch.active_id().map(str::to_string);
+                        // Earphones that went away pause the player before anything can play on the speakers.
+                        if let Some(worn) = watch.active().filter(|d| d.is_personal())
+                            && !output_connected(&worn.id)
+                        {
+                            for a in watch.worn_left(engine.is_playing()) {
+                                act(&mut engine, &host, a);
+                            }
+                        }
+                        // The old stream (dead, or healthy on a device that is no longer the one to use) goes first.
                         output = None;
                         match open_output(&mut engine, &err_tx, preferred.as_deref()) {
                             Ok(o) => {
-                                // A device that is gone (not just no longer the default) is come back to when it returns.
-                                if chosen.is_none()
-                                    && let Some(id) = leaving
-                                    && id != o.ident().id
-                                    && !output_connected(&id)
-                                {
-                                    comeback.left(&id);
-                                    preferred = Some(id);
-                                }
-                                let default_id = DeviceInfo::default_ident().map(|d| d.id);
-                                comeback.opened(&o.ident().id, default_id.as_deref());
                                 // Asked for a device and got another: it is listed but cannot be opened yet.
                                 hold_until = (preferred.is_some()
-                                    && target_cache.as_ref().is_some_and(|t| t.id != o.ident().id))
+                                    && target.as_ref().is_some_and(|t| t.id != o.ident().id))
                                 .then(|| Instant::now() + HOLD_AFTER_MISS);
                                 // Errors reported by the stream that was just closed are not about this one.
                                 while err_rx.try_recv().is_ok() {}
@@ -361,11 +394,7 @@ fn run_real(app: AppHandle, host: Arc<AppHost>, rx: Receiver<Effect>) {
                             }
                         }
                     }
-                    DeviceAction::PausePlayer => host.command(Command::Pause),
-                    DeviceAction::ResumePlayer => host.command(Command::Resume),
-                    DeviceAction::Notice(message) => host.notice(message),
-                    DeviceAction::Log { warn: true, text } => log::warn!("{text}"),
-                    DeviceAction::Log { warn: false, text } => log::info!("{text}"),
+                    other => act(&mut engine, &host, other),
                 }
             }
             // No periodic save of the playing position: that rewrote and flushed `session.json` every few seconds for as

@@ -17,16 +17,16 @@ describe('the output device choice', () => {
   it('follows the system default until a device is chosen, and a choice is saved and can be undone', async () => {
     render(OutputDevice);
     const select = await screen.findByRole('combobox', { name: 'Output device' });
-    expect(chosen(select)).toBe('Follow the system default');
+    expect(chosen(select)).toBe('Automatic');
     expect((await optionsOf(select)).map(labelOf)).toEqual([
-      'Follow the system default · Now Speakers (Realtek Audio)',
+      'Automatic · Earphones first, else Speakers (Realtek Audio)',
       'Speakers (Realtek Audio) · System default',
       'Headphones (USB DAC)',
     ]);
     await choose(select, /^Headphones/);
     await waitFor(() => expect(mock.audioDeviceId).toBe('headphones'));
     expect(shellSettings.devices?.selected).toBe('headphones');
-    await choose(select, /^Follow the system default/);
+    await choose(select, /^Automatic/);
     await waitFor(() => expect(mock.audioDeviceId).toBeNull());
   });
 

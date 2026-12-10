@@ -12,6 +12,9 @@
 //! - While playing, the player is paused (so the UI says so instead of pretending to play) and one notice is shown.
 //! - The stream is rebuilt on the default device at most once per second until it works.
 //! - When it works again, the player resumes only if *we* paused it and nobody has touched playback since.
+//! - Worn outputs (earphones, earbuds, a headset) come first ([`Preference`]): one that connects is played on at once,
+//!   whatever the system default. When the one playing goes away the player pauses, as a phone does, and plays on when
+//!   a worn output is back, never by itself on the speakers. Starting a song while no output works waits for one.
 
 /// How often a lost output is retried.
 pub const RETRY_MS: u64 = 1_000;
@@ -47,6 +50,34 @@ pub enum Action {
 pub struct DeviceRef {
     pub id: String,
     pub name: String,
+    pub kind: Kind,
+}
+
+/// What an output is to the listener (see `pyxee_audio::output::OutputKind`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Kind {
+    /// Speakers, a display, a line out, or a device that does not say.
+    #[default]
+    Room,
+    /// Headphones, earphones, earbuds (and any Bluetooth output).
+    Headphones,
+    /// A headset's call output (a Bluetooth headset's hands-free side, a USB headset).
+    Headset,
+}
+
+impl Kind {
+    /// Worn by the listener.
+    #[must_use]
+    pub fn is_personal(self) -> bool {
+        self != Self::Room
+    }
+}
+
+impl DeviceRef {
+    #[must_use]
+    pub fn is_personal(&self) -> bool {
+        self.kind.is_personal()
+    }
 }
 
 /// What the app sees on each check.
@@ -61,55 +92,103 @@ pub struct Observation {
     pub playing: bool,
 }
 
-/// Remembers the device the stream was on when that device went away by itself (earbuds switched off), so the output
-/// goes back to it when it is connected again, even when the system does not make it the default again (Windows often
-/// does not for Bluetooth earbuds). Only while nothing was chosen in Settings: a chosen device is already returned to.
+/// A change of the system default within this long of a device coming or going is the system's doing (Windows moves the
+/// default to a device that connects, and away from one that goes, a moment later); after it, it is the listener's.
+pub const SETTLE_MS: u64 = 4_000;
+
+/// Which output to play on when nothing is chosen in Settings: a worn one (earphones, earbuds, a headset) over the
+/// speakers, whatever the system default says.
 ///
-/// It lets go as soon as it has done its job and the system default then changes (the listener picked another
-/// default), or the listener chooses a device.
+/// - At the start, and when the worn output in use goes, a worn output that is connected is played on.
+/// - A worn output that connects is played on at once (its headphones side before a headset's call side), even when the
+///   system does not make it the default (Windows often does not for Bluetooth earbuds). So is one that comes back.
+/// - The listener changing the system default (with no device coming or going) is followed: their choice rules until a
+///   worn output connects.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct ComeBack {
-    device: Option<String>,
-    /// The stream has gone back to the device.
-    returned: bool,
-    /// The default device at the moment it did (`None`: there was none).
-    returned_default: Option<String>,
+pub struct Preference {
+    /// The ids connected at the last look; `None` before the first.
+    known: Option<Vec<String>>,
+    /// The worn output to play on; `None` follows the system default.
+    wanted: Option<String>,
+    /// The system default at the last look.
+    default: Option<String>,
+    /// When a device last came or went.
+    changed_ms: Option<u64>,
 }
 
-impl ComeBack {
-    /// The stream's device went away by itself: remember its id.
-    pub fn left(&mut self, id: &str) {
-        self.device = Some(id.to_string());
-        self.returned = false;
-        self.returned_default = None;
-    }
-
-    /// The listener chose a device (or went back to the system default): nothing to come back to.
-    pub fn chose(&mut self) {
-        *self = Self::default();
-    }
-
-    /// The device to open when it is connected, before the system default.
-    #[must_use]
-    pub fn device(&self) -> Option<&str> {
-        self.device.as_deref()
-    }
-
-    /// The stream now runs on `opened`, while the system default is `default`.
-    pub fn opened(&mut self, opened: &str, default: Option<&str>) {
-        if self.device.as_deref() == Some(opened) && !self.returned {
-            self.returned = true;
-            self.returned_default = default.map(str::to_string);
+/// The best worn output among `devices`: a headphones output before a headset's call output; among equals, the last.
+fn best_worn<'a>(devices: impl Iterator<Item = &'a DeviceRef>) -> Option<&'a DeviceRef> {
+    let mut best: Option<&DeviceRef> = None;
+    for d in devices.filter(|d| d.is_personal()) {
+        if best.is_none_or(|b| b.kind == Kind::Headset || d.kind == Kind::Headphones) {
+            best = Some(d);
         }
     }
+    best
+}
 
-    /// Called with the system default on every check: once the stream is back and the default is something else than
-    /// it was then, the system's choice rules again.
-    pub fn tick(&mut self, default: Option<&str>) {
-        if self.returned && self.returned_default.as_deref() != default {
-            *self = Self::default();
+impl Preference {
+    /// Looks at the outputs connected now and the system default (its id), and says which output to play on: `None`
+    /// is the system default.
+    pub fn look(
+        &mut self,
+        connected: &[DeviceRef],
+        default: Option<&str>,
+        now_ms: u64,
+    ) -> Option<&str> {
+        let ids: Vec<String> = connected.iter().map(|d| d.id.clone()).collect();
+        let first = self.known.is_none();
+        let known = self.known.take().unwrap_or_default();
+        let appeared: Vec<&DeviceRef> = if first {
+            Vec::new()
+        } else {
+            connected
+                .iter()
+                .filter(|d| !known.contains(&d.id))
+                .collect()
+        };
+        let gone = known.iter().any(|id| !ids.contains(id));
+        if !appeared.is_empty() || gone {
+            self.changed_ms = Some(now_ms);
         }
+        let default_changed = !first && self.default.as_deref() != default;
+        let settled = self
+            .changed_ms
+            .is_none_or(|t| now_ms.saturating_sub(t) >= SETTLE_MS);
+        if default_changed && settled {
+            // The listener picked another default themselves.
+            self.wanted = None;
+        }
+        let worn_default = connected
+            .iter()
+            .any(|d| Some(d.id.as_str()) == default && d.is_personal());
+        if let Some(new) = best_worn(appeared.iter().copied()) {
+            self.wanted = (Some(new.id.as_str()) != default).then(|| new.id.clone());
+        }
+        if self.wanted.as_ref().is_some_and(|w| !ids.contains(w)) {
+            self.wanted = None;
+        }
+        if self.wanted.is_none() && !worn_default && (first || gone) {
+            self.wanted = best_worn(connected.iter()).map(|d| d.id.clone());
+        }
+        // The system made it the default: following the default is the same, and a later change of the default by the
+        // listener is then followed.
+        if self.wanted.is_some() && self.wanted.as_deref() == default {
+            self.wanted = None;
+        }
+        self.known = Some(ids);
+        self.default = default.map(str::to_string);
+        self.wanted.as_deref()
     }
+}
+
+/// Why the player was paused by us, which says what brings it back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Waiting {
+    /// Any working output.
+    Output,
+    /// A worn output: the earphones went, and the speakers must not take over by themselves.
+    Worn,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -125,8 +204,8 @@ pub struct DeviceWatch {
     active: Option<DeviceRef>,
     last_callbacks: u64,
     last_progress_ms: u64,
-    /// We paused the player because the device was lost.
-    auto_paused: bool,
+    /// We paused the player (the device was lost, or the earphones went), and what brings it back.
+    auto_paused: Option<Waiting>,
     last_fail_log: Option<(String, u64)>,
     /// When the system last asked for the output to be opened again.
     last_reopen_ms: Option<u64>,
@@ -145,7 +224,7 @@ impl DeviceWatch {
             active: device,
             last_callbacks: 0,
             last_progress_ms: now_ms,
-            auto_paused: false,
+            auto_paused: None,
             last_fail_log: None,
             last_reopen_ms: None,
         }
@@ -154,6 +233,12 @@ impl DeviceWatch {
     #[must_use]
     pub fn is_lost(&self) -> bool {
         matches!(self.state, State::Lost { .. })
+    }
+
+    /// The device the stream runs on (or ran on, while lost).
+    #[must_use]
+    pub fn active(&self) -> Option<&DeviceRef> {
+        self.active.as_ref()
     }
 
     /// The id of the device the stream runs on (or ran on, while lost).
@@ -167,6 +252,7 @@ impl DeviceWatch {
             return Vec::new();
         }
         self.state = State::Lost { last_try_ms: None };
+        let worn = self.active.as_ref().filter(|d| d.is_personal());
         let mut out = vec![Action::Log {
             warn: true,
             text: format!(
@@ -174,14 +260,56 @@ impl DeviceWatch {
                 self.active.as_ref().map_or("none", |d| d.name.as_str())
             ),
         }];
-        if playing && !self.auto_paused {
-            self.auto_paused = true;
+        if playing && self.auto_paused.is_none() {
+            self.auto_paused = Some(if worn.is_some() {
+                Waiting::Worn
+            } else {
+                Waiting::Output
+            });
             out.push(Action::PausePlayer);
         }
-        out.push(Action::Notice(
-            "The audio device was disconnected. Playback continues when it is back.".into(),
-        ));
+        out.push(Action::Notice(match worn {
+            Some(d) => format!(
+                "{} disconnected. Playback continues when it is back.",
+                d.name
+            ),
+            None => "The audio device was disconnected. Playback continues when it is back.".into(),
+        }));
         out
+    }
+
+    /// The worn output the stream was on went away while the stream moved on (the system made the speakers the
+    /// default): pause, as a phone does, and play on when a worn output is back. Call before the stream is reopened.
+    pub fn worn_left(&mut self, playing: bool) -> Vec<Action> {
+        let Some(d) = self.active.as_ref().filter(|d| d.is_personal()) else {
+            return Vec::new();
+        };
+        let mut out = vec![Action::Log {
+            warn: false,
+            text: format!("{} went away", d.name),
+        }];
+        if playing && self.auto_paused.is_none() {
+            out.push(Action::PausePlayer);
+            out.push(Action::Notice(format!(
+                "{} disconnected. Playback continues when it is back.",
+                d.name
+            )));
+            self.auto_paused = Some(Waiting::Worn);
+        }
+        out
+    }
+
+    /// The listener started a song or pressed play while no output works: the player waits, paused, and plays as soon
+    /// as an output is back (instead of failing and asking to press play again).
+    pub fn wait_for_output(&mut self) -> Vec<Action> {
+        if !self.is_lost() {
+            return Vec::new();
+        }
+        self.auto_paused = Some(Waiting::Output);
+        vec![
+            Action::PausePlayer,
+            Action::Notice("No audio output. Playback starts when one is connected.".into()),
+        ]
     }
 
     /// The stream's error callback fired (the device was removed or the stream broke).
@@ -209,7 +337,7 @@ impl DeviceWatch {
 
     /// The listener did something to playback.
     pub fn on_user(&mut self, _e: UserEffect) {
-        self.auto_paused = false;
+        self.auto_paused = None;
     }
 
     /// Call about every 500 ms.
@@ -276,11 +404,17 @@ impl DeviceWatch {
                 format!("audio output moved to {} at {rate} Hz", device.name)
             },
         }];
-        if was_lost {
+        let resume = match self.auto_paused {
+            Some(Waiting::Output) => true,
+            Some(Waiting::Worn) => device.is_personal(),
+            None => false,
+        };
+        // Still waiting for the earphones: the speakers are ready, but nothing is said or played on them.
+        if resume || (was_lost && self.auto_paused.is_none()) {
             out.push(Action::Notice(format!("Audio is back on {}.", device.name)));
         }
-        if self.auto_paused {
-            self.auto_paused = false;
+        if resume {
+            self.auto_paused = None;
             out.push(Action::ResumePlayer);
         }
         out
@@ -319,9 +453,17 @@ mod tests {
 
     /// A device whose id follows from its name (the real id is cpal's, e.g. `wasapi:{endpoint guid}`).
     fn dev(name: &str) -> DeviceRef {
+        let kind = if name.contains("Hands-Free") {
+            Kind::Headset
+        } else if name.contains("Earbuds") || name.contains("Headphones") {
+            Kind::Headphones
+        } else {
+            Kind::Room
+        };
         DeviceRef {
             id: format!("wasapi:{name}"),
             name: name.into(),
+            kind,
         }
     }
     fn obs(now_ms: u64, device: Option<&str>, callbacks: u64, playing: bool) -> Observation {
@@ -513,6 +655,7 @@ mod tests {
         let twin = DeviceRef {
             id: "wasapi:another-endpoint".into(),
             name: "Earbuds".into(),
+            kind: Kind::Headphones,
         };
         let a = w.tick(&Observation {
             now_ms: 500,
@@ -529,6 +672,7 @@ mod tests {
         let renamed = DeviceRef {
             id: "wasapi:Earbuds".into(),
             name: "My earbuds".into(),
+            kind: Kind::Headphones,
         };
         let a = w.tick(&Observation {
             now_ms: 500,
@@ -595,50 +739,166 @@ mod tests {
         ));
     }
 
+    fn devs(names: &[&str]) -> Vec<DeviceRef> {
+        names.iter().map(|n| dev(n)).collect()
+    }
+    fn id(name: &str) -> String {
+        format!("wasapi:{name}")
+    }
+
+    #[test]
+    fn earphones_connected_at_the_start_are_played_on_over_the_speakers() {
+        let mut p = Preference::default();
+        let all = devs(&["Speakers", "Headphones"]);
+        assert_eq!(
+            p.look(&all, Some(&id("Speakers")), 0),
+            Some(id("Headphones").as_str())
+        );
+        // The system default already worn: it is followed.
+        let mut p = Preference::default();
+        assert_eq!(p.look(&all, Some(&id("Headphones")), 0), None);
+        // Nothing worn: the default.
+        let mut p = Preference::default();
+        assert_eq!(p.look(&devs(&["Speakers"]), Some(&id("Speakers")), 0), None);
+    }
+
+    #[test]
+    fn earbuds_that_connect_while_the_speakers_play_are_played_on_at_once() {
+        let mut p = Preference::default();
+        assert_eq!(p.look(&devs(&["Speakers"]), Some(&id("Speakers")), 0), None);
+        // Windows leaves the speakers as the default.
+        let both = devs(&["Speakers", "Earbuds Hands-Free", "Earbuds"]);
+        assert_eq!(
+            p.look(&both, Some(&id("Speakers")), 10_000),
+            Some(id("Earbuds").as_str())
+        );
+        // And stays on them.
+        assert_eq!(
+            p.look(&both, Some(&id("Speakers")), 11_000),
+            Some(id("Earbuds").as_str())
+        );
+        // The system making them the default a moment later: the default is followed, which is them.
+        assert_eq!(p.look(&both, Some(&id("Earbuds")), 12_000), None);
+        assert_eq!(p.look(&both, Some(&id("Earbuds")), 30_000), None);
+    }
+
     #[test]
     fn earbuds_that_went_away_are_come_back_to_when_they_are_back() {
-        let mut c = ComeBack::default();
-        assert_eq!(c.device(), None);
-        c.left("wasapi:Earbuds");
-        assert_eq!(c.device(), Some("wasapi:Earbuds"));
-        // Still waiting while the speakers play.
-        c.tick(Some("wasapi:Speakers"));
-        assert_eq!(c.device(), Some("wasapi:Earbuds"));
-        // Back on the earbuds, with the system default still the speakers: stay on the earbuds.
-        c.opened("wasapi:Earbuds", Some("wasapi:Speakers"));
-        c.tick(Some("wasapi:Speakers"));
-        assert_eq!(c.device(), Some("wasapi:Earbuds"));
+        let mut p = Preference::default();
+        let both = devs(&["Speakers", "Earbuds"]);
+        p.look(&both, Some(&id("Speakers")), 0);
+        // Gone: the default (the speakers) until they are back, also after the listener played on the speakers.
+        assert_eq!(
+            p.look(&devs(&["Speakers"]), Some(&id("Speakers")), 1_000),
+            None
+        );
+        assert_eq!(
+            p.look(&devs(&["Speakers"]), Some(&id("Speakers")), 60_000),
+            None
+        );
+        assert_eq!(
+            p.look(&both, Some(&id("Speakers")), 61_000),
+            Some(id("Earbuds").as_str())
+        );
     }
 
     #[test]
-    fn once_back_a_change_of_the_system_default_is_followed_again() {
-        let mut c = ComeBack::default();
-        c.left("wasapi:Earbuds");
-        c.opened("wasapi:Earbuds", Some("wasapi:Earbuds"));
-        c.tick(Some("wasapi:Earbuds"));
-        assert_eq!(c.device(), Some("wasapi:Earbuds"));
-        c.tick(Some("wasapi:Speakers"));
-        assert_eq!(c.device(), None);
+    fn when_the_earbuds_go_the_wired_earphones_still_plugged_in_are_next() {
+        let mut p = Preference::default();
+        let all = devs(&["Speakers", "Headphones", "Earbuds"]);
+        p.look(&devs(&["Speakers", "Headphones"]), Some(&id("Speakers")), 0);
+        assert_eq!(
+            p.look(&all, Some(&id("Speakers")), 1_000),
+            Some(id("Earbuds").as_str())
+        );
+        let left = devs(&["Speakers", "Headphones"]);
+        assert_eq!(
+            p.look(&left, Some(&id("Speakers")), 2_000),
+            Some(id("Headphones").as_str())
+        );
     }
 
     #[test]
-    fn opening_another_device_or_choosing_one_forgets_nothing_wrongly() {
-        let mut c = ComeBack::default();
-        c.left("wasapi:Earbuds");
-        c.opened("wasapi:Speakers", Some("wasapi:Speakers"));
+    fn the_listener_picking_the_speakers_as_default_is_followed_until_earphones_connect() {
+        let mut p = Preference::default();
+        let both = devs(&["Speakers", "Headphones"]);
+        assert_eq!(p.look(&both, Some(&id("Headphones")), 0), None);
+        // Nothing came or went: the listener changed the default in Windows.
+        assert_eq!(p.look(&both, Some(&id("Speakers")), 30_000), None);
+        assert_eq!(p.look(&both, Some(&id("Speakers")), 31_000), None);
+        // Earbuds connecting still win.
+        let all = devs(&["Speakers", "Headphones", "Earbuds"]);
         assert_eq!(
-            c.device(),
-            Some("wasapi:Earbuds"),
-            "the speakers are not the way back"
+            p.look(&all, Some(&id("Speakers")), 40_000),
+            Some(id("Earbuds").as_str())
         );
-        c.tick(Some("wasapi:Other"));
-        assert_eq!(
-            c.device(),
-            Some("wasapi:Earbuds"),
-            "a default change before the way back changes nothing"
+    }
+
+    #[test]
+    fn earphones_going_pause_and_only_earphones_coming_back_resume() {
+        let mut w = watch(); // on the earbuds
+        let a = w.worn_left(true);
+        assert!(a.contains(&Action::PausePlayer));
+        assert!(
+            a.iter()
+                .any(|a| matches!(a, Action::Notice(t) if t.contains("Earbuds disconnected")))
         );
-        c.chose();
-        assert_eq!(c.device(), None);
+        // The stream moves to the speakers: nothing plays or is said there.
+        let a = w.rebuilt(&dev("Speakers"), 48_000, 1_000);
+        assert!(!a.contains(&Action::ResumePlayer));
+        assert!(!a.iter().any(|a| matches!(a, Action::Notice(_))));
+        // The earbuds are back: play on.
+        let a = w.rebuilt(&dev("Earbuds"), 48_000, 9_000);
+        assert!(a.contains(&Action::ResumePlayer));
+        assert!(a.contains(&Action::Notice("Audio is back on Earbuds.".into())));
+    }
+
+    #[test]
+    fn earphones_going_while_paused_or_after_the_listener_played_on_do_not_resume() {
+        let mut w = watch();
+        assert!(!w.worn_left(false).contains(&Action::PausePlayer));
+        w.rebuilt(&dev("Speakers"), 48_000, 1_000);
+        assert!(
+            !w.rebuilt(&dev("Earbuds"), 48_000, 2_000)
+                .contains(&Action::ResumePlayer)
+        );
+
+        let mut w = watch();
+        w.worn_left(true);
+        w.rebuilt(&dev("Speakers"), 48_000, 1_000);
+        w.on_user(UserEffect::TookOver); // they pressed play on the speakers
+        assert!(
+            !w.rebuilt(&dev("Earbuds"), 48_000, 2_000)
+                .contains(&Action::ResumePlayer)
+        );
+    }
+
+    #[test]
+    fn a_broken_stream_on_earphones_does_not_resume_on_the_speakers() {
+        let mut w = watch();
+        let a = w.on_stream_error("device removed", true);
+        assert!(a.contains(&Action::PausePlayer));
+        assert!(
+            !w.rebuilt(&dev("Speakers"), 48_000, 1_000)
+                .contains(&Action::ResumePlayer)
+        );
+        assert!(
+            w.rebuilt(&dev("Earbuds"), 48_000, 2_000)
+                .contains(&Action::ResumePlayer)
+        );
+    }
+
+    #[test]
+    fn playing_with_no_output_waits_for_one_instead_of_failing() {
+        let mut w = DeviceWatch::new(None, 0);
+        let a = w.wait_for_output();
+        assert!(a.contains(&Action::PausePlayer));
+        assert!(
+            w.rebuilt(&dev("Speakers"), 48_000, 1_000)
+                .contains(&Action::ResumePlayer)
+        );
+        // With an output, nothing to wait for.
+        assert_eq!(watch().wait_for_output(), Vec::<Action>::new());
     }
 
     #[test]
