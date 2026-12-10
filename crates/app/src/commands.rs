@@ -4,9 +4,9 @@
 use crate::dto::{
     AddResultDto, ArtistDto, ChartsDto, CommandDto, ExploreShelfDto, FilterInfoDto, GenreDto,
     HistoryItemDto, HomeDto, LibrarySnapshotDto, LogInfoDto, PerfReportDto, PlayerStateDto,
-    PlaylistDto, PlaylistSnapshotDto, RemovedEntryDto, ReviewDto, SearchErrorDto, SearchFilterDto,
-    SearchItemDto, SearchResponseDto, SmartListDto, TrackDto, VideoStreamDto, WindowInfoDto,
-    state_dto,
+    PlaylistDto, PlaylistSnapshotDto, RemovedEntryDto, ReviewDto, SavedReleaseDto, SearchErrorDto,
+    SearchFilterDto, SearchItemDto, SearchResponseDto, SmartListDto, TrackDto, VideoStreamDto,
+    WindowInfoDto, state_dto,
 };
 use crate::sim::catalog;
 use crate::state::{AppState, now_ms, publish, with_library};
@@ -549,6 +549,39 @@ pub fn history_remove(app: AppHandle, key: String) -> Result<Vec<HistoryItemDto>
 #[tauri::command(async)]
 pub fn history_restore(app: AppHandle, items: Vec<HistoryItemDto>) -> Result<(), String> {
     with_library(&app, |l| l.restore_history(&items))
+}
+
+/// Saves an album or playlist of `YouTube` Music to the library (now); true when it was not saved already.
+#[tauri::command(async)]
+pub fn release_save(
+    app: AppHandle,
+    id: String,
+    title: String,
+    artist: String,
+    subtitle: String,
+    thumbnail: Option<String>,
+) -> Result<bool, String> {
+    let r = SavedReleaseDto {
+        id,
+        title,
+        artist,
+        subtitle,
+        thumbnail,
+        saved_at: now_ms(),
+    };
+    with_library(&app, |l| l.save_release(&r))
+}
+
+/// Takes a saved release out of the library; hands it back for Undo (`release_restore`).
+#[tauri::command(async)]
+pub fn release_forget(app: AppHandle, id: String) -> Result<Option<SavedReleaseDto>, String> {
+    with_library(&app, |l| l.forget_release(&id))
+}
+
+/// Undo of `release_forget`: the release as it was, saved when it was.
+#[tauri::command(async)]
+pub fn release_restore(app: AppHandle, release: SavedReleaseDto) -> Result<bool, String> {
+    with_library(&app, |l| l.save_release(&release))
 }
 
 /// "Your year in music": the history between the first and last of `bounds`, with plays and time per stretch.

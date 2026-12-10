@@ -3,8 +3,8 @@
 
 use crate::dto::{
     AddResultDto, HistoryItemDto, HomeDto, LibrarySnapshotDto, PlaylistDto, PlaylistEntryDto,
-    PlaylistSnapshotDto, PlaylistSummaryDto, RankedDto, RemovedEntryDto, ReviewDto, SmartListDto,
-    SmartListIdDto, StretchDto, TrackDto,
+    PlaylistSnapshotDto, PlaylistSummaryDto, RankedDto, RemovedEntryDto, ReviewDto,
+    SavedReleaseDto, SmartListDto, SmartListIdDto, StretchDto, TrackDto,
 };
 use pyxee_core::Track;
 use pyxee_library::{HistoryItem, Library, PlaylistEntry, PlaylistSnapshot, RemovedEntry};
@@ -30,6 +30,17 @@ fn err(e: pyxee_library::LibraryError) -> String {
 
 fn track(t: &Track) -> TrackDto {
     t.into()
+}
+
+fn release_dto(r: pyxee_library::SavedRelease) -> SavedReleaseDto {
+    SavedReleaseDto {
+        id: r.id,
+        title: r.title,
+        artist: r.artist,
+        subtitle: r.subtitle,
+        thumbnail: r.thumbnail,
+        saved_at: r.saved_at,
+    }
 }
 
 fn entry(e: &PlaylistEntry) -> PlaylistEntryDto {
@@ -94,6 +105,13 @@ impl LibraryService {
                 })
                 .collect(),
             history_count: self.lib.history_count().map_err(err)?,
+            saved_releases: self
+                .lib
+                .saved_releases()
+                .map_err(err)?
+                .into_iter()
+                .map(release_dto)
+                .collect(),
             error: self.error.clone(),
         })
     }
@@ -322,6 +340,33 @@ impl LibraryService {
         self.changed(r)
     }
 
+    /// Keeps an album or playlist of `YouTube` Music in the library (as it was, `saved_at` included, for Undo); returns
+    /// whether it was not kept already. Only a playlist id is taken: the page opens its songs by it.
+    pub fn save_release(&mut self, r: &SavedReleaseDto) -> Res<bool> {
+        pyxee_sources::ytmusic::check_playlist_id(&r.id)
+            .map_err(|_| "That is not an album or playlist of YouTube Music.".to_string())?;
+        let saved = pyxee_library::SavedRelease {
+            id: r.id.clone(),
+            title: r.title.clone(),
+            artist: r.artist.clone(),
+            subtitle: r.subtitle.clone(),
+            thumbnail: r.thumbnail.clone(),
+            saved_at: r.saved_at,
+        };
+        let res = self.lib.save_release(&saved).map_err(err);
+        self.changed(res)
+    }
+
+    /// Takes a saved release out of the library and hands it back for Undo; `None` when it was not kept.
+    pub fn forget_release(&mut self, id: &str) -> Res<Option<SavedReleaseDto>> {
+        let res = self
+            .lib
+            .forget_release(id)
+            .map(|r| r.map(release_dto))
+            .map_err(err);
+        self.changed(res)
+    }
+
     /// The history between the first and last of `bounds` (ascending, at most [`REVIEW_BOUNDS_MAX`]), by stretch.
     pub fn review(&self, bounds: &[i64]) -> Res<ReviewDto> {
         if bounds.len() > REVIEW_BOUNDS_MAX || bounds.windows(2).any(|w| w[0] >= w[1]) {
@@ -475,6 +520,36 @@ mod tests {
             .map(|e| e.track.key)
             .collect();
         assert_eq!(keys, ["yt:a", "yt:b", "yt:c"]);
+    }
+
+    #[test]
+    fn a_saved_release_is_in_the_snapshot_and_comes_back_on_undo() {
+        let mut s = svc();
+        let r = SavedReleaseDto {
+            id: "OLAK5uy_abc".into(),
+            title: "OK Computer".into(),
+            artist: "Radiohead".into(),
+            subtitle: "Album".into(),
+            thumbnail: None,
+            saved_at: 5,
+        };
+        let before = s.snapshot().unwrap().revision;
+        assert!(s.save_release(&r).unwrap());
+        let snap = s.snapshot().unwrap();
+        assert_eq!(
+            (snap.saved_releases.clone(), snap.revision),
+            (vec![r.clone()], before + 1)
+        );
+        let gone = s.forget_release("OLAK5uy_abc").unwrap().unwrap();
+        assert_eq!(s.snapshot().unwrap().saved_releases, vec![]);
+        s.save_release(&gone).unwrap();
+        assert_eq!(s.snapshot().unwrap().saved_releases, vec![r.clone()]);
+        // Only a playlist id: anything else could not be opened again.
+        let bad = SavedReleaseDto {
+            id: "../x".into(),
+            ..r
+        };
+        assert!(s.save_release(&bad).is_err());
     }
 
     #[test]

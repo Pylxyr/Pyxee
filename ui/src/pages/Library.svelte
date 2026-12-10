@@ -4,7 +4,7 @@
   import { player } from '$lib/player.svelte';
   import { snackbar } from '$lib/snackbar.svelte';
   import { messageOf } from '$lib/backend';
-  import { newPlaylist, openPlaylistMenu } from '$lib/actions';
+  import { isAlbumRelease, newPlaylist, openPlaylistMenu } from '$lib/actions';
   import { coverRefresh } from '$lib/coverrefresh.svelte';
   import { importing } from '$lib/importing.svelte';
   import { count, formatSpan, groupByDay, songs } from '$lib/format';
@@ -30,6 +30,7 @@
   import TrackList from '../components/TrackList.svelte';
   import LocalMusic from '../components/LocalMusic.svelte';
   import LibraryAlbums from '../components/LibraryAlbums.svelte';
+  import SavedReleases from '../components/SavedReleases.svelte';
   import TaskProgress from '../components/TaskProgress.svelte';
   import OfflineCache from '../components/OfflineCache.svelte';
   import SpotifyImportSheet from '../components/SpotifyImportSheet.svelte';
@@ -175,8 +176,9 @@
           </li>
         {/each}
       </ul>
-      {#if library.playlists.length > 0}<SectionHead>Your playlists</SectionHead>{/if}
     {/if}
+    <SavedReleases kind="playlists" />
+    {#if library.playlists.length > 0 && (smartLists.length > 0 || library.savedReleases.some((r) => !isAlbumRelease(r.id)))}<SectionHead>Your playlists</SectionHead>{/if}
     {#if library.playlists.length === 0}
       <EmptyState icon="library" title="No playlists yet" text="Create one here, or choose Add to playlist on any song. You can also save your queue." />
     {:else}
@@ -194,6 +196,8 @@
       </ul>
     {/if}
   {:else if nav.libraryTab === 'albums'}
+    <SavedReleases kind="albums" />
+    {#if library.savedReleases.some((r) => isAlbumRelease(r.id))}<SectionHead>From your songs</SectionHead>{/if}
     <LibraryAlbums onrefresh={refreshCovers} refreshing={refreshingCovers} />
   {:else if nav.libraryTab === 'history'}
     {#if historySource.error}<p class="accent-text mb-3" role="alert">{historySource.error}</p>{/if}

@@ -9,6 +9,7 @@ import type { AddResultDto } from './bindings/AddResultDto';
 import type { HistoryItemDto } from './bindings/HistoryItemDto';
 import type { HomeDto } from './bindings/HomeDto';
 import type { SmartListDto } from './bindings/SmartListDto';
+import type { SavedReleaseDto } from './bindings/SavedReleaseDto';
 import type { RankedDto } from './bindings/RankedDto';
 import type { ReviewDto } from './bindings/ReviewDto';
 import type { LibrarySnapshotDto } from './bindings/LibrarySnapshotDto';
@@ -74,6 +75,8 @@ export class MockLibrary implements LibraryBackend {
   #liked: TrackDto[] = [];
   #playlists: Pl[] = [];
   #history: HistoryItemDto[] = [];
+  /** Saved albums and playlists of YouTube Music, the most recently saved first. */
+  #releases: SavedReleaseDto[] = [];
   #nextPlaylist = 1;
   #nextEntry = 1;
   #revision = 1;
@@ -123,6 +126,7 @@ export class MockLibrary implements LibraryBackend {
         .sort((a, b) => b.updatedAt - a.updatedAt || b.id - a.id)
         .map((p) => ({ id: p.id, name: p.name, trackCount: p.entries.length, updatedAt: p.updatedAt, thumbnail: p.entries[0]?.track.thumbnail ?? null })),
       historyCount: this.#history.length,
+      savedReleases: clone(this.#releases),
       error: null,
     };
   }
@@ -369,6 +373,29 @@ export class MockLibrary implements LibraryBackend {
     ];
     return clone(lists.map((l) => ({ ...l, tracks: l.tracks.slice(0, 100) })));
   }
+  /** As `save_release`: a playlist id only, each once (saving again refreshes its words, keeps its time), text cut at 300. */
+  async releaseSave(r: { id: string; title: string; artist: string; subtitle: string; thumbnail: string | null }): Promise<boolean> {
+    return this.releaseRestore({ ...r, savedAt: this.#now() });
+  }
+  async releaseRestore(r: SavedReleaseDto): Promise<boolean> {
+    if (!/^[A-Za-z0-9_-]+$/.test(r.id)) throw 'That is not an album or playlist of YouTube Music.';
+    if (!r.title.trim()) throw NAME_ERROR;
+    const cut = (t: string) => [...t.trim()].slice(0, 300).join('');
+    const old = this.#releases.find((x) => x.id === r.id);
+    const kept = { id: r.id, title: cut(r.title), artist: cut(r.artist), subtitle: cut(r.subtitle), thumbnail: r.thumbnail ?? old?.thumbnail ?? null, savedAt: old?.savedAt ?? r.savedAt };
+    this.#releases = [kept, ...this.#releases.filter((x) => x.id !== r.id)].sort((a, b) => b.savedAt - a.savedAt || (a.id < b.id ? -1 : 1));
+    this.#changed();
+    return !old;
+  }
+  async releaseForget(id: string): Promise<SavedReleaseDto | null> {
+    const gone = this.#releases.find((x) => x.id === id) ?? null;
+    if (gone) {
+      this.#releases = this.#releases.filter((x) => x.id !== id);
+      this.#changed();
+    }
+    return clone(gone);
+  }
+
   /** The review by the rules of `Library::review`: the same grouping, ranking and ties. */
   async reviewGet(bounds: number[]): Promise<ReviewDto> {
     const from = bounds[0] ?? 0, to = bounds.at(-1) ?? 0;

@@ -2,7 +2,7 @@ import type { LibraryBackend } from './backend';
 
 /** Library methods for test backends that do not care about the library: harmless defaults. */
 export const noLibrary: LibraryBackend = {
-  getLibrary: async () => ({ revision: 1, likedKeys: [], playlists: [], historyCount: 0, error: null }),
+  getLibrary: async () => ({ revision: 1, likedKeys: [], playlists: [], historyCount: 0, savedReleases: [], error: null }),
   onLibrary: async () => () => {},
   setLiked: async () => {},
   likedGet: async () => [],
@@ -26,6 +26,9 @@ export const noLibrary: LibraryBackend = {
   historyRestore: async () => {},
   homeGet: async () => ({ quickPicks: [], recent: [], likedCount: 0 }),
   smartListsGet: async () => [],
+  releaseSave: async () => true,
+  releaseForget: async () => null,
+  releaseRestore: async () => true,
   reviewGet: async () => ({ plays: 0, listenedMs: 0, songs: 0, topSongs: [], topArtists: [], topAlbums: [], stretches: [], firstPlay: null }),
   relatedGet: async () => [],
   genresGet: async () => [],

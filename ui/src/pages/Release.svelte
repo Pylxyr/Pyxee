@@ -5,6 +5,7 @@
   import { messageOf, toSearchError } from '$lib/backend';
   import { Loaded } from '$lib/loaded.svelte';
   import { playStation } from '$lib/radio';
+  import { toggleSavedRelease } from '$lib/actions';
   import type { TrackDto } from '$lib/bindings/TrackDto';
   import Button from '../components/Button.svelte';
   import Icon from '../components/Icon.svelte';
@@ -55,6 +56,10 @@
       {#snippet actions()}
         <Button variant="primary" disabled={tracks.length === 0} onclick={() => play(false)}>Play</Button>
         <Button disabled={tracks.length === 0} onclick={() => play(true)}>Shuffle</Button>
+        {#if release}
+          {@const saved = library.isSaved(release.id)}
+          <Button aria-pressed={saved} onclick={() => release && void toggleSavedRelease(release)} title={saved ? 'Take it out of your library' : 'Keep it in your library'}><Icon name={saved ? 'check' : 'plus'} size={16} />{saved ? 'Saved' : 'Save'}</Button>
+        {/if}
         <!-- Songs like this release's, from YouTube Music's radio of it; its first song starts a radio when there is none. -->
         <Button disabled={!release} onclick={() => release && void playStation(release.id, `${release.title} radio`, tracks[0])}><Icon name="radio" size={16} />Radio</Button>
       {/snippet}

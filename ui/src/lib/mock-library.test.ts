@@ -17,6 +17,23 @@ describe('MockLibrary follows the Rust library rules', () => {
     expect((await l.likedGet()).map((x) => x.title)).toEqual(['Title b']);
   });
 
+  it('saves an album or playlist once, newest first; saving again keeps its time; forget gives it back for Undo', async () => {
+    const l = new MockLibrary();
+    const r = (id: string, title: string) => ({ id, title, artist: 'A', subtitle: 'Album', thumbnail: null });
+    expect(await l.releaseSave(r('OLAK5uy_a', ' First '))).toBe(true);
+    expect(await l.releaseSave(r('PLb', 'Second'))).toBe(true);
+    expect(await l.releaseSave({ ...r('OLAK5uy_a', 'First, renamed'), thumbnail: null })).toBe(false);
+    const saved = (await l.getLibrary()).savedReleases;
+    expect(saved.map((x) => [x.id, x.title])).toEqual([['PLb', 'Second'], ['OLAK5uy_a', 'First, renamed']]);
+    await expect(l.releaseSave(r('a b', 'x'))).rejects.toBe('That is not an album or playlist of YouTube Music.');
+    await expect(l.releaseSave(r('PLc', '  '))).rejects.toMatch(/1 to 100/);
+    const gone = await l.releaseForget('PLb');
+    expect(gone?.title).toBe('Second');
+    expect(await l.releaseForget('PLb')).toBeNull();
+    expect(await l.releaseRestore(gone!)).toBe(true);
+    expect((await l.getLibrary()).savedReleases.map((x) => x.id)).toEqual(['PLb', 'OLAK5uy_a']);
+  });
+
   it('playlist names are trimmed and must be 1 to 100 characters', async () => {
     const l = new MockLibrary();
     const id = await l.playlistCreate('  Road trip ', []);

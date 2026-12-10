@@ -34,6 +34,7 @@ import type { QualityDto } from './bindings/QualityDto';
 import type { ShapeDto } from './bindings/ShapeDto';
 import type { SmartListDto } from './bindings/SmartListDto';
 import type { ReviewDto } from './bindings/ReviewDto';
+import type { SavedReleaseDto } from './bindings/SavedReleaseDto';
 import type { HomeDto } from './bindings/HomeDto';
 import type { LibrarySnapshotDto } from './bindings/LibrarySnapshotDto';
 import type { PlaylistDto } from './bindings/PlaylistDto';
@@ -91,6 +92,11 @@ export interface LibraryBackend {
   smartListsGet(): Promise<SmartListDto[]>;
   /** "Your year in music": the history between the first and last of `bounds` (ascending ms), with each stretch's plays. */
   reviewGet(bounds: number[]): Promise<ReviewDto>;
+  /** Saves an album or playlist of YouTube Music to the library; true when it was not saved already. */
+  releaseSave(release: { id: string; title: string; artist: string; subtitle: string; thumbnail: string | null }): Promise<boolean>;
+  /** Takes a saved release out of the library; resolves to it, for Undo (`releaseRestore`). */
+  releaseForget(id: string): Promise<SavedReleaseDto | null>;
+  releaseRestore(release: SavedReleaseDto): Promise<boolean>;
   /** Songs similar to `key` (for Explore). Rejects with a `SearchErrorDto` like `search` does. */
   relatedGet(key: string, count: number): Promise<TrackDto[]>;
   /** The genres and moods of YouTube Music's "Moods & genres" page. Rejects with a `SearchErrorDto`. */
@@ -393,6 +399,9 @@ export async function tauriBackend(): Promise<Backend> {
     homeGet: () => invoke<HomeDto>('home_get'),
     smartListsGet: () => invoke<SmartListDto[]>('smart_lists_get'),
     reviewGet: (bounds) => invoke<ReviewDto>('review_get', { bounds }),
+    releaseSave: (r) => invoke<boolean>('release_save', { id: r.id, title: r.title, artist: r.artist, subtitle: r.subtitle, thumbnail: r.thumbnail }),
+    releaseForget: (id) => invoke<SavedReleaseDto | null>('release_forget', { id }),
+    releaseRestore: (release) => invoke<boolean>('release_restore', { release }),
     relatedGet: (key, count) => invoke<TrackDto[]>('related_get', { key, count }),
     genresGet: () => invoke<GenreDto[]>('genres_get'),
     genreGet: (params) => invoke<ExploreShelfDto[]>('genre_get', { params }),

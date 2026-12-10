@@ -33,7 +33,7 @@ beforeEach(() => {
   player.ready = false;
   player.catalog = null;
   library.ready = false;
-  library.snapshot = { revision: 0, likedKeys: [], playlists: [], historyCount: 0, error: null };
+  library.snapshot = { revision: 0, likedKeys: [], playlists: [], historyCount: 0, savedReleases: [], error: null };
   Object.assign(nav, { route: 'home', query: '', nowPlayingOpen: false, menuTrack: null, menuAt: null, menuExtras: [], menuQueue: false, laneHidden: false, queueDrawer: false, settingsTab: 'appearance', pickTrack: null, namePrompt: null, libraryTab: 'liked', playlistId: null, themeSheetOpen: false, tab: 'upnext' });
   search.query = ''; search.status = 'idle'; search.items = []; search.error = null; search.suggestions = []; search.listLink = false; search.reloading = false;
   for (const s of [...snackbar.items]) snackbar.dismiss(s.id);
@@ -228,6 +228,30 @@ describe('playlists', () => {
     // No year after this one; none before the first play.
     expect((screen.getByRole('button', { name: 'The year after' }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole('button', { name: 'The year before' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('an album of YouTube Music is saved from its page, shows under Albums, and can be removed with Undo', async () => {
+    await openApp();
+    nav.openRelease({ id: 'OLAK5uy_demo', title: 'Night Drive', subtitle: 'Album • 2024', thumbnail: null, artist: 'Demo Artist' });
+    const save = await screen.findByRole('button', { name: 'Save' });
+    expect(save.getAttribute('aria-pressed')).toBe('false');
+    await fireEvent.click(save);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Saved' }).getAttribute('aria-pressed')).toBe('true'));
+    expect(snackbar.items.at(-1)?.message).toBe('Saved “Night Drive” to your library');
+    await go(/Library/);
+    await fireEvent.click(await screen.findByRole('tab', { name: 'Albums' }));
+    const grid = within(await screen.findByRole('list', { name: 'Saved albums' }));
+    expect(grid.getByText('Night Drive')).toBeTruthy();
+    await fireEvent.click(grid.getByRole('button', { name: 'Remove Night Drive from your library' }));
+    await waitFor(() => expect(screen.queryByRole('list', { name: 'Saved albums' })).toBeNull());
+    const undo = snackbar.items.at(-1)!;
+    expect(undo.message).toBe('Removed “Night Drive” from your library');
+    undo.action!.run();
+    expect(within(await screen.findByRole('list', { name: 'Saved albums' })).getByText('Night Drive')).toBeTruthy();
+    // A playlist is kept with the playlists, not the albums.
+    await mock.releaseSave({ id: 'PLmix', title: 'Road Mix', artist: '', subtitle: 'Playlist', thumbnail: null });
+    await fireEvent.click(screen.getByRole('tab', { name: 'Playlists' }));
+    expect(within(await screen.findByRole('list', { name: 'Saved from YouTube Music' })).getByText('Road Mix')).toBeTruthy();
   });
 
   it('creating from the Library opens the new, empty playlist', async () => {
@@ -843,7 +867,7 @@ describe('history and Home', () => {
 
 describe('library problems', () => {
   it('tells the user when the library could not be opened and changes will not be saved', async () => {
-    mock.getLibrary = async () => ({ revision: 1, likedKeys: [], playlists: [], historyCount: 0, error: 'disk is read-only' });
+    mock.getLibrary = async () => ({ revision: 1, likedKeys: [], playlists: [], historyCount: 0, savedReleases: [], error: 'disk is read-only' });
     await openApp();
     const note = await screen.findByRole('status');
     expect(note.textContent).toContain("couldn't be opened");

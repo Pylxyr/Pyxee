@@ -570,6 +570,52 @@ fn a_review_ranks_songs_artists_and_albums_and_counts_each_month() {
     assert_eq!(l.review(&[]).unwrap(), pyxee_library::Review::default());
 }
 
+// ---------------------------------------------------------------- saved releases
+fn release(id: &str, title: &str, at: i64) -> pyxee_library::SavedRelease {
+    pyxee_library::SavedRelease {
+        id: id.into(),
+        title: title.into(),
+        artist: "Radiohead".into(),
+        subtitle: "Album · 1997".into(),
+        thumbnail: Some(format!("https://img/{id}.jpg")),
+        saved_at: at,
+    }
+}
+
+#[test]
+fn a_release_is_saved_once_listed_newest_first_and_undo_brings_it_back_as_it_was() {
+    let mut l = lib();
+    assert!(
+        l.save_release(&release("OLAK5uy_ok", "OK Computer", 10))
+            .unwrap()
+    );
+    assert!(l.save_release(&release("PLmix", "Mix", 20)).unwrap());
+    // Saved again with a new title and no cover: the title changes, the cover and the first time stay.
+    let mut again = release("OLAK5uy_ok", "OK Computer OKNOTOK", 30);
+    again.thumbnail = None;
+    assert!(!l.save_release(&again).unwrap());
+    let saved = l.saved_releases().unwrap();
+    let shown: Vec<_> = saved
+        .iter()
+        .map(|r| (r.title.as_str(), r.saved_at))
+        .collect();
+    assert_eq!(shown, [("Mix", 20), ("OK Computer OKNOTOK", 10)]);
+    assert_eq!(
+        saved[1].thumbnail.as_deref(),
+        Some("https://img/OLAK5uy_ok.jpg")
+    );
+    let gone = l.forget_release("OLAK5uy_ok").unwrap().unwrap();
+    assert_eq!(l.saved_releases().unwrap().len(), 1);
+    assert_eq!(l.forget_release("OLAK5uy_ok").unwrap(), None);
+    l.save_release(&gone).unwrap();
+    assert_eq!(l.saved_releases().unwrap()[1], gone);
+    // Nothing nameless; long text is cut.
+    assert!(l.save_release(&release("PLx", "  ", 1)).is_err());
+    l.save_release(&release("PLlong", &"x".repeat(400), 40))
+        .unwrap();
+    assert_eq!(l.saved_releases().unwrap()[0].title.chars().count(), 300);
+}
+
 #[test]
 fn quick_picks_favour_often_played_and_liked_songs_and_ignore_the_rest() {
     let mut l = lib();
@@ -733,7 +779,7 @@ fn a_version_1_library_gains_the_history_index_and_keeps_its_data() {
         raw.execute_batch(
             "DROP INDEX idx_history_track;
              ALTER TABLE tracks DROP COLUMN album; ALTER TABLE tracks DROP COLUMN album_id;
-             ALTER TABLE playlist_entries DROP COLUMN added_at;",
+             ALTER TABLE playlist_entries DROP COLUMN added_at; DROP TABLE saved_releases;",
         )
         .unwrap();
         raw.pragma_update(None, "user_version", 1).unwrap();
@@ -745,7 +791,7 @@ fn a_version_1_library_gains_the_history_index_and_keeps_its_data() {
     let v: i64 = raw
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(v, 4);
+    assert_eq!(v, 5);
     let n: i64 = raw
         .query_row(
             "SELECT COUNT(*) FROM sqlite_master WHERE name = 'idx_history_track'",
@@ -839,7 +885,7 @@ fn a_version_2_library_gains_albums_and_keeps_its_songs() {
         let raw = rusqlite::Connection::open(&path).unwrap();
         raw.execute_batch(
             "ALTER TABLE tracks DROP COLUMN album; ALTER TABLE tracks DROP COLUMN album_id;
-             ALTER TABLE playlist_entries DROP COLUMN added_at;",
+             ALTER TABLE playlist_entries DROP COLUMN added_at; DROP TABLE saved_releases;",
         )
         .unwrap();
         raw.pragma_update(None, "user_version", 2).unwrap();

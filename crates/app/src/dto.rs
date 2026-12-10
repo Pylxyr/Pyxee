@@ -63,6 +63,21 @@ impl From<AlbumRefDto> for pyxee_core::Album {
     }
 }
 
+/// An album or playlist of `YouTube` Music kept in the library (Save on its page); its songs are asked for when it opens.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SavedReleaseDto {
+    /// `YouTube` Music's id for its songs (`OLAK5uy_...` for an album).
+    pub id: String,
+    pub title: String,
+    pub artist: String,
+    pub subtitle: String,
+    pub thumbnail: Option<String>,
+    #[ts(type = "number")]
+    pub saved_at: i64,
+}
+
 /// A song, artist or album of a review and how often it was played; `track` is the song, or the artist's or album's
 /// most played song (its cover, and the way to find it).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -906,6 +921,8 @@ pub struct LibrarySnapshotDto {
     pub playlists: Vec<PlaylistSummaryDto>,
     #[ts(type = "number")]
     pub history_count: usize,
+    /// Albums and playlists of `YouTube` Music saved to the library, the most recently saved first.
+    pub saved_releases: Vec<SavedReleaseDto>,
     /// Set when the library file could not be opened: the app then runs without saving.
     pub error: Option<String>,
 }

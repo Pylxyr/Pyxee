@@ -6,7 +6,7 @@ import type { PlaylistSummaryDto } from './bindings/PlaylistSummaryDto';
 import type { TrackDto } from './bindings/TrackDto';
 import { snackbar } from './snackbar.svelte';
 
-const EMPTY: LibrarySnapshotDto = { revision: 0, likedKeys: [], playlists: [], historyCount: 0, error: null };
+const EMPTY: LibrarySnapshotDto = { revision: 0, likedKeys: [], playlists: [], historyCount: 0, savedReleases: [], error: null };
 
 /** What the UI needs to know about the library at a glance. Detail views fetch their own data. */
 export class LibraryStore {
@@ -22,6 +22,12 @@ export class LibraryStore {
   likedSet = $derived(new Set(this.snapshot.likedKeys));
   playlists = $derived<PlaylistSummaryDto[]>(this.snapshot.playlists);
   revision = $derived(this.snapshot.revision);
+  /** Albums and playlists of YouTube Music saved to the library, the most recently saved first. */
+  savedReleases = $derived(this.snapshot.savedReleases ?? []);
+  #savedIds = $derived(new Set(this.savedReleases.map((r) => r.id)));
+  isSaved(id: string): boolean {
+    return this.#savedIds.has(id);
+  }
 
   async init(backend: Backend) {
     this.#unlisten?.();

@@ -208,3 +208,36 @@ export function newPlaylist() {
     },
   };
 }
+
+/** What a release page knows of its album or playlist (`nav.release`). */
+type ReleaseRef = { id: string; title: string; subtitle: string; thumbnail: string | null; artist: string };
+
+/** Whether a saved release is an album (YouTube Music's album playlists are `OLAK5uy_...`) or a playlist. */
+export const isAlbumRelease = (id: string): boolean => id.startsWith('OLAK5uy_');
+
+/** Saves an album or playlist of YouTube Music to the library, or takes it out again (with Undo). */
+export async function toggleSavedRelease(r: ReleaseRef) {
+  const b = library.backend;
+  if (!b) return;
+  try {
+    if (library.isSaved(r.id)) await forgetRelease(r.id, r.title);
+    else {
+      await b.releaseSave({ id: r.id, title: r.title, artist: r.artist, subtitle: r.subtitle, thumbnail: r.thumbnail });
+      feel('confirm');
+      snackbar.push(`Saved “${r.title}” to your library`);
+    }
+  } catch (e) {
+    snackbar.push(messageOf(e));
+  }
+}
+
+/** Takes a saved release out of the library; Undo puts it back as it was, in its place. */
+export async function forgetRelease(id: string, title: string) {
+  const b = library.backend!;
+  try {
+    const gone = await b.releaseForget(id);
+    if (gone) snackbar.push(`Removed “${title}” from your library`, { action: { label: 'Undo', run: () => void b.releaseRestore(gone).catch((e) => snackbar.push(messageOf(e))) } });
+  } catch (e) {
+    snackbar.push(messageOf(e));
+  }
+}

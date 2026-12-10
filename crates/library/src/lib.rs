@@ -108,6 +108,23 @@ pub struct HomeData {
     pub liked_count: usize,
 }
 
+/// An album or playlist of `YouTube` Music kept in the library (Save on its page): what is needed to list it and open
+/// it again. Its songs are not copied: the page asks for them each time it opens, so the release stays as its owner keeps it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SavedRelease {
+    /// `YouTube` Music's id for its songs (`OLAK5uy_...` for an album, `PL...` / `VL...` for a playlist).
+    pub id: String,
+    pub title: String,
+    pub artist: String,
+    /// What the listing said under the title ("Album · 2024", "Playlist · 50 songs").
+    pub subtitle: String,
+    pub thumbnail: Option<String>,
+    pub saved_at: i64,
+}
+
+/// The longest title, artist or subtitle a saved release keeps (longer ones are cut).
+pub const RELEASE_TEXT_MAX: usize = 300;
+
 /// A song, artist or album of a [`Review`] and how often it was played; `track` is the song itself, or for an artist or
 /// an album its most played song (its cover, and a way to find it).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -171,7 +188,7 @@ pub struct Library {
 }
 
 /// The schema version this build understands (`PRAGMA user_version`).
-const SCHEMA_VERSION: i64 = 4;
+const SCHEMA_VERSION: i64 = 5;
 
 const SCHEMA_V1: &str = "
 CREATE TABLE tracks (
@@ -216,6 +233,14 @@ ALTER TABLE tracks ADD COLUMN album_id TEXT;
 /// song came in). Entries made before keep no time (`NULL`): they are older than any that has one.
 const SCHEMA_V4: &str = "
 ALTER TABLE playlist_entries ADD COLUMN added_at INTEGER;
+";
+
+/// Version 5: albums and playlists of `YouTube` Music saved to the library.
+const SCHEMA_V5: &str = "
+CREATE TABLE saved_releases (
+    id TEXT PRIMARY KEY, title TEXT NOT NULL, artist TEXT NOT NULL, subtitle TEXT NOT NULL,
+    thumbnail TEXT, saved_at INTEGER NOT NULL
+);
 ";
 
 fn track_from_row(r: &rusqlite::Row<'_>, at: usize) -> rusqlite::Result<Track> {
@@ -407,6 +432,7 @@ impl Library {
             (2, SCHEMA_V2),
             (3, SCHEMA_V3),
             (4, SCHEMA_V4),
+            (5, SCHEMA_V5),
         ] {
             if version < target
                 && let Err(e) = conn.execute_batch(&format!(
@@ -866,6 +892,60 @@ impl Library {
         }
         tx.commit()?;
         Ok(before)
+    }
+
+    // -------------------------------------------------------- saved releases
+    /// Keeps an album or playlist of `YouTube` Music in the library; returns whether it was not kept already. Saving one
+    /// again refreshes what is shown of it (its title, cover) and keeps when it was first saved.
+    pub fn save_release(&mut self, r: &SavedRelease) -> Result<bool> {
+        let cut = |t: &str| t.trim().chars().take(RELEASE_TEXT_MAX).collect::<String>();
+        if r.id.trim().is_empty() || r.title.trim().is_empty() {
+            return Err(LibraryError::InvalidName);
+        }
+        let new = self
+            .conn
+            .query_row(
+                "SELECT 1 FROM saved_releases WHERE id = ?1",
+                [&r.id],
+                |_| Ok(()),
+            )
+            .optional()?
+            .is_none();
+        self.conn.execute(
+            "INSERT INTO saved_releases (id, title, artist, subtitle, thumbnail, saved_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT(id) DO UPDATE SET title = excluded.title, artist = excluded.artist,
+                subtitle = excluded.subtitle, thumbnail = COALESCE(excluded.thumbnail, saved_releases.thumbnail)",
+            params![r.id, cut(&r.title), cut(&r.artist), cut(&r.subtitle), r.thumbnail, r.saved_at],
+        )?;
+        Ok(new)
+    }
+
+    /// Takes a release out of the library and returns it (Undo saves it again as it was); `None` if it was not kept.
+    pub fn forget_release(&mut self, id: &str) -> Result<Option<SavedRelease>> {
+        let found = self.saved_releases()?.into_iter().find(|r| r.id == id);
+        if found.is_some() {
+            self.conn
+                .execute("DELETE FROM saved_releases WHERE id = ?1", [id])?;
+        }
+        Ok(found)
+    }
+
+    /// The saved releases, the most recently saved first.
+    pub fn saved_releases(&self) -> Result<Vec<SavedRelease>> {
+        let mut st = self.conn.prepare(
+            "SELECT id, title, artist, subtitle, thumbnail, saved_at FROM saved_releases ORDER BY saved_at DESC, id",
+        )?;
+        let rows = st.query_map([], |r| {
+            Ok(SavedRelease {
+                id: r.get(0)?,
+                title: r.get(1)?,
+                artist: r.get(2)?,
+                subtitle: r.get(3)?,
+                thumbnail: r.get(4)?,
+                saved_at: r.get(5)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     // -------------------------------------------------------------- history
