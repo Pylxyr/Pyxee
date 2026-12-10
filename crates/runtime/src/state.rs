@@ -125,6 +125,8 @@ pub struct AppState {
     pub player: Mutex<Player>,
     /// Songs kept after they play, and the lyrics looked up meanwhile.
     pub audio_cache: Arc<AudioCache>,
+    /// Lyrics looked up this session, and how long to leave the lyrics service alone.
+    pub lyrics: crate::lyrics::LyricsMemory,
     /// What was measured about songs (loudness, where they start and end), so each is measured once.
     pub analyzer: Arc<Analyzer>,
     /// The lists kept offline, whose songs are downloaded in the background into `audio_cache`.
@@ -248,6 +250,7 @@ impl AppState {
             source: parts.source,
             player: Mutex::new(parts.player),
             audio_cache: parts.audio_cache,
+            lyrics: crate::lyrics::LyricsMemory::default(),
             analyzer: parts.analyzer,
             offline: parts.offline,
             backup: crate::library_backup::BackupState::default(),

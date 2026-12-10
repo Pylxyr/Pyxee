@@ -39,6 +39,7 @@ pub mod library_backup;
 pub mod library_service;
 pub mod list_import;
 pub mod logging;
+pub mod lyrics;
 pub mod offline;
 pub mod quality;
 pub mod recorder;

@@ -72,6 +72,15 @@ struct Search {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+struct LyricsAsk {
+    key: String,
+    title: String,
+    artist: String,
+    duration_ms: Option<u64>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Key {
     key: String,
 }
@@ -382,6 +391,7 @@ pub const METHODS: &[&str] = &[
     "setFetchAheadOnMetered",
     "setMetered",
     "saveSession",
+    "lyrics",
     "backupMake",
     "restoreRead",
     "restoreCancel",
@@ -582,6 +592,16 @@ pub fn call(engine: &Engine, method: &str, arguments: Value) -> Result<Value, Ca
         "offlineKeep" => {
             let k: Keep = args(method, a)?;
             ok(api::offline_keep(state, &k.list, k.keep).map_err(library_error)?)
+        }
+        "lyrics" => {
+            let l: LyricsAsk = args(method, a)?;
+            ok(api::lyrics(
+                state,
+                &l.key,
+                &l.title,
+                &l.artist,
+                l.duration_ms,
+            ))
         }
         "saveSession" => {
             api::save_session(state);

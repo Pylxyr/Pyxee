@@ -22,7 +22,6 @@ pub use webview_power::{emit_awake, emit_noted};
 use crate::dto::{PlayerStateDto, TransportDto};
 use crate::state::AppState;
 use pyxee_core::{Command, EngineEvent};
-use pyxee_lyrics::{Cooldown, Lyrics};
 use pyxee_shell::cli::{CliAction, parse_args};
 use pyxee_shell::progress::Phase;
 use pyxee_shell::progress::{TaskbarProgress, taskbar_progress};
@@ -30,7 +29,7 @@ use pyxee_shell::settings::{self, ShellSettings};
 use pyxee_shell::sleep::SleepTimer;
 use pyxee_shell::toast::ToastGate;
 use pyxee_shell::uiprefs::{self, UiPrefs};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -57,10 +56,7 @@ pub struct ShellState {
     pub settings: Mutex<ShellSettings>,
     pub settings_path: Option<PathBuf>,
     pub sleep: Mutex<SleepTimer>,
-    pub lyrics: Mutex<HashMap<String, Lyrics>>,
-    /// When the lyrics service refused the app, how long to leave it alone (see `pyxee_lyrics::Cooldown`).
-    pub lyrics_cooldown: Mutex<Cooldown>,
-    /// The cooldown's clock: milliseconds since the app started.
+    /// Milliseconds since the app started, for the toast gate.
     pub clock: Instant,
     /// Set by "Quit" so closing the window really ends the app even with close-to-tray on.
     pub quitting: AtomicBool,
@@ -95,8 +91,6 @@ impl ShellState {
             settings: Mutex::new(settings),
             settings_path: path,
             sleep: Mutex::new(SleepTimer::new()),
-            lyrics: Mutex::new(HashMap::new()),
-            lyrics_cooldown: Mutex::new(Cooldown::default()),
             clock: Instant::now(),
             quitting: AtomicBool::new(false),
             flyout_hidden_at: Mutex::new(None),

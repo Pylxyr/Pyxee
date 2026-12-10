@@ -1026,6 +1026,63 @@ data class WindowInfoDto(
   val backdrop: BackdropDto,
 )
 
+@Serializable
+data class LyricLineDto(
+  val timeMs: Long,
+  val text: String,
+  /**
+   * The line split into words with the moment each starts, when the lyrics carry word timing (left out otherwise).
+   */
+  val words: List<LyricWordDto>? = null,
+)
+
+/**
+ * One word (or syllable) of a line, shown from `time_ms`; its text keeps the space that follows it.
+ */
+@Serializable
+data class LyricWordDto(
+  val timeMs: Long,
+  val text: String,
+)
+
+@OptIn(ExperimentalSerializationApi::class)
+@Serializable
+@JsonClassDiscriminator("kind")
+sealed interface LyricsDto {
+  @Serializable
+  @SerialName("synced")
+  data class Synced(
+    val lines: List<LyricLineDto>,
+  ) : LyricsDto
+
+  @Serializable
+  @SerialName("plain")
+  data class Plain(
+    val text: String,
+  ) : LyricsDto
+
+  @Serializable
+  @SerialName("instrumental")
+  data object Instrumental : LyricsDto
+
+  /**
+   * Looked up, nothing there.
+   */
+  @Serializable
+  @SerialName("notFound")
+  data object NotFound : LyricsDto
+
+  /**
+   * Could not look it up (offline, service error): worth trying again.
+   */
+  @Serializable
+  @SerialName("error")
+  data class Error(
+    val message: String,
+  ) : LyricsDto
+
+}
+
 /**
  * One interval of the opt-in performance log (`PYXEE_PERF=1`): what the window did, counted by the window itself.
  */

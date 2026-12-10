@@ -3504,6 +3504,8 @@ dependencies = [
  "pyxee-audio",
  "pyxee-sources",
  "ringbuf",
+ "serde_json",
+ "ureq",
 ]
 
 [[package]]

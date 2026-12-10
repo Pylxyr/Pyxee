@@ -27,6 +27,17 @@ fn other(message: &str) -> SearchErrorDto {
 
 // ---------------------------------------------------------------- playback
 
+/// A song's lyrics (see [`crate::lyrics`]). Blocks on the network.
+pub fn lyrics(
+    state: &AppState,
+    key: &str,
+    title: &str,
+    artist: &str,
+    duration_ms: Option<u64>,
+) -> crate::dto::LyricsDto {
+    crate::lyrics::lookup(state, key, title, artist, duration_ms)
+}
+
 /// Writes the session (queue, song, position) to disk now. For a platform that may end the process without a quit:
 /// the phone calls it when the app leaves the screen and when its playback service stops.
 pub fn save_session(state: &AppState) {

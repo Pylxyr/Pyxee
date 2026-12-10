@@ -1289,8 +1289,104 @@ pub fn state_dto(p: &Player) -> PlayerStateDto {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct LyricLineDto {
+    #[ts(type = "number")]
+    pub time_ms: u64,
+    pub text: String,
+    /// The line split into words with the moment each starts, when the lyrics carry word timing (left out otherwise).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub words: Option<Vec<LyricWordDto>>,
+}
+
+/// One word (or syllable) of a line, shown from `time_ms`; its text keeps the space that follows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct LyricWordDto {
+    #[ts(type = "number")]
+    pub time_ms: u64,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+#[ts(export)]
+pub enum LyricsDto {
+    Synced {
+        lines: Vec<LyricLineDto>,
+    },
+    Plain {
+        text: String,
+    },
+    Instrumental,
+    /// Looked up, nothing there.
+    NotFound,
+    /// Could not look it up (offline, service error): worth trying again.
+    Error {
+        message: String,
+    },
+}
+
+impl From<pyxee_lyrics::Lyrics> for LyricsDto {
+    fn from(l: pyxee_lyrics::Lyrics) -> Self {
+        match l {
+            pyxee_lyrics::Lyrics::Synced(lines) => Self::Synced {
+                lines: lines
+                    .into_iter()
+                    .map(|l| LyricLineDto {
+                        time_ms: l.time_ms,
+                        text: l.text,
+                        words: (!l.words.is_empty()).then(|| {
+                            l.words
+                                .into_iter()
+                                .map(|w| LyricWordDto {
+                                    time_ms: w.time_ms,
+                                    text: w.text,
+                                })
+                                .collect()
+                        }),
+                    })
+                    .collect(),
+            },
+            pyxee_lyrics::Lyrics::Plain(text) => Self::Plain { text },
+            pyxee_lyrics::Lyrics::Instrumental => Self::Instrumental,
+            pyxee_lyrics::Lyrics::None => Self::NotFound,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn lyrics_cross_the_boundary_with_their_kind() {
+        let dto: LyricsDto =
+            pyxee_lyrics::Lyrics::Synced(vec![pyxee_lyrics::Line::plain(5, "la")]).into();
+        assert_eq!(
+            serde_json::to_value(&dto).unwrap(),
+            serde_json::json!({"kind":"synced","lines":[{"timeMs":5,"text":"la"}]})
+        );
+        let timed: LyricsDto = pyxee_lyrics::Lyrics::Synced(pyxee_lyrics::parse_lrc(
+            "[00:01.00]<00:01.00>a <00:02.00>b",
+        ))
+        .into();
+        assert_eq!(
+            serde_json::to_value(&timed).unwrap(),
+            serde_json::json!({"kind":"synced","lines":[{"timeMs":1000,"text":"a b","words":[{"timeMs":1000,"text":"a "},{"timeMs":2000,"text":"b"}]}]})
+        );
+        assert_eq!(
+            serde_json::to_value(LyricsDto::from(pyxee_lyrics::Lyrics::None)).unwrap(),
+            serde_json::json!({"kind":"notFound"})
+        );
+        assert_eq!(
+            serde_json::to_value(LyricsDto::from(pyxee_lyrics::Lyrics::Instrumental)).unwrap(),
+            serde_json::json!({"kind":"instrumental"})
+        );
+    }
+
     use super::*;
 
     #[test]

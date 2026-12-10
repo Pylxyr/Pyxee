@@ -12,7 +12,6 @@ use super::{ShellState, UiPrefsState, sleep};
 use super::{flyout, mini};
 use crate::state::{AppState, now_ms};
 use pyxee_audio::output::{DeviceIdent, list_outputs};
-use pyxee_lyrics::{LRCLIB, Lyrics, Query, fetch};
 use pyxee_shell::settings::OUTPUT_DEVICE_ID_MAX;
 use pyxee_shell::settings::{EqSettings, SponsorBlockSettings, TuneSettings};
 use std::collections::BTreeMap;
@@ -20,7 +19,6 @@ use std::sync::Arc;
 use std::time::Duration;
 use tauri::{AppHandle, Manager};
 
-const LYRICS_CACHE_MAX: usize = 64;
 /// The most a cover may weigh for the app to fetch it (a 64 px thumbnail is a few KB).
 const COVER_MAX_BYTES: u64 = 512 * 1024;
 
@@ -73,18 +71,8 @@ pub async fn cover_bytes(url: String) -> Result<tauri::ipc::Response, String> {
     Ok(tauri::ipc::Response::new(bytes))
 }
 
-/// Remembers an answer for the session, so flipping tabs never asks twice.
-fn remember_lyrics(shell: &ShellState, key: String, lyrics: &Lyrics) {
-    if let Ok(mut cache) = shell.lyrics.lock() {
-        if cache.len() >= LYRICS_CACHE_MAX {
-            cache.clear();
-        }
-        cache.insert(key, lyrics.clone());
-    }
-}
-
-/// Synced lyrics for a song, from LRCLIB. Answers are kept for the session so flipping tabs never asks twice, and
-/// on disk too while songs are being kept offline (Settings -> Offline), so they show again without the network.
+/// Synced lyrics for a song (see `pyxee_runtime::lyrics`): its own `.lrc` file, the answers kept for the session and
+/// on disk with the offline songs, then LRCLIB.
 #[tauri::command]
 pub async fn lyrics_get(
     app: AppHandle,
@@ -93,75 +81,14 @@ pub async fn lyrics_get(
     artist: String,
     duration_ms: Option<u64>,
 ) -> LyricsDto {
-    let shell = app.state::<ShellState>();
-    // A song on this PC may have its own lyrics file beside it (`Song.lrc`): that is the listener's own copy, so it comes
-    // first, needs no network and is read again each time (it may be edited while Pyxee runs).
-    if let Some(pyxee_sources::key::TrackKey::File(path)) = pyxee_sources::key::parse(&key) {
-        let path = std::path::PathBuf::from(path);
-        let own = tauri::async_runtime::spawn_blocking(move || {
-            pyxee_sources::local::read_lyrics_file(&path)
-        })
-        .await;
-        if let Ok(Some(text)) = own {
-            return pyxee_lyrics::from_text(&text).into();
-        }
-    }
-    if let Some(hit) = shell.lyrics.lock().ok().and_then(|c| c.get(&key).cloned()) {
-        return hit.into();
-    }
-    let kept = Arc::clone(&app.state::<crate::state::AppState>().audio_cache);
-    if kept.enabled() {
-        let (store, wanted) = (Arc::clone(&kept), key.clone());
-        let on_disk =
-            tauri::async_runtime::spawn_blocking(move || store.lyrics_lookup(&wanted)).await;
-        if let Ok(Some(hit)) = on_disk {
-            remember_lyrics(&shell, key, &hit);
-            return hit.into();
-        }
-    }
-    let now_ms = || u64::try_from(shell.clock.elapsed().as_millis()).unwrap_or(u64::MAX);
-    // A service that just refused the app is left alone, so flipping songs cannot hammer a block.
-    let waiting = shell
-        .lyrics_cooldown
-        .lock()
-        .ok()
-        .and_then(|c| c.remaining_secs(now_ms()));
-    if let Some(secs) = waiting {
-        return LyricsDto::Error {
-            message: format!(
-                "the lyrics service asked the app to wait, try again in about {secs} s"
-            ),
-        };
-    }
-    let query = Query::new(&title, &artist, duration_ms);
-    let found = tauri::async_runtime::spawn_blocking(move || fetch(LRCLIB, &query)).await;
-    match found {
-        Ok(Ok(lyrics)) => {
-            remember_lyrics(&shell, key.clone(), &lyrics);
-            if kept.enabled() {
-                let (store, lyrics) = (Arc::clone(&kept), lyrics.clone());
-                if let Err(e) =
-                    tauri::async_runtime::spawn_blocking(move || store.lyrics_keep(&key, &lyrics))
-                        .await
-                {
-                    log::warn!("could not keep the lyrics: {e}");
-                }
-            }
-            lyrics.into()
-        }
-        Ok(Err(e)) => {
-            log::info!("lyrics lookup failed: {e}");
-            if let Ok(mut c) = shell.lyrics_cooldown.lock() {
-                c.record(&e, now_ms());
-            }
-            LyricsDto::Error {
-                message: e.to_string(),
-            }
-        }
-        Err(e) => LyricsDto::Error {
-            message: format!("lyrics lookup stopped: {e}"),
-        },
-    }
+    let state = Arc::clone(&app.state::<AppState>());
+    tauri::async_runtime::spawn_blocking(move || {
+        pyxee_runtime::api::lyrics(&state, &key, &title, &artist, duration_ms)
+    })
+    .await
+    .unwrap_or_else(|e| LyricsDto::Error {
+        message: format!("lyrics lookup stopped: {e}"),
+    })
 }
 
 #[tauri::command]

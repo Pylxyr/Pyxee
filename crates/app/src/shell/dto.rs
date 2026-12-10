@@ -1,80 +1,10 @@
 //! UI-facing types for the shell features (generated TypeScript lives in `ui/src/lib/bindings`).
 
-use pyxee_lyrics::Lyrics;
+pub use pyxee_runtime::dto::LyricsDto;
 use pyxee_shell::settings::{EqSettings, ShellSettings, SponsorBlockSettings, TuneSettings};
 use pyxee_shell::sleep::{SleepSetting, SleepStatus};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
-pub struct LyricLineDto {
-    #[ts(type = "number")]
-    pub time_ms: u64,
-    pub text: String,
-    /// The line split into words with the moment each starts, when the lyrics carry word timing (left out otherwise).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub words: Option<Vec<LyricWordDto>>,
-}
-
-/// One word (or syllable) of a line, shown from `time_ms`; its text keeps the space that follows it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
-pub struct LyricWordDto {
-    #[ts(type = "number")]
-    pub time_ms: u64,
-    pub text: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(tag = "kind", rename_all = "camelCase")]
-#[ts(export)]
-pub enum LyricsDto {
-    Synced {
-        lines: Vec<LyricLineDto>,
-    },
-    Plain {
-        text: String,
-    },
-    Instrumental,
-    /// Looked up, nothing there.
-    NotFound,
-    /// Could not look it up (offline, service error): worth trying again.
-    Error {
-        message: String,
-    },
-}
-
-impl From<Lyrics> for LyricsDto {
-    fn from(l: Lyrics) -> Self {
-        match l {
-            Lyrics::Synced(lines) => Self::Synced {
-                lines: lines
-                    .into_iter()
-                    .map(|l| LyricLineDto {
-                        time_ms: l.time_ms,
-                        text: l.text,
-                        words: (!l.words.is_empty()).then(|| {
-                            l.words
-                                .into_iter()
-                                .map(|w| LyricWordDto {
-                                    time_ms: w.time_ms,
-                                    text: w.text,
-                                })
-                                .collect()
-                        }),
-                    })
-                    .collect(),
-            },
-            Lyrics::Plain(text) => Self::Plain { text },
-            Lyrics::Instrumental => Self::Instrumental,
-            Lyrics::None => Self::NotFound,
-        }
-    }
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "camelCase")]
@@ -312,29 +242,6 @@ mod tests {
         assert_eq!(s.gains.len(), pyxee_shell::settings::EQ_BANDS);
         assert_eq!(&s.gains[..3], &[-pyxee_shell::settings::EQ_LIMIT, 5, 0]);
         assert_eq!(EqDto::from(&s).gains, s.gains);
-    }
-
-    #[test]
-    fn lyrics_cross_the_boundary_with_their_kind() {
-        let dto: LyricsDto = Lyrics::Synced(vec![pyxee_lyrics::Line::plain(5, "la")]).into();
-        assert_eq!(
-            serde_json::to_value(&dto).unwrap(),
-            serde_json::json!({"kind":"synced","lines":[{"timeMs":5,"text":"la"}]})
-        );
-        let timed: LyricsDto =
-            Lyrics::Synced(pyxee_lyrics::parse_lrc("[00:01.00]<00:01.00>a <00:02.00>b")).into();
-        assert_eq!(
-            serde_json::to_value(&timed).unwrap(),
-            serde_json::json!({"kind":"synced","lines":[{"timeMs":1000,"text":"a b","words":[{"timeMs":1000,"text":"a "},{"timeMs":2000,"text":"b"}]}]})
-        );
-        assert_eq!(
-            serde_json::to_value(LyricsDto::from(Lyrics::None)).unwrap(),
-            serde_json::json!({"kind":"notFound"})
-        );
-        assert_eq!(
-            serde_json::to_value(LyricsDto::from(Lyrics::Instrumental)).unwrap(),
-            serde_json::json!({"kind":"instrumental"})
-        );
     }
 
     #[test]
