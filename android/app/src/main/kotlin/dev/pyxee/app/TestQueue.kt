@@ -1,4 +1,4 @@
-package dev.pyxee.app.proto
+package dev.pyxee.app
 
 import dev.pyxee.engine.Engine
 import dev.pyxee.engine.SearchFilterDto

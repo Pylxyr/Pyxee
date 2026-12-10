@@ -1,6 +1,8 @@
 package dev.pyxee.engine
 
+
 import android.content.Context
+import android.util.Log
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -23,6 +25,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.nullable
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
@@ -190,7 +193,13 @@ class Engine(
 
   /** [saveSession] without waiting, for a caller that is going away (a service's `onDestroy`). */
   fun saveSessionSoon() {
-    scope.launch { runCatching { saveSession() } }
+    scope.launch {
+      try {
+        saveSession()
+      } catch (e: EngineException) {
+        Log.w("pyxee", "save session: ${e.message}")
+      }
+    }
   }
 
   /** Tells the engine whether the connection is metered (mobile data, a hotspot): see [NetworkWatch]. */
@@ -243,6 +252,80 @@ class Engine(
     )
 
   suspend fun home(): HomeDto = call("home", null, HomeDto.serializer())
+
+  suspend fun liked(): List<TrackDto> = call("liked", null, ListSerializer(TrackDto.serializer()))
+
+  suspend fun history(limit: Int): List<HistoryItemDto> =
+    call("history", buildJsonObject { put("limit", limit) }, ListSerializer(HistoryItemDto.serializer()))
+
+  suspend fun playlist(id: Long): PlaylistDto = call("playlist", buildJsonObject { put("id", id) }, PlaylistDto.serializer())
+
+  /** A new playlist, with [tracks] in it; answers its id. */
+  suspend fun playlistCreate(name: String, tracks: List<TrackDto> = emptyList()): Long =
+    call(
+      "playlistCreate",
+      buildJsonObject {
+        put("name", name)
+        put("tracks", json.encodeToJsonElement(ListSerializer(TrackDto.serializer()), tracks))
+      },
+      Long.serializer(),
+    )
+
+  suspend fun playlistAdd(id: Long, tracks: List<TrackDto>): AddResultDto =
+    call(
+      "playlistAdd",
+      buildJsonObject {
+        put("id", id)
+        put("tracks", json.encodeToJsonElement(ListSerializer(TrackDto.serializer()), tracks))
+      },
+      AddResultDto.serializer(),
+    )
+
+  suspend fun smartLists(): List<SmartListDto> = call("smartLists", null, ListSerializer(SmartListDto.serializer()))
+
+  /** The id of an artist's page, found by name (a song knows its artist's name only). */
+  suspend fun artistFind(name: String): String? =
+    call("artistFind", buildJsonObject { put("name", name) }, String.serializer().nullable)
+
+  /** The playlist that plays a song's album whole, for Go to album. */
+  suspend fun albumPlaylist(title: String, artist: String, releaseId: String?): String? =
+    call(
+      "albumPlaylist",
+      buildJsonObject {
+        put("title", title)
+        put("artist", artist)
+        releaseId?.let { put("releaseId", it) }
+      },
+      String.serializer().nullable,
+    )
+
+  /** Keeps an album or playlist of YouTube Music in the library; answers false if it was there already. */
+  suspend fun releaseSave(id: String, title: String, artist: String, subtitle: String, thumbnail: String?): Boolean =
+    call(
+      "releaseSave",
+      buildJsonObject {
+        put("id", id)
+        put("title", title)
+        put("artist", artist)
+        put("subtitle", subtitle)
+        thumbnail?.let { put("thumbnail", it) }
+      },
+      Boolean.serializer(),
+    )
+
+  suspend fun releaseForget(id: String): SavedReleaseDto? =
+    call("releaseForget", buildJsonObject { put("id", id) }, SavedReleaseDto.serializer().nullable)
+
+  /** A station (a Mix's playlist id): its songs. */
+  suspend fun station(id: String, count: Int): List<TrackDto> =
+    call(
+      "station",
+      buildJsonObject {
+        put("id", id)
+        put("count", count)
+      },
+      ListSerializer(TrackDto.serializer()),
+    )
 
   companion object {
     /** A minute: the reader re-checks this often when the engine is silent. */

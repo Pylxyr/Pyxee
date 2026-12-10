@@ -8,6 +8,10 @@ import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.annotation.OptIn
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -23,8 +27,11 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import dev.pyxee.app.playback.PlaybackService
-import dev.pyxee.app.proto.ProtoApp
-import dev.pyxee.app.proto.TestQueue
+import dev.pyxee.app.ui.shell.HomeRoute
+import dev.pyxee.app.ui.shell.LibraryRoute
+import dev.pyxee.app.ui.shell.PyxeeApp
+import dev.pyxee.app.ui.shell.SearchRoute
+import dev.pyxee.app.ui.theme.Room
 import dev.pyxee.engine.CommandDto
 import dev.pyxee.engine.Engine
 import dev.pyxee.engine.TransportDto
@@ -57,8 +64,19 @@ class MainActivity : ComponentActivity() {
       askForNotificationsOnFirstPlay(e)
       playTestSongs(e)
     }
-    val startTab = intent.getStringExtra("tab")
-    setContent { ProtoApp(engine, onDrawn = { reportFullyDrawn() }, startTab = startTab) }
+    // `-e tab search|library|nowplaying` opens there (tests and benchmarks; harmless otherwise).
+    val tab = intent.getStringExtra("tab")
+    val start =
+      when (tab) {
+        "search" -> SearchRoute
+        "library" -> LibraryRoute
+        else -> HomeRoute
+      }
+    setContent {
+      val e = engine
+      if (e == null) Box(Modifier.fillMaxSize().background(Room.Default.background))
+      else PyxeeApp(e, start = start, openPlayer = tab == "nowplaying", onDrawn = { reportFullyDrawn() })
+    }
   }
 
   // PlaybackService is Media3 @UnstableApi (it overrides unstable session callbacks); naming its class is all this does.
