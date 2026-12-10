@@ -5,6 +5,7 @@ import android.content.Intent
 import android.util.Log
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSession.ConnectionResult
 import androidx.media3.session.MediaSession.ControllerInfo
@@ -14,6 +15,7 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
 import dev.pyxee.app.MainActivity
+import dev.pyxee.app.R
 import dev.pyxee.engine.Engine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Deferred
@@ -45,6 +47,10 @@ class PlaybackService : MediaSessionService() {
     engine = scope.async(Dispatchers.IO) { Engine.get(applicationContext) }
     player = PyxeePlayer(engine)
     focus = PlaybackFocus(this, player)
+    // The status bar shows the logo, not Media3's generic play glyph.
+    setMediaNotificationProvider(
+      DefaultMediaNotificationProvider.Builder(this).build().apply { setSmallIcon(R.drawable.ic_stat_pyxee) }
+    )
     session =
       MediaSession.Builder(this, SessionPlayer(player, onUserPause = focus::userPaused))
         .setCallback(Callback())

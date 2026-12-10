@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Prints the environment cargo needs to build for an Android target with the NDK, as `export` lines for `eval` or
 # `$GITHUB_ENV` lines with `--github-env`: the C and C++ compilers the build scripts use (bundled SQLite, the decoder
-# shim, Signalsmith Stretch, ring, aws-lc), the archiver and the linker. `tauri android build` sets these itself; this
-# is for `cargo clippy`, `cargo test` and the like.
+# shim, Signalsmith Stretch, ring, aws-lc), the archiver and the linker. The app's Gradle build sets these itself
+# (`android/engine/build.gradle.kts`); this is for `cargo clippy`, `cargo test` and the like.
 # Usage: scripts/android/ndk-env.sh <aarch64-linux-android|armv7-linux-androideabi|x86_64-linux-android> [--github-env]
 set -euo pipefail
 
