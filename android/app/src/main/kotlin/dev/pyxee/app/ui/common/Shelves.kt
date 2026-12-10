@@ -65,12 +65,12 @@ fun ArtistCard(artist: ArtistRefDto, size: Dp = 120.dp) {
 
 /** A song as a card, with its menu on a long press. */
 @Composable
-fun SongCard(tracks: List<TrackDto>, index: Int, size: Dp = 152.dp) {
+fun SongCard(tracks: List<TrackDto>, index: Int, size: Dp = 152.dp, menuExtra: List<MenuAction> = emptyList()) {
   val player = LocalPlayer.current
   val track = tracks[index]
   var menu by remember { mutableStateOf(false) }
   CoverCard(track.title, track.artist, track.thumbnail, onClick = { player.play(tracks, index) }, size = size, onLongClick = { menu = true })
-  if (menu) TrackMenu(track, onDismiss = { menu = false })
+  if (menu) TrackMenu(track, onDismiss = { menu = false }, extra = menuExtra)
 }
 
 /** One of YouTube Music's shelves (Explore, an artist's page) as a titled row of cards. */

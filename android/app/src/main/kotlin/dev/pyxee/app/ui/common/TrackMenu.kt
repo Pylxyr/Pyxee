@@ -40,13 +40,16 @@ import dev.pyxee.app.ui.theme.Pyxee
 import dev.pyxee.engine.TrackDto
 import kotlinx.coroutines.launch
 
+/** A line a list adds to the song menu for its songs ("Remove from queue"). */
+class MenuAction(val icon: ImageVector, val label: String, val run: () -> Unit)
+
 /**
  * A song's menu, as a sheet from the bottom (within the thumb's reach): what to do with it next, its artist and
  * album, a radio from it, a playlist to put it in.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TrackMenu(track: TrackDto, onDismiss: () -> Unit) {
+fun TrackMenu(track: TrackDto, onDismiss: () -> Unit, extra: List<MenuAction> = emptyList()) {
   val room = Pyxee.room
   val player = LocalPlayer.current
   val engine = LocalEngine.current
@@ -75,6 +78,8 @@ fun TrackMenu(track: TrackDto, onDismiss: () -> Unit) {
       }
       HorizontalDivider(color = room.line.copy(alpha = 0.6f))
       if (!choosingPlaylist) {
+        // What the list showing the song adds first: taking it out of that list.
+        for (a in extra) Item(a.icon, a.label) { close(a.run) }
         Item(Icons.Next, "Play next") { close { player.playNext(track) } }
         Item(Icons.Queue, "Add to queue") { close { player.addToQueue(track) } }
         Item(if (liked) Icons.HeartFilled else Icons.Heart, if (liked) "Remove from liked songs" else "Add to liked songs") {

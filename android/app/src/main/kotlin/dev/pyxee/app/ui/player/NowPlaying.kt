@@ -33,6 +33,11 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -42,6 +47,7 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -79,6 +85,7 @@ import dev.pyxee.app.ui.theme.Pyxee
 import dev.pyxee.engine.CommandDto
 import dev.pyxee.engine.EntryDto
 import dev.pyxee.engine.LyricsDto
+import dev.pyxee.engine.LyricLineDto
 import dev.pyxee.engine.PlayerStateDto
 import dev.pyxee.engine.RepeatDto
 import dev.pyxee.engine.TrackDto
@@ -110,6 +117,40 @@ fun NowPlayingStage(track: TrackDto, progress: () -> Float) {
       )
     )
   }
+}
+
+/**
+ * The playing position between the engine's reports (a few a second), advanced by the frame clock while playing, so a
+ * line of lyrics fills smoothly instead of in steps.
+ */
+@Composable
+private fun rememberSmoothPosition(raw: Long, playing: Boolean): () -> Long {
+  val frame = remember { mutableLongStateOf(System.nanoTime()) }
+  val anchor = remember { longArrayOf(raw, System.nanoTime()) }
+  SideEffect {
+    if (anchor[0] != raw) {
+      anchor[0] = raw
+      anchor[1] = System.nanoTime()
+    }
+  }
+  LaunchedEffect(playing) { while (playing) withFrameNanos { frame.longValue = it } }
+  return { if (playing) anchor[0] + ((frame.longValue - anchor[1]).coerceIn(0L, 1_500_000_000L) / 1_000_000L) else anchor[0] }
+}
+
+/** How much of [line] has been sung at [at]: by its words' timing when it has them, else evenly until [next] starts. */
+private fun sungFraction(line: LyricLineDto, next: LyricLineDto?, at: Long): Float {
+  val end = next?.timeMs ?: (line.timeMs + 4000)
+  val words = line.words
+  if (words.isNullOrEmpty()) return ((at - line.timeMs).toFloat() / (end - line.timeMs).coerceAtLeast(1)).coerceIn(0f, 1f)
+  val total = words.sumOf { it.text.length }.coerceAtLeast(1)
+  var before = 0
+  for ((k, w) in words.withIndex()) {
+    val wEnd = words.getOrNull(k + 1)?.timeMs ?: end
+    if (at < w.timeMs) break
+    if (at < wEnd) return ((before + w.text.length * ((at - w.timeMs).toFloat() / (wEnd - w.timeMs).coerceAtLeast(1))) / total).coerceIn(0f, 1f)
+    before += w.text.length
+  }
+  return (before.toFloat() / total).coerceIn(0f, 1f)
 }
 
 /**
@@ -248,7 +289,7 @@ fun NowPlaying(
         LikeButton(liked) { player.setLiked(track, !liked) }
       }
       statusLine(state)?.let { line -> Text(line, style = Pyxee.Type.body, color = room.accent, modifier = Modifier.padding(top = 6.dp)) }
-      LyricLines(track, position = { position }, modifier = Modifier.weight(2f).fillMaxWidth())
+      LyricLines(track, position = rememberSmoothPosition(position, playing), modifier = Modifier.weight(2f).fillMaxWidth())
       WavySeek(position = { position }, durationMs = track.durationMs ?: 0L, moving = playing && settled, onSeek = player::seek, modifier = Modifier.fillMaxWidth())
       Spacer(Modifier.weight(1f))
       Controls(glass, state, playing, loading)
@@ -285,12 +326,31 @@ private fun LyricLines(track: TrackDto, position: () -> Long, modifier: Modifier
       label = "lyric",
     ) { i ->
       Column {
+        val line = lines.getOrNull(i)
+        var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
         Text(
-          lines.getOrNull(i)?.text?.ifBlank { "♪" } ?: "♪",
-          style = Pyxee.Type.song.copy(fontSize = 22.sp, lineHeight = 28.sp),
-          color = room.text,
+          line?.text?.ifBlank { "♪" } ?: "♪",
+          style = Pyxee.Type.song.copy(fontSize = 24.sp, lineHeight = 30.sp),
+          color = room.textDim.copy(alpha = 0.55f),
           maxLines = 2,
           overflow = TextOverflow.Ellipsis,
+          onTextLayout = { layout = it },
+          modifier =
+            Modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
+              drawContent()
+              val l = layout ?: return@drawWithContent
+              if (line == null) return@drawWithContent
+              // Karaoke: what has been sung lights up, line by wrapped line, in a sweep from the accent to white.
+              val widths = (0 until l.lineCount).map { l.getLineRight(it) - l.getLineLeft(it) }
+              var filled = sungFraction(line, lines.getOrNull(i + 1), position()) * widths.sum()
+              val sweep = Brush.horizontalGradient(listOf(room.accent, room.text), 0f, size.width)
+              for (k in 0 until l.lineCount) {
+                val w = filled.coerceIn(0f, widths[k])
+                if (w <= 0f) break
+                drawRect(sweep, Offset(l.getLineLeft(k), l.getLineTop(k)), androidx.compose.ui.geometry.Size(w, l.getLineBottom(k) - l.getLineTop(k)), blendMode = BlendMode.SrcAtop)
+                filled -= widths[k]
+              }
+            },
         )
         lines.getOrNull(i + 1)?.text?.takeIf { it.isNotBlank() }?.let {
           Text(it, style = Pyxee.Type.title, color = room.textDim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))

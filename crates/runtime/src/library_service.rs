@@ -354,6 +354,18 @@ impl LibraryService {
         self.changed(r)
     }
 
+    /// Takes a song out of the quick picks (see `Library::hide_from_picks`).
+    pub fn hide_from_picks(&mut self, key: &str, now: i64) -> Res<bool> {
+        let r = self.lib.hide_from_picks(key, now).map_err(err);
+        self.changed(r)
+    }
+
+    /// Puts a song taken out of the quick picks back.
+    pub fn unhide_from_picks(&mut self, key: &str) -> Res<()> {
+        let r = self.lib.unhide_from_picks(key).map_err(err);
+        self.changed(r)
+    }
+
     pub fn restore_history(&mut self, items: &[HistoryItemDto]) -> Res<()> {
         let items: Vec<HistoryItem> = items
             .iter()

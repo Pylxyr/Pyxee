@@ -251,6 +251,30 @@ class Engine(
       },
     )
 
+  /** How loud the music at the speakers is right now: low, mid and high bands, each an RMS of about 0-1. */
+  suspend fun levels(): List<Float> = call("levels", null, ListSerializer(Float.serializer()))
+
+  /** Takes a song out of Home's quick picks for good; true when it was in them. */
+  suspend fun picksHide(key: String): Boolean = call("picksHide", buildJsonObject { put("key", key) }, Boolean.serializer())
+
+  /** Puts a song taken out of the quick picks back (Undo). */
+  suspend fun picksUnhide(key: String) {
+    call("picksUnhide", buildJsonObject { put("key", key) }, JsonElement.serializer())
+  }
+
+  /** Forgets every play of a song (it leaves Played lately); returns them, for Undo. */
+  suspend fun historyRemove(key: String): List<HistoryItemDto> =
+    call("historyRemove", buildJsonObject { put("key", key) }, ListSerializer(HistoryItemDto.serializer()))
+
+  /** Puts plays forgotten by [historyRemove] back. */
+  suspend fun historyRestore(items: List<HistoryItemDto>) {
+    call(
+      "historyRestore",
+      buildJsonObject { put("items", json.encodeToJsonElement(ListSerializer(HistoryItemDto.serializer()), items)) },
+      JsonElement.serializer(),
+    )
+  }
+
   suspend fun home(): HomeDto = call("home", null, HomeDto.serializer())
 
   suspend fun liked(): List<TrackDto> = call("liked", null, ListSerializer(TrackDto.serializer()))

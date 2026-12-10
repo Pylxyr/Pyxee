@@ -1,5 +1,10 @@
 package dev.pyxee.app.ui.shell
 
+import androidx.compose.foundation.layout.Row
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.staticCompositionLocalOf
+import kotlinx.coroutines.flow.MutableSharedFlow
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -36,27 +41,50 @@ import dev.pyxee.app.ui.theme.Pyxee
 import dev.pyxee.engine.EngineEvent
 import kotlinx.coroutines.delay
 
+/** A notice the UI posts: what just happened, and how to take it back. */
+class Notice(val text: String, val undo: (suspend () -> Unit)? = null)
+
+/** Where screens post their notices ("Removed from Quick picks", with Undo); shown by [Notices]. */
+class NoticeBoard {
+  internal val posted = MutableSharedFlow<Notice>(extraBufferCapacity = 4)
+
+  fun post(text: String, undo: (suspend () -> Unit)? = null) {
+    posted.tryEmit(Notice(text, undo))
+  }
+}
+
+val LocalNotices = staticCompositionLocalOf { NoticeBoard() }
+
 /**
- * The engine's notices ("… can't be played, so it was skipped"), one at a time, as a pill above the dock for a few
+ * The engine's notices and the screens' ([NoticeBoard]: with an Undo button) ("… can't be played, so it was skipped"), one at a time, as a pill above the dock for a few
  * seconds (longer for longer ones); a tap puts it away. TalkBack reads it out.
  */
 @Composable
 fun BoxScope.Notices(clearance: androidx.compose.ui.unit.Dp) {
   val room = Pyxee.room
   val engine = LocalEngine.current
-  var shown by remember { mutableStateOf<String?>(null) }
+  val board = LocalNotices.current
+  val scope = rememberCoroutineScope()
+  var shown by remember { mutableStateOf<Notice?>(null) }
   var serial by remember { mutableStateOf(0) }
   LaunchedEffect(engine) {
     engine.events.collect { e ->
       if (e is EngineEvent.Notice) {
-        shown = e.notice.message
+        shown = Notice(e.notice.message)
         serial++
       }
     }
   }
+  LaunchedEffect(board) {
+    board.posted.collect {
+      shown = it
+      serial++
+    }
+  }
   LaunchedEffect(serial) {
-    val text = shown ?: return@LaunchedEffect
-    delay(3500L + text.length * 35L)
+    val n = shown ?: return@LaunchedEffect
+    // Long enough to read; an Undo stays a little longer, so it can be reached.
+    delay(3500L + n.text.length * 35L + (if (n.undo != null) 2500L else 0L))
     shown = null
   }
   AnimatedVisibility(
@@ -65,19 +93,32 @@ fun BoxScope.Notices(clearance: androidx.compose.ui.unit.Dp) {
     exit = slideOutVertically { it / 2 } + fadeOut(),
     modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = clearance - 8.dp).padding(horizontal = 16.dp),
   ) {
-    Text(
-      shown.orEmpty(),
-      style = Pyxee.Type.body,
-      color = room.text,
-      maxLines = 3,
-      modifier =
-        Modifier.fillMaxWidth()
-          .clip(Pyxee.Shape.card)
-          .background(room.raised)
-          .press(pressed = 0.98f, onClick = { shown = null })
-          .semantics { liveRegion = LiveRegionMode.Polite }
-          .padding(horizontal = 18.dp, vertical = 14.dp),
-    )
+    val n = shown
+    Row(
+      Modifier.fillMaxWidth()
+        .clip(Pyxee.Shape.card)
+        .background(room.raised)
+        .press(pressed = 0.98f, onClick = { shown = null })
+        .semantics { liveRegion = LiveRegionMode.Polite }
+        .padding(start = 18.dp, end = 6.dp),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Text(n?.text.orEmpty(), style = Pyxee.Type.body, color = room.text, maxLines = 3, modifier = Modifier.weight(1f).padding(vertical = 14.dp))
+      val undo = n?.undo
+      if (undo != null)
+        Text(
+          "Undo",
+          style = Pyxee.Type.title,
+          color = room.accent,
+          modifier =
+            Modifier.clip(Pyxee.Shape.pill)
+              .press(label = "Undo") {
+                shown = null
+                scope.launch { undo() }
+              }
+              .padding(horizontal = 14.dp, vertical = 12.dp),
+        )
+    }
   }
 }
 

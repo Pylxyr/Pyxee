@@ -56,6 +56,7 @@ fun TrackRow(
   current: Boolean = false,
   leading: (@Composable () -> Unit)? = null,
   trailing: (@Composable () -> Unit)? = null,
+  menuExtra: List<MenuAction> = emptyList(),
 ) {
   val room = Pyxee.room
   var menu by remember { mutableStateOf(false) }
@@ -83,7 +84,7 @@ fun TrackRow(
     if (trailing != null) trailing()
     RoundIcon(Icons.More, "More for ${track.title}", onClick = { menu = true }, tint = room.textDim)
   }
-  if (menu) TrackMenu(track, onDismiss = { menu = false })
+  if (menu) TrackMenu(track, onDismiss = { menu = false }, extra = menuExtra)
 }
 
 /** Three bars that rise and fall while the song plays, and rest when it is paused. */

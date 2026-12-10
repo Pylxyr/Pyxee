@@ -808,7 +808,8 @@ fn a_version_1_library_gains_the_history_index_and_keeps_its_data() {
         raw.execute_batch(
             "DROP INDEX idx_history_track;
              ALTER TABLE tracks DROP COLUMN album; ALTER TABLE tracks DROP COLUMN album_id;
-             ALTER TABLE playlist_entries DROP COLUMN added_at; DROP TABLE saved_releases;",
+             ALTER TABLE playlist_entries DROP COLUMN added_at; DROP TABLE saved_releases;
+             DROP TABLE picks_hidden;",
         )
         .unwrap();
         raw.pragma_update(None, "user_version", 1).unwrap();
@@ -820,7 +821,7 @@ fn a_version_1_library_gains_the_history_index_and_keeps_its_data() {
     let v: i64 = raw
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(v, 5);
+    assert_eq!(v, 6);
     let n: i64 = raw
         .query_row(
             "SELECT COUNT(*) FROM sqlite_master WHERE name = 'idx_history_track'",
@@ -914,7 +915,8 @@ fn a_version_2_library_gains_albums_and_keeps_its_songs() {
         let raw = rusqlite::Connection::open(&path).unwrap();
         raw.execute_batch(
             "ALTER TABLE tracks DROP COLUMN album; ALTER TABLE tracks DROP COLUMN album_id;
-             ALTER TABLE playlist_entries DROP COLUMN added_at; DROP TABLE saved_releases;",
+             ALTER TABLE playlist_entries DROP COLUMN added_at; DROP TABLE saved_releases;
+             DROP TABLE picks_hidden;",
         )
         .unwrap();
         raw.pragma_update(None, "user_version", 2).unwrap();
@@ -1172,4 +1174,26 @@ fn only_a_backup_of_a_library_this_pyxee_can_read_is_read() {
         words("{\"kind\": \"pyxee-library\", \"format\": 1}")
             .starts_with("This backup could not be read")
     );
+}
+
+#[test]
+fn a_song_taken_out_of_the_quick_picks_stays_out_until_put_back() {
+    let mut l = lib();
+    let now = 400 * DAY;
+    l.record_play(&t("a"), now - DAY).unwrap();
+    l.record_play(&t("b"), now - DAY).unwrap();
+    let picks = |l: &Library| names(&l.home(now, 10).unwrap().quick_picks);
+    assert_eq!(picks(&l).len(), 2);
+
+    assert!(l.hide_from_picks(&t("a").key, now).unwrap());
+    assert!(!l.hide_from_picks(&t("a").key, now).unwrap(), "already out");
+    assert_eq!(picks(&l), ["Title b"]);
+    // Played again and liked, it still stays out; Played lately still has it.
+    l.record_play(&t("a"), now).unwrap();
+    l.like(&t("a"), now).unwrap();
+    assert_eq!(picks(&l), ["Title b"]);
+    assert!(names(&l.home(now, 10).unwrap().recent).contains(&"Title a".to_string()));
+
+    l.unhide_from_picks(&t("a").key).unwrap();
+    assert_eq!(picks(&l).len(), 2);
 }

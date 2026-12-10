@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -82,7 +83,7 @@ fun PyxeeApp(engine: Engine, start: NavKey = HomeRoute, openPlayer: Boolean = fa
     quietly("library") { engine.librarySnapshot() }
   }
   PyxeeTheme(room) {
-    CompositionLocalProvider(LocalEngine provides engine, LocalPlayer provides player, LocalNavigation provides navigation) {
+    CompositionLocalProvider(LocalEngine provides engine, LocalPlayer provides player, LocalNavigation provides navigation, LocalNotices provides remember { NoticeBoard() }) {
       val density = LocalDensity.current
       val bottomInset = with(density) { WindowInsets.navigationBars.getBottom(this).toDp() }
       val clearance: Dp = bottomInset + Dock.margin + Dock.nav + (if (current != null) Dock.mini else 0.dp) + 16.dp

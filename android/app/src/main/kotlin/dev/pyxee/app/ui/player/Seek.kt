@@ -64,6 +64,7 @@ fun WavySeek(position: () -> Long, durationMs: Long, moving: Boolean, onSeek: (L
       }
     }
   }
+  val pulse = LocalPulse.current
   val duration = durationMs.coerceAtLeast(1L)
   fun fraction(): Float = if (dragging) dragFraction else (position().toFloat() / duration).coerceIn(0f, 1f)
 
@@ -109,8 +110,8 @@ fun WavySeek(position: () -> Long, durationMs: Long, moving: Boolean, onSeek: (L
       val x = fraction() * size.width
       // The rest of the song.
       drawLine(room.line, Offset(x, mid), Offset(size.width, mid), strokeWidth = stroke, cap = StrokeCap.Round)
-      // What has played: a sine whose height follows [amplitude].
-      val amp = 3.5.dp.toPx() * amplitude
+      // What has played: a sine that rides the music (the mids lift it), settling flat when paused.
+      val amp = (2.5.dp.toPx() + 8.dp.toPx() * pulse.mid) * amplitude
       val wave = 26.dp.toPx()
       if (x > 0f) {
         if (amp < 0.2f) drawLine(room.accent, Offset(0f, mid), Offset(x, mid), strokeWidth = stroke, cap = StrokeCap.Round)
@@ -125,6 +126,8 @@ fun WavySeek(position: () -> Long, durationMs: Long, moving: Boolean, onSeek: (L
             val ease = ((x - px) / wave).coerceIn(0f, 1f)
             path.lineTo(px, mid + amp * ease * sin(2 * PI * (px / wave - phase)).toFloat())
           }
+          // A halo on the bass, then the line itself.
+          drawPath(path, room.accent.copy(alpha = 0.28f * pulse.low), style = Stroke(stroke * 4f, cap = StrokeCap.Round))
           drawPath(path, room.accent, style = Stroke(stroke, cap = StrokeCap.Round))
         }
       }

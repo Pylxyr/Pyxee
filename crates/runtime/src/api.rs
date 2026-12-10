@@ -49,6 +49,13 @@ pub fn dispatch(state: &AppState, command: CommandDto) {
     publish(state, |p| p.command(command.into()));
 }
 
+/// How loud the music reaching the speakers is right now: low (bass), mid and high bands, each an RMS of about 0-1.
+/// Zero while nothing plays. Cheap enough to read every frame.
+#[must_use]
+pub fn levels() -> [f32; 3] {
+    pyxee_audio::meter::LEVELS.read()
+}
+
 /// The player as the UI shows it.
 #[must_use]
 pub fn player_state(state: &AppState) -> PlayerStateDto {
@@ -497,6 +504,16 @@ pub fn history_clear(state: &AppState) -> Result<Vec<HistoryItemDto>, String> {
 
 pub fn history_remove(state: &AppState, key: &str) -> Result<Vec<HistoryItemDto>, String> {
     with_library(state, |l| l.remove_from_history(key))
+}
+
+/// Takes a song out of Home's quick picks for good (its plays and like stay); true when it was not out already.
+pub fn picks_hide(state: &AppState, key: &str) -> Result<bool, String> {
+    with_library(state, |l| l.hide_from_picks(key, now_ms()))
+}
+
+/// Puts a song taken out of the quick picks back (Undo).
+pub fn picks_unhide(state: &AppState, key: &str) -> Result<(), String> {
+    with_library(state, |l| l.unhide_from_picks(key))
 }
 
 pub fn history_restore(state: &AppState, items: &[HistoryItemDto]) -> Result<(), String> {

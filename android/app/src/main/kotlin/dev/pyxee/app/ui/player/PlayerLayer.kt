@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -106,6 +107,8 @@ fun PlayerLayer(state: PlayerStateDto?, navigation: Navigation, openAtStart: Boo
   }
   SideEffect { navigation.beforeOpen = { scope.launch { sheet.animateTo(Sheet.Collapsed) } } }
 
+  val pulse = rememberPulse(active = state?.transport is TransportDto.Playing)
+  CompositionLocalProvider(LocalPulse provides pulse) {
   BoxWithConstraints(Modifier.fillMaxSize()) {
     val full = constraints.maxHeight.toFloat()
     val width = constraints.maxWidth.toFloat()
@@ -257,6 +260,7 @@ fun PlayerLayer(state: PlayerStateDto?, navigation: Navigation, openAtStart: Boo
       )
     }
   }
+  }
 }
 
 /** The song in the dock: tap to open Now Playing, play or pause at the thumb, and how far it has played along the edge. */
@@ -274,6 +278,7 @@ private fun Mini(
   val room = Pyxee.room
   val player = LocalPlayer.current
   val position by LocalEngine.current.positionMs.collectAsStateWithLifecycle()
+  val pulse = LocalPulse.current
   Row(
     modifier
       .fillMaxWidth()
@@ -285,7 +290,9 @@ private fun Mini(
           val y = size.height - 1.dp.toPx()
           val inset = 22.dp.toPx()
           drawLine(room.line.copy(alpha = 0.6f), Offset(inset, y), Offset(size.width - inset, y), strokeWidth = 2.dp.toPx())
-          drawLine(room.accent, Offset(inset, y), Offset(inset + (size.width - 2 * inset) * f, y), strokeWidth = 2.dp.toPx())
+          val end = Offset(inset + (size.width - 2 * inset) * f, y)
+          drawLine(room.accent.copy(alpha = 0.35f * pulse.low), Offset(inset, y), end, strokeWidth = 7.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+          drawLine(room.accent, Offset(inset, y), end, strokeWidth = 2.dp.toPx())
         }
       }
       .padding(start = 10.dp, end = 6.dp),

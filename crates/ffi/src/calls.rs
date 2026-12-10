@@ -372,6 +372,9 @@ pub const METHODS: &[&str] = &[
     "historyRemove",
     "historyRestore",
     "home",
+    "levels",
+    "picksHide",
+    "picksUnhide",
     "refreshCovers",
     "playlistRemoveEntries",
     "playlistRestoreEntries",
@@ -532,6 +535,13 @@ pub fn call(engine: &Engine, method: &str, arguments: Value) -> Result<Value, Ca
             api::history_restore(state, &args::<Items>(method, a)?.items).map_err(library_error)?,
         ),
         "home" => ok(api::home(state).map_err(library_error)?),
+        "levels" => ok(api::levels()),
+        "picksHide" => {
+            ok(api::picks_hide(state, &args::<Key>(method, a)?.key).map_err(library_error)?)
+        }
+        "picksUnhide" => {
+            ok(api::picks_unhide(state, &args::<Key>(method, a)?.key).map_err(library_error)?)
+        }
         "refreshCovers" => ok(api::refresh_covers(state).map_err(library_error)?),
         "playlistRemoveEntries" => ok(api::playlist_remove_entries(
             state,

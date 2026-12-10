@@ -329,6 +329,7 @@ fn build<T: SizedSample + Default>(
     let ch = usize::from(cfg.channels);
     let mut scratch: Vec<f32> = Vec::with_capacity(16 * 1024);
     let mut dither = Dither::for_format(T::FORMAT);
+    let mut tap = crate::meter::Tap::new(u32::try_from(feed.rate).unwrap_or(48_000));
     device.build_output_stream(
         cfg,
         move |data: &mut [T], info| {
@@ -336,6 +337,7 @@ fn build<T: SizedSample + Default>(
             let latency = latency_frames(info, feed.rate);
             scratch.resize(data.len() / ch * 2, 0.0);
             feed.consumer.pull(&mut scratch, latency);
+            tap.measure(&scratch);
             if let Some(d) = dither.as_mut() {
                 d.apply(&mut scratch);
             }
@@ -452,6 +454,13 @@ impl Output {
     #[must_use]
     pub fn callbacks(&self) -> u64 {
         self.callbacks.load(Ordering::Relaxed)
+    }
+}
+
+impl Drop for Output {
+    /// The stream ends, so nothing is heard: the meter falls to zero instead of holding the last buffer's levels.
+    fn drop(&mut self) {
+        crate::meter::LEVELS.silence();
     }
 }
 

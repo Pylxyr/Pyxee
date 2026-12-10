@@ -1,5 +1,21 @@
 package dev.pyxee.app.ui.player
 
+import kotlinx.coroutines.delay
+import dev.pyxee.engine.EntryDto
+import dev.pyxee.app.ui.common.press
+import dev.pyxee.app.ui.common.MenuAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.draw.clip
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.material3.Icon
+import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -65,6 +81,18 @@ fun QueueSheet(state: PlayerStateDto, onDismiss: () -> Unit) {
   var dragging by remember { mutableStateOf<Long?>(null) }
   var dragOffset by remember { mutableFloatStateOf(0f) }
   val playing = state.transport is TransportDto.Playing
+  // The last song taken out, for the Undo line at the sheet's foot (the app's notices sit under the sheet).
+  var removed by remember { mutableStateOf<String?>(null) }
+  var removals by remember { mutableIntStateOf(0) }
+  fun remove(e: EntryDto) {
+    player.command(CommandDto.Remove(e.id))
+    removed = e.track.title
+    removals++
+  }
+  LaunchedEffect(removals) {
+    delay(6000)
+    removed = null
+  }
 
   ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, containerColor = room.surface, contentColor = room.text) {
     Column(Modifier.fillMaxHeight(0.88f)) {
@@ -84,21 +112,55 @@ fun QueueSheet(state: PlayerStateDto, onDismiss: () -> Unit) {
         itemsIndexed(state.queue, key = { _, e -> e.id }) { i, e ->
           val isDragged = dragging == e.id
           val current = e.id == state.current
+          val swipe = rememberSwipeToDismissBoxState()
+          // Swiped away: the entry goes, and the swipe is reset. Its state is saved under the entry's key, so without the
+          // reset an Undo would bring the entry back already dismissed, and remove it again.
+          var gone by remember { mutableStateOf(false) }
+          LaunchedEffect(swipe.currentValue) {
+            if (swipe.currentValue != SwipeToDismissBoxValue.Settled) {
+              gone = true
+              remove(e)
+              swipe.snapTo(SwipeToDismissBoxValue.Settled)
+            }
+          }
+          // Still here a moment later: it came back (Undo), so it shows again.
+          LaunchedEffect(gone) {
+            if (gone) {
+              delay(800)
+              gone = false
+            }
+          }
+          SwipeToDismissBox(
+            state = swipe,
+            gesturesEnabled = !current && dragging == null,
+            modifier = Modifier.animateItem().graphicsLayer { alpha = if (gone) 0f else 1f },
+            backgroundContent = {
+              val start = swipe.dismissDirection == SwipeToDismissBoxValue.StartToEnd
+              Row(
+                Modifier.fillMaxSize().background(room.raised).padding(horizontal = 24.dp),
+                horizontalArrangement = if (start) Arrangement.Start else Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Icon(Icons.Close, null, tint = room.accent.copy(alpha = swipe.progress.coerceIn(0.3f, 1f)), modifier = Modifier.size(22.dp))
+              }
+            },
+          ) {
           TrackRow(
             track = e.track,
+            menuExtra = if (current) emptyList() else listOf(MenuAction(Icons.Close, "Remove from queue") { remove(e) }),
             onClick = { player.command(CommandDto.PlayEntry(e.id)) },
             playing = playing,
             current = current,
             modifier =
               Modifier.zIndex(if (isDragged) 1f else 0f)
+                .background(room.surface)
                 .graphicsLayer {
                   translationY = if (isDragged) dragOffset else 0f
                   shadowElevation = if (isDragged) 12.dp.toPx() else 0f
-                }
-                .animateItem(),
+                },
             trailing = {
               if (!current) {
-                RoundIcon(Icons.Close, "Remove ${e.track.title}", onClick = { player.command(CommandDto.Remove(e.id)) }, tint = room.textDim, size = 20.dp)
+                RoundIcon(Icons.Close, "Remove ${e.track.title}", onClick = { remove(e) }, tint = room.textDim, size = 20.dp)
                 RoundIcon(
                   Icons.Drag,
                   "Move ${e.track.title}",
@@ -130,6 +192,27 @@ fun QueueSheet(state: PlayerStateDto, onDismiss: () -> Unit) {
                 )
               }
             },
+          )
+          }
+        }
+      }
+      AnimatedVisibility(removed != null) {
+        Row(
+          Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).clip(Pyxee.Shape.card).background(room.raised).padding(start = 18.dp, end = 6.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Text("Removed ${removed.orEmpty()}", style = Pyxee.Type.body, color = room.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(vertical = 14.dp))
+          Text(
+            "Undo",
+            style = Pyxee.Type.title,
+            color = room.accent,
+            modifier =
+              Modifier.clip(Pyxee.Shape.pill)
+                .press(label = "Undo") {
+                  player.command(CommandDto.Undo)
+                  removed = null
+                }
+                .padding(horizontal = 14.dp, vertical = 12.dp),
           )
         }
       }

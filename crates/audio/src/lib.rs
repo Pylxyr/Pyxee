@@ -8,6 +8,7 @@ pub mod eq;
 pub mod gap;
 pub mod gapless;
 pub mod http;
+pub mod meter;
 pub mod output;
 pub mod pipeline;
 pub mod resample;
