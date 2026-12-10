@@ -1082,7 +1082,7 @@ impl MusicSource for YtDlpSource {
                         "resolve: the player endpoint gave no stream ({})",
                         scrub(&e.to_string())
                     );
-                    return Err(e);
+                    return Err(without_tool(e));
                 }
                 Err(e) => log::warn!(
                     "resolve: the player endpoint gave no stream ({}); using yt-dlp",
@@ -1407,8 +1407,32 @@ impl MusicSource for YtDlpSource {
     }
 }
 
+/// The error to report when the player endpoint gave no stream and there is no yt-dlp to ask instead (Android).
+///
+/// `YouTube` asking to prove this is not a bot is about the network and the visitor, not the song: every song would
+/// get the same answer, so reporting the song as unavailable would skip through the whole queue, one more request per
+/// song. It is reported as a rate limit instead (as yt-dlp's own "not a bot" is, `classify_stderr`): the player stops
+/// and tries again later.
+fn without_tool(e: SourceError) -> SourceError {
+    if innertube::is_bot_check(&e) {
+        SourceError::RateLimited
+    } else {
+        e
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_bot_check_without_yt_dlp_waits_instead_of_skipping() {
+        let bot = SourceError::Unavailable(
+            "This track isn't available: Sign in to confirm you\u{2019}re not a bot".into(),
+        );
+        assert_eq!(without_tool(bot), SourceError::RateLimited);
+        let gone = SourceError::Unavailable("Video unavailable".into());
+        assert_eq!(without_tool(gone.clone()), gone);
+    }
+
     #[test]
     fn player_client_defaults_to_skipping_tv_samsung_and_obeys_the_setting() {
         let with = |v: &'static str| player_client_args(move |_| Some(v.to_string()));
