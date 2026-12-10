@@ -9,7 +9,7 @@
 | **Appearance** | Themes, colour taken from the album art, and the interface size. |
 | **Layout** | Corners, surfaces, panels and the home page. |
 | **Playback** | Output device (**Automatic** plays on earphones, earbuds or a headset whenever one is connected, pauses when they are disconnected and plays on when they are back; otherwise the system default), crossfade, **Automix** (a gapless join, a beat-matched mix or an outro mix chosen for each pair of songs; off by default), **Even out the volume** and its loudness target, the equalizer, tempo and pitch, and **SponsorBlock** (skip the parts of a video that are not the song; off by default). |
-| **Windows** (called **System** on Linux) | Keep playing in the tray, start with your computer, song-change notifications, tray controls and the sleep timer. |
+| **Windows** (called **System** on Linux) | Keep playing in the tray, keep the window on top of other windows (also in the tray menu), start with your computer, song-change notifications, tray controls and the sleep timer. |
 | **Connections** | **Discord** and **Last.fm**. |
 | **Updates** | Check for a new version of Pyxee; install or update the optional yt-dlp. |
 | **Diagnostics** | Open the log folder. Only shown while logging is turned on. |

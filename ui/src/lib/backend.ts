@@ -248,6 +248,8 @@ export interface Backend extends LibraryBackend {
   sleepExtend(minutes: number): Promise<void>;
   sleepGet(): Promise<SleepStateDto>;
   onSleep(cb: (s: SleepStateDto) => void): Promise<() => void>;
+  /** The tray, System settings changed outside the window (the tray menu's "Always on top"). */
+  onShellSettings(cb: (s: ShellSettingsDto) => void): Promise<() => void>;
   shellGet(): Promise<ShellSettingsDto>;
   /** Saves the tray / start-with-Windows / toast settings; resolves to what is now in effect. */
   shellSet(settings: ShellSettingsDto): Promise<ShellSettingsDto>;
@@ -340,6 +342,7 @@ export const UPDATE_PROGRESS_EVENT = 'update-progress';
 export const IMPORT_PROGRESS_EVENT = 'import-progress';
 export const COVER_PROGRESS_EVENT = 'cover-progress';
 export const SLEEP_EVENT = 'sleep-state';
+export const SHELL_EVENT = 'shell-settings';
 export const OFFLINE_EVENT = 'offline-changed';
 
 /** Error text from a rejected call: Rust sends plain strings; anything else gets a generic sentence. */
@@ -472,6 +475,7 @@ export async function tauriBackend(): Promise<Backend> {
     sleepExtend: (minutes) => invoke<void>('sleep_extend', { minutes }),
     sleepGet: () => invoke<SleepStateDto>('sleep_get'),
     onSleep: async (cb) => listen<SleepStateDto>(SLEEP_EVENT, (e) => cb(e.payload)),
+    onShellSettings: async (cb) => listen<ShellSettingsDto>(SHELL_EVENT, (e) => cb(e.payload)),
     spotifyStatus: () => invoke<SpotifyStatusDto>('spotify_status'),
     spotifyConnect: (clientId) => invoke<SpotifyStatusDto>('spotify_connect', { clientId }),
     spotifyDisconnect: () => invoke<SpotifyStatusDto>('spotify_disconnect'),

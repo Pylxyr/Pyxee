@@ -44,7 +44,7 @@ beforeEach(() => {
   sleep.status = null;
   updates.reset();
   prefs.checkUpdatesAtStart = false; // the default: Pyxee does not look by itself
-  shellSettings.settings = { closeToTray: false, startWithWindows: false, toastOnChange: false, trayControls: false, flyoutOnClick: true, discordPresence: false, lastfmScrobbling: false, checkPrereleases: false };
+  shellSettings.settings = { closeToTray: false, startWithWindows: false, toastOnChange: false, trayControls: false, flyoutOnClick: true, alwaysOnTop: false, discordPresence: false, lastfmScrobbling: false, checkPrereleases: false };
   shellSettings.error = null;
   theme.settings = { followSystem: true, themeId: 'dark', lightId: 'light', darkId: 'dark', dynamicColor: false, dynamicMode: 'several', custom: [] };
   for (const s of [...snackbar.items]) snackbar.dismiss(s.id);
@@ -369,7 +369,18 @@ describe('Windows settings', () => {
     await waitFor(() => expect(mock.shell.closeToTray).toBe(true));
     await fireEvent.click(within(section).getByLabelText(/Start Pyxee when I sign in/));
     await fireEvent.click(within(section).getByLabelText(/notification when the song changes/));
-    await waitFor(() => expect(mock.shell).toEqual({ closeToTray: true, startWithWindows: true, toastOnChange: true, trayControls: false, flyoutOnClick: true, discordPresence: false, lastfmScrobbling: false, checkPrereleases: false }));
+    await waitFor(() => expect(mock.shell).toEqual({ closeToTray: true, startWithWindows: true, toastOnChange: true, trayControls: false, flyoutOnClick: true, alwaysOnTop: false, discordPresence: false, lastfmScrobbling: false, checkPrereleases: false }));
+  });
+
+  it('always on top saves through the backend, and the tray menu turning it over shows in Settings', async () => {
+    const section = await openSettings();
+    const onTop = within(section).getByLabelText(/Keep the window on top of other windows/) as HTMLInputElement;
+    expect(onTop.checked).toBe(false);
+    await fireEvent.click(onTop);
+    await waitFor(() => expect(mock.shell.alwaysOnTop).toBe(true));
+    mock.trayToggleOnTop();
+    await waitFor(() => expect(onTop.checked).toBe(false));
+    expect(mock.shell.alwaysOnTop).toBe(false);
   });
 
   it('the notification area switches say what they do and save through the backend', async () => {

@@ -3,7 +3,7 @@ import { messageOf } from './backend';
 import type { AudioDevicesDto } from './bindings/AudioDevicesDto';
 import type { ShellSettingsDto } from './bindings/ShellSettingsDto';
 
-const OFF: ShellSettingsDto = { closeToTray: false, startWithWindows: false, toastOnChange: false, trayControls: false, flyoutOnClick: true, discordPresence: false, lastfmScrobbling: false, checkPrereleases: false };
+const OFF: ShellSettingsDto = { closeToTray: false, startWithWindows: false, toastOnChange: false, trayControls: false, flyoutOnClick: true, alwaysOnTop: false, discordPresence: false, lastfmScrobbling: false, checkPrereleases: false };
 
 /** Tray, start-with-Windows and toast settings. A change shows at once and goes back if it could not be saved. */
 class ShellStore {
@@ -16,6 +16,8 @@ class ShellStore {
 
   async init(backend: Backend) {
     this.#backend = backend;
+    // A change from the tray menu ("Always on top") shows in Settings too.
+    void backend.onShellSettings((s) => (this.settings = s)).catch(() => {});
     this.settings = await backend.shellGet().catch(() => ({ ...OFF }));
   }
 

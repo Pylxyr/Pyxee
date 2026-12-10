@@ -312,6 +312,16 @@ export class MockBackend extends MockLibrary implements Backend {
     this.#emitSleep();
   }
   async sleepGet(): Promise<SleepStateDto> { return { status: this.#sleep ? { ...this.#sleep } : null }; }
+  #shellListeners = new Set<(s: ShellSettingsDto) => void>();
+  async onShellSettings(cb: (s: ShellSettingsDto) => void) {
+    this.#shellListeners.add(cb);
+    return () => void this.#shellListeners.delete(cb);
+  }
+  /** The tray menu's "Always on top", as the shell turns it over. */
+  trayToggleOnTop() {
+    this.shell = { ...this.shell, alwaysOnTop: !this.shell.alwaysOnTop };
+    for (const cb of this.#shellListeners) cb({ ...this.shell });
+  }
   async onSleep(cb: (s: SleepStateDto) => void) {
     this.#sleepListeners.add(cb);
     return () => void this.#sleepListeners.delete(cb);
@@ -339,7 +349,7 @@ export class MockBackend extends MockLibrary implements Backend {
     }
     return false;
   }
-  shell: ShellSettingsDto = { closeToTray: false, startWithWindows: false, toastOnChange: false, trayControls: false, flyoutOnClick: true, discordPresence: false, lastfmScrobbling: false, checkPrereleases: false };
+  shell: ShellSettingsDto = { closeToTray: false, startWithWindows: false, toastOnChange: false, trayControls: false, flyoutOnClick: true, alwaysOnTop: false, discordPresence: false, lastfmScrobbling: false, checkPrereleases: false };
   /** Set to make `shellSet` fail, to test how the UI reports it. */
   shellError: string | null = null;
   async shellGet() { return { ...this.shell }; }

@@ -243,6 +243,10 @@
               label="Keep playing in the tray when the window is closed"
               hint={platform.os === 'linux' ? 'Needs a tray on your desktop: KDE Plasma has one, GNOME needs the "AppIndicator and KStatusNotifierItem Support" extension. Without a tray, closing the window leaves no way back to it except starting Pyxee again.' : undefined}
               checked={shellSettings.settings.closeToTray} onchange={(on) => shellSettings.update({ closeToTray: on })} />
+            <Toggle
+              label="Keep the window on top of other windows"
+              hint={platform.os === 'linux' ? 'Some desktops (most on Wayland) decide this themselves and may not keep it on top. It is also in the tray menu.' : 'It is also in the tray menu, by the mini player.'}
+              checked={shellSettings.settings.alwaysOnTop} onchange={(on) => shellSettings.update({ alwaysOnTop: on })} />
             <Toggle label={platform.os === 'windows' ? 'Start Pyxee when I sign in to Windows' : 'Start Pyxee when I sign in'} checked={shellSettings.settings.startWithWindows} onchange={(on) => shellSettings.update({ startWithWindows: on })} />
             <Toggle label="Show a notification when the song changes" checked={shellSettings.settings.toastOnChange} onchange={(on) => shellSettings.update({ toastOnChange: on })} />
             {#if platform.os === 'windows'}
