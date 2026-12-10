@@ -70,6 +70,17 @@ pub struct TrackInfo {
     pub artist: String,
     pub duration_ms: Option<u64>,
     pub thumbnail: Option<String>,
+    /// The release the song is on, when the listing says (a file's album tag, `YouTube` Music's album link).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub album: Option<TrackAlbum>,
+}
+
+/// The album a listed song is on: its title, and for `YouTube` Music the id of its release page (`MPREb_...`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TrackAlbum {
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -216,8 +227,8 @@ pub struct ArtistInfo {
     pub station: Option<String>,
 }
 
-/// What search shows when it does not know the artist (same text as `pyxee_core::UNKNOWN_ARTIST`).
-pub const UNKNOWN_ARTIST: &str = "Unknown artist";
+/// What search shows when it does not know the artist.
+pub const UNKNOWN_ARTIST: &str = pyxee_core::UNKNOWN_ARTIST;
 
 /// A directly playable stream.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -294,6 +305,11 @@ pub trait MusicSource: Send + Sync {
     /// The songs of a `YouTube` Music playlist (the first page of it), in order.
     fn playlist_tracks(&self, _id: &str) -> Result<Vec<TrackInfo>, SourceError> {
         Err(SourceError::Unsupported("Playlists".into()))
+    }
+    /// The playlist that plays the release `id` (a song's album, `MPREb_...`) whole, to open its page; `None` when the
+    /// release names none.
+    fn release_playlist(&self, _id: &str) -> Result<Option<String>, SourceError> {
+        Err(SourceError::Unsupported("Albums".into()))
     }
     /// The same songs with the playlist's name, when its page gives one (for an import, which names the new playlist).
     fn named_playlist(&self, id: &str) -> Result<(Option<String>, Vec<TrackInfo>), SourceError> {
@@ -383,6 +399,9 @@ impl MusicSource for CompositeSource {
     }
     fn playlist_tracks(&self, id: &str) -> Result<Vec<TrackInfo>, SourceError> {
         self.remote.playlist_tracks(id)
+    }
+    fn release_playlist(&self, id: &str) -> Result<Option<String>, SourceError> {
+        self.remote.release_playlist(id)
     }
     fn named_playlist(&self, id: &str) -> Result<(Option<String>, Vec<TrackInfo>), SourceError> {
         self.remote.named_playlist(id)

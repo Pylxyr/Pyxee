@@ -1,3 +1,4 @@
+import { SvelteMap } from 'svelte/reactivity';
 import type { Backend } from './backend';
 import { isLocalKey } from './keys';
 
@@ -9,32 +10,38 @@ export interface ArtistAbout {
 }
 
 /** Wait this long after the song changes before asking, so skipping through songs asks for none of them. */
-const SETTLE_MS = 700;
+export const SETTLE_MS = 700;
+
+/** The artist an About is asked for: none for a song from this device. */
+export function aboutName(track: { key: string; artist: string } | null): string {
+  return track && !isLocalKey(track.key) ? track.artist.trim() : '';
+}
 
 /**
- * The About text of the artist of the song that plays, for the Now playing panel. Each artist is asked for at most once
- * while the app runs (a failure too: it is not retried); a song from this PC asks for nothing.
+ * The About text of artists, for the About tabs (the side panel's and Now Playing's). Each artist is asked for at most
+ * once while the app runs (a failure too: it is not retried); a song from this device asks for nothing. Any number of
+ * tabs may ask at once: each says what it shows with `want`, and stops asking when it goes away.
  */
 class AboutStore {
-  current = $state.raw<ArtistAbout | null>(null);
-  #cache = new Map<string, Promise<ArtistAbout>>();
-  #timer: ReturnType<typeof setTimeout> | undefined;
-  #want = '';
+  #known = new SvelteMap<string, ArtistAbout>();
+  #asked = new Set<string>();
 
-  /** Follow this song's artist (null: nothing plays, or the panel is hidden). */
-  follow(backend: Backend | null, track: { key: string; artist: string } | null) {
-    clearTimeout(this.#timer);
-    const name = track && !isLocalKey(track.key) ? track.artist.trim() : '';
-    this.#want = name;
-    if (!backend || !name) {
-      this.current = null;
-      return;
-    }
-    if (this.current?.name !== name) this.current = null;
-    const known = this.#cache.get(name);
-    if (known) return void known.then((a) => this.#want === name && (this.current = a));
-    this.#timer = setTimeout(() => {
-      const p = (async (): Promise<ArtistAbout> => {
+  /** What is known about the artist `name`; null while it is being looked up (or was never asked for). */
+  of(name: string): ArtistAbout | null {
+    return this.#known.get(name) ?? null;
+  }
+
+  /**
+   * Asks for the artist of `track` once it has stayed a moment. Returns what stops the wait (the tab closed or the song
+   * changed before it was asked).
+   */
+  want(backend: Backend | null, track: { key: string; artist: string } | null): () => void {
+    const name = aboutName(track);
+    if (!backend || !name || this.#asked.has(name)) return () => {};
+    const timer = setTimeout(() => {
+      if (this.#asked.has(name)) return;
+      this.#asked.add(name);
+      void (async (): Promise<ArtistAbout> => {
         try {
           const id = await backend.artistFind(name);
           if (id === null) return { name, id: null, about: null };
@@ -43,10 +50,15 @@ class AboutStore {
         } catch {
           return { name, id: null, about: null };
         }
-      })();
-      this.#cache.set(name, p);
-      void p.then((a) => this.#want === name && (this.current = a));
+      })().then((a) => this.#known.set(name, a));
     }, SETTLE_MS);
+    return () => clearTimeout(timer);
+  }
+
+  /** Forgets everything (tests). */
+  reset() {
+    this.#known.clear();
+    this.#asked.clear();
   }
 }
 

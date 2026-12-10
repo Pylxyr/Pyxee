@@ -17,6 +17,222 @@ data class TrackDto(
   val artist: String,
   val durationMs: Long? = null,
   val thumbnail: String? = null,
+  /**
+   * The album the song is on, when it is known (left out otherwise).
+   */
+  val album: AlbumRefDto? = null,
+)
+
+/**
+ * The album a song is on: its title, and for a song from `YouTube` Music the id of the release's page.
+ */
+@Serializable
+data class AlbumRefDto(
+  val title: String,
+  val id: String? = null,
+)
+
+/**
+ * An album or playlist of `YouTube` Music kept in the library (Save on its page); its songs are asked for when it opens.
+ */
+@Serializable
+data class SavedReleaseDto(
+  /**
+   * `YouTube` Music's id for its songs (`OLAK5uy_...` for an album).
+   */
+  val id: String,
+  val title: String,
+  val artist: String,
+  val subtitle: String,
+  val thumbnail: String? = null,
+  val savedAt: Long,
+)
+
+/**
+ * A song, artist or album of a review and how often it was played; `track` is the song, or the artist's or album's
+ * most played song (its cover, and the way to find it).
+ */
+@Serializable
+data class RankedDto(
+  val name: String,
+  val track: TrackDto,
+  val plays: Long,
+)
+
+/**
+ * Plays and listening time in one stretch of a review (a month).
+ */
+@Serializable
+data class StretchDto(
+  val plays: Long,
+  /**
+   * Each play counted as the whole song.
+   */
+  val listenedMs: Long,
+)
+
+/**
+ * "Your year in music": what the history says about a span of time, worked out on this device.
+ */
+@Serializable
+data class ReviewDto(
+  val plays: Long,
+  val listenedMs: Long,
+  /**
+   * Different songs played.
+   */
+  val songs: Long,
+  val topSongs: List<RankedDto>,
+  val topArtists: List<RankedDto>,
+  val topAlbums: List<RankedDto>,
+  /**
+   * One per stretch between two of the bounds asked for.
+   */
+  val stretches: List<StretchDto>,
+  /**
+   * The first play the history holds at all (ms since 1970).
+   */
+  val firstPlay: Long? = null,
+)
+
+/**
+ * One of the lists made from the listener's own listening (Library -> Playlists).
+ */
+@Serializable
+enum class SmartListIdDto {
+  @SerialName("mostPlayed") MostPlayed,
+  @SerialName("recentlyAdded") RecentlyAdded,
+  @SerialName("likedUnplayed") LikedUnplayed,
+  @SerialName("forgotten") Forgotten,
+}
+
+/**
+ * A list made from the listener's own listening, worked out on this device whenever it is asked for.
+ */
+@Serializable
+data class SmartListDto(
+  val id: SmartListIdDto,
+  val tracks: List<TrackDto>,
+)
+
+/**
+ * Where an album of Library's Albums comes from.
+ */
+@Serializable
+enum class AlbumSourceDto {
+  /**
+   * Songs on this device (the chosen folders; on Android, the phone's).
+   */
+  @SerialName("device") Device,
+  /**
+   * Songs kept in the library (liked or in a playlist).
+   */
+  @SerialName("saved") Saved,
+}
+
+/**
+ * One album of Library's Albums (see `albums.rs`).
+ */
+@Serializable
+data class AlbumSummaryDto(
+  /**
+   * Names the album for `library_album`; opaque to the window.
+   */
+  val key: String,
+  val title: String,
+  val artist: String,
+  /**
+   * The year of release, when the songs' tags give one (files only).
+   */
+  val year: Long? = null,
+  val thumbnail: String? = null,
+  val songCount: Long,
+  val durationMs: Long,
+  /**
+   * When the newest of its songs came into the library or onto the device (ms since 1970).
+   */
+  val addedAt: Long,
+  val source: AlbumSourceDto,
+  /**
+   * `YouTube` Music's id for the release (`MPREb_...`), when its songs name one.
+   */
+  val releaseId: String? = null,
+)
+
+/**
+ * Library's Albums: every album, the most recently added first.
+ */
+@Serializable
+data class AlbumsDto(
+  val albums: List<AlbumSummaryDto>,
+  /**
+   * Saved songs whose album is not known yet (Refresh covers looks them up).
+   */
+  val withoutAlbum: Long,
+)
+
+/**
+ * What a library backup holds (Settings > Library: restore), to say before it replaces the library.
+ */
+@Serializable
+data class BackupSummaryDto(
+  /**
+   * When it was made (ms since 1970).
+   */
+  val madeAt: Long,
+  val likes: Long,
+  val playlists: Long,
+  /**
+   * Songs in all its playlists together.
+   */
+  val playlistSongs: Long,
+  val plays: Long,
+  val savedReleases: Long,
+)
+
+/**
+ * One artist of Library's Artists (see `artists.rs`).
+ */
+@Serializable
+data class ArtistSummaryDto(
+  /**
+   * Names the artist in the list; opaque to the window.
+   */
+  val key: String,
+  /**
+   * As most of its songs write it.
+   */
+  val name: String,
+  val songCount: Long,
+  /**
+   * When its newest song came into the library (ms).
+   */
+  val addedAt: Long,
+  /**
+   * The cover of its newest saved song; none for an artist only on this device.
+   */
+  val thumbnail: String? = null,
+  /**
+   * Some of its songs are on this device.
+   */
+  val onDevice: Boolean,
+)
+
+/**
+ * Library's Artists: every artist, the one with the most songs first.
+ */
+@Serializable
+data class ArtistsDto(
+  val artists: List<ArtistSummaryDto>,
+)
+
+/**
+ * One album with its songs in playing order.
+ */
+@Serializable
+data class AlbumPageDto(
+  val album: AlbumSummaryDto,
+  val tracks: List<TrackDto>,
 )
 
 @Serializable
@@ -257,6 +473,24 @@ sealed interface CommandDto {
   @SerialName("playNext")
   data class PlayNext(
     val track: TrackDto,
+  ) : CommandDto
+
+  /**
+   * Several songs at the end of the queue, in this order.
+   */
+  @Serializable
+  @SerialName("addAllToQueue")
+  data class AddAllToQueue(
+    val tracks: List<TrackDto>,
+  ) : CommandDto
+
+  /**
+   * Several songs right after the current one, playing in this order.
+   */
+  @Serializable
+  @SerialName("playAllNext")
+  data class PlayAllNext(
+    val tracks: List<TrackDto>,
   ) : CommandDto
 
   @Serializable
@@ -568,6 +802,54 @@ data class AudioCacheDto(
 )
 
 /**
+ * The lists kept offline (see `crate::offline`) and how far keeping them has got.
+ */
+@Serializable
+data class OfflineDto(
+  val lists: List<OfflineListDto>,
+  val state: OfflineStateDto,
+  /**
+   * The title of the song being downloaded.
+   */
+  val current: String? = null,
+  /**
+   * Songs that could not be downloaded; they are tried again later.
+   */
+  val failed: Long,
+)
+
+/**
+ * One list kept offline: `liked` or `playlist:<id>`, its songs that can be kept, and how many of them are.
+ */
+@Serializable
+data class OfflineListDto(
+  val list: String,
+  val songs: Long,
+  val kept: Long,
+)
+
+@Serializable
+enum class OfflineStateDto {
+  /**
+   * Every song that can be kept is (or no list is kept).
+   */
+  @SerialName("ready") Ready,
+  @SerialName("downloading") Downloading,
+  /**
+   * Waiting for a connection that is not metered (or for the listener to allow downloading ahead on it).
+   */
+  @SerialName("metered") Metered,
+  /**
+   * The offline cache's limit leaves no room for more.
+   */
+  @SerialName("full") Full,
+  /**
+   * Offline songs are turned off (their limit is 0).
+   */
+  @SerialName("cacheOff") CacheOff,
+}
+
+/**
  * The folders the listener chose for the songs on this PC, and where the scan of them stands.
  */
 @Serializable
@@ -611,6 +893,10 @@ data class LibrarySnapshotDto(
   val playlists: List<PlaylistSummaryDto>,
   val historyCount: Long,
   /**
+   * Albums and playlists of `YouTube` Music saved to the library, the most recently saved first.
+   */
+  val savedReleases: List<SavedReleaseDto>,
+  /**
    * Set when the library file could not be opened: the app then runs without saving.
    */
   val error: String? = null,
@@ -620,6 +906,10 @@ data class LibrarySnapshotDto(
 data class PlaylistEntryDto(
   val entryId: Long,
   val track: TrackDto,
+  /**
+   * When it was put in the playlist (ms since 1970); `null` for entries older than that record.
+   */
+  val addedAt: Long? = null,
 )
 
 @Serializable
@@ -640,20 +930,26 @@ data class PlaylistSnapshotDto(
   val name: String,
   val createdAt: Long,
   val updatedAt: Long,
-  val tracks: List<TrackDto>,
+  val entries: List<PlaylistEntryDto>,
 )
 
 @Serializable
 data class RemovedEntryDto(
   val playlistId: Long,
+  val entryId: Long,
   val position: Long,
   val track: TrackDto,
+  val addedAt: Long? = null,
 )
 
 @Serializable
 data class AddResultDto(
   val added: Long,
   val skipped: Long,
+  /**
+   * Titles of added songs that look like another version of one the playlist already holds.
+   */
+  val versions: List<String>,
 )
 
 @Serializable
@@ -773,6 +1069,36 @@ data class VideoStreamDto(
 )
 
 /**
+ * A song on the phone, as the Android app reads it from the media store: what Library's Albums and Artists show of the
+ * device's own music (`setDeviceSongs`). The desktop reads its folders itself and never sends these.
+ */
+@Serializable
+data class DeviceSongDto(
+  /**
+   * The song's `content://` address in the media store.
+   */
+  val uri: String,
+  val title: String,
+  val artist: String,
+  val album: String,
+  val albumArtist: String,
+  val trackNo: Long? = null,
+  val discNo: Long? = null,
+  val year: Long? = null,
+  val durationMs: Long? = null,
+)
+
+/**
+ * How far a long job of the library is: `done` of `total` (songs matched for an import, the `import-progress` event;
+ * songs checked by Refresh covers, the `cover-progress` event).
+ */
+@Serializable
+data class ProgressDto(
+  val done: Long,
+  val total: Long,
+)
+
+/**
  * What Library -> Refresh covers did.
  */
 @Serializable
@@ -786,16 +1112,11 @@ data class CoverRefreshDto(
    */
   val updated: Long,
   /**
+   * Saved songs that learned their album (or a better one).
+   */
+  val albums: Long,
+  /**
    * Why it stopped before the last song, if it did.
    */
   val stopped: String? = null,
-)
-
-/**
- * Where the matching of a list is: sent as the `import-progress` event after each listed song.
- */
-@Serializable
-data class ImportProgressDto(
-  val done: Long,
-  val total: Long,
 )

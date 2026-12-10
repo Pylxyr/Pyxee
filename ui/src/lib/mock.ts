@@ -12,7 +12,7 @@ import type { PositionDto } from './bindings/PositionDto';
 import type { ImportedPlaylistDto } from './bindings/ImportedPlaylistDto';
 import type { VideoStreamDto } from './bindings/VideoStreamDto';
 import type { BackdropVideoDto } from './bindings/BackdropVideoDto';
-import type { ImportProgressDto } from './bindings/ImportProgressDto';
+import type { ProgressDto } from './bindings/ProgressDto';
 import type { TrackDto } from './bindings/TrackDto';
 import type { WindowInfoDto } from './bindings/WindowInfoDto';
 import type { LyricsDto } from './bindings/LyricsDto';
@@ -52,6 +52,9 @@ function demoCover(i: number): string {
   return `data:image/svg+xml,${encodeURIComponent(svg)}`;
 }
 
+/** The albums of the demo songs. */
+const DEMO_ALBUMS = ['Harbor Nights', 'Paper Weather', 'Slow Orbit', 'Static Bloom', 'Glass Rooms'];
+
 export const DEMO_TRACKS: TrackDto[] = [
   ['Neon Harbor', 'Lowtide', 38],
   ['Paper Planes', 'Alma Vey', 31],
@@ -67,6 +70,8 @@ export const DEMO_TRACKS: TrackDto[] = [
   artist: artist as string,
   durationMs: (secs as number) * 1000,
   thumbnail: demoCover(i),
+  // Most demo songs name their album, as YouTube's do (two share one); the last two do not, as some saved songs.
+  ...(i < 6 ? { album: { title: DEMO_ALBUMS[Math.min(i, 4)]!, id: `MPREb_demo${Math.min(i, 4)}` } } : {}),
 }));
 
 /**
@@ -111,6 +116,19 @@ export class MockBackend extends MockLibrary implements Backend {
       for (const t of DEMO_TRACKS.slice(0, played).reverse()) this.recordPlay(t);
       // Liked but not played lately: these fill "Tune in", which leaves out what "Recently played" already shows.
       for (const t of DEMO_TRACKS.slice(4, 8)) void this.setLiked(t, true);
+    }
+    // `?year` gives it a year of plays, month by month, so "Your year in music" can be seen with something in it.
+    if (typeof location !== 'undefined' && /[?&]year\b/.test(location.search)) {
+      const now = new Date();
+      const plays = [];
+      for (let m = 0; m <= now.getMonth(); m++) {
+        const n = 4 + ((m * 7) % 11);
+        for (let k = 0; k < n; k++) {
+          const at = new Date(now.getFullYear(), m, 1 + (k % 27), 12).getTime();
+          if (at < now.getTime()) plays.push({ track: DEMO_TRACKS[(k * k + m) % DEMO_TRACKS.length]!, playedAt: at });
+        }
+      }
+      void this.historyRestore(plays);
     }
   }
 
@@ -190,14 +208,32 @@ export class MockBackend extends MockLibrary implements Backend {
   async updateCheckYtdlp() { this.updateCalls.push('checkYtdlp'); if (this.updateFailure) throw this.updateFailure; return clone(this.ytdlpUpdate); }
   async updateInstallYtdlp() { this.updateCalls.push('installYtdlp'); if (this.updateFailure) throw this.updateFailure; this.ytdlpUpdate = { available: false, currentVersion: '2026.10.01' }; return '2026.10.01'; }
   async onUpdateProgress() { return () => {}; }
-  #importListeners = new Set<(p: ImportProgressDto) => void>();
-  async onImportProgress(cb: (p: ImportProgressDto) => void) {
+  #importListeners = new Set<(p: ProgressDto) => void>();
+  async onImportProgress(cb: (p: ProgressDto) => void) {
     this.#importListeners.add(cb);
     return () => void this.#importListeners.delete(cb);
   }
   /** Simulates the backend reporting how far an imported song list is matched. */
-  emitImportProgress(p: ImportProgressDto) {
+  emitImportProgress(p: ProgressDto) {
     for (const cb of this.#importListeners) cb(p);
+  }
+  #coverListeners = new Set<(p: ProgressDto) => void>();
+  async onCoverProgress(cb: (p: ProgressDto) => void) {
+    this.#coverListeners.add(cb);
+    return () => void this.#coverListeners.delete(cb);
+  }
+  emitCoverProgress(p: ProgressDto) {
+    for (const cb of this.#coverListeners) cb(p);
+  }
+  /** The demo refresh checks each saved song a moment apart, as the real one does, and says how far it is. */
+  override async libraryRefreshCovers() {
+    const done = await super.libraryRefreshCovers();
+    const step = this.searchLatencyMs > 0 ? 120 : 0;
+    for (let i = 0; i <= done.checked; i++) {
+      this.emitCoverProgress({ done: i, total: done.checked });
+      if (step && i < done.checked) await new Promise((r) => setTimeout(r, step));
+    }
+    return done;
   }
   #noticeListeners = new Set<(m: string) => void>();
   async onNotice(cb: (m: string) => void) {
@@ -263,6 +299,16 @@ export class MockBackend extends MockLibrary implements Backend {
     this.#emitSleep();
   }
   async sleepGet(): Promise<SleepStateDto> { return { status: this.#sleep ? { ...this.#sleep } : null }; }
+  #shellListeners = new Set<(s: ShellSettingsDto) => void>();
+  async onShellSettings(cb: (s: ShellSettingsDto) => void) {
+    this.#shellListeners.add(cb);
+    return () => void this.#shellListeners.delete(cb);
+  }
+  /** The tray menu's "Always on top", as the shell turns it over. */
+  trayToggleOnTop() {
+    this.shell = { ...this.shell, alwaysOnTop: !this.shell.alwaysOnTop };
+    for (const cb of this.#shellListeners) cb({ ...this.shell });
+  }
   async onSleep(cb: (s: SleepStateDto) => void) {
     this.#sleepListeners.add(cb);
     return () => void this.#sleepListeners.delete(cb);
@@ -290,7 +336,7 @@ export class MockBackend extends MockLibrary implements Backend {
     }
     return false;
   }
-  shell: ShellSettingsDto = { closeToTray: false, startWithWindows: false, toastOnChange: false, trayControls: false, flyoutOnClick: true, discordPresence: false, lastfmScrobbling: false, checkPrereleases: false };
+  shell: ShellSettingsDto = { closeToTray: false, startWithWindows: false, toastOnChange: false, trayControls: false, flyoutOnClick: true, alwaysOnTop: false, discordPresence: false, lastfmScrobbling: false, checkPrereleases: false };
   /** Set to make `shellSet` fail, to test how the UI reports it. */
   shellError: string | null = null;
   async shellGet() { return { ...this.shell }; }
@@ -782,6 +828,8 @@ export class MockBackend extends MockLibrary implements Backend {
       case 'setAutoplay': s.autoplay = c.on; break;
       case 'addToQueue': s.queue.push({ id: this.#next++, track: c.track, origin: 'user' }); break;
       case 'playNext': s.queue.splice(this.#index(s.current) + 1, 0, { id: this.#next++, track: c.track, origin: 'user' }); break;
+      case 'addAllToQueue': for (const track of c.tracks) s.queue.push({ id: this.#next++, track, origin: 'user' }); break;
+      case 'playAllNext': s.queue.splice(this.#index(s.current) + 1, 0, ...c.tracks.map((track) => ({ id: this.#next++, track, origin: 'user' as const }))); break;
       case 'remove': {
         const i = this.#index(c.id);
         if (i < 0) break;

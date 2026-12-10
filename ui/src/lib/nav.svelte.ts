@@ -1,10 +1,11 @@
 import { tick } from 'svelte';
+import type { SmartListIdDto } from './bindings/SmartListIdDto';
 import type { TrackDto } from './bindings/TrackDto';
 import { withViewTransition } from './motion';
 import { takeCoverOrigin } from './coverorigin';
 
-export type Route = 'home' | 'explore' | 'library' | 'playlist' | 'artist' | 'release' | 'queue' | 'search';
-export type LibraryTab = 'liked' | 'playlists' | 'history' | 'device' | 'downloads';
+export type Route = 'home' | 'explore' | 'library' | 'playlist' | 'smart' | 'year' | 'artist' | 'release' | 'album' | 'queue' | 'search';
+export type LibraryTab = 'liked' | 'playlists' | 'albums' | 'artists' | 'history' | 'device' | 'downloads';
 
 /** An in-page prompt for a name (new playlist, rename, save queue). Never a native dialog. */
 export interface NamePrompt {
@@ -14,9 +15,9 @@ export interface NamePrompt {
   /** Rejects with a sentence to show under the field; resolving closes the prompt. */
   run: (name: string) => Promise<void>;
 }
-export type NowPlayingTab = 'upnext' | 'lyrics' | 'related';
+export type NowPlayingTab = 'upnext' | 'lyrics' | 'about';
 /** The categories of the Settings panel, in the order the side list shows them. */
-export type SettingsTab = 'appearance' | 'layout' | 'playback' | 'system' | 'connections' | 'updates' | 'diagnostics';
+export type SettingsTab = 'appearance' | 'layout' | 'playback' | 'system' | 'connections' | 'library' | 'updates' | 'diagnostics';
 
 /** An extra line a list puts at the end of the song menu ("Remove from queue" in the queue). */
 export interface MenuExtra {
@@ -33,7 +34,7 @@ export interface MenuPoint {
 }
 
 /** Pages in the order they sit in: a page after the current one slides in from the right, before it from the left. */
-const ORDER: Route[] = ['home', 'explore', 'library', 'playlist', 'artist', 'release', 'queue', 'search'];
+const ORDER: Route[] = ['home', 'explore', 'library', 'playlist', 'smart', 'year', 'artist', 'release', 'album', 'queue', 'search'];
 
 /** The pages the bottom bar (or the sidebar) goes to: moving between them is a change of place, not a step deeper. */
 export const PLACES: readonly Route[] = ['home', 'explore', 'library', 'queue'];
@@ -43,8 +44,11 @@ interface Visit {
   route: Route;
   libraryTab: LibraryTab;
   playlistId: number | null;
+  smartList: SmartListIdDto | null;
+  year: number | null;
   artist: { name: string; id: string | null } | null;
   release: { id: string; title: string; subtitle: string; thumbnail: string | null; artist: string } | null;
+  albumKey: string | null;
 }
 /** How many pages Back remembers. */
 const HISTORY_MAX = 50;
@@ -78,13 +82,28 @@ class NavStore {
   sleepSheetOpen = $state(false);
   /** The theme editor (opened from the Settings sheet). */
   themeEditorOpen = $state(false);
-  /** Song being added to a playlist (opens the playlist picker). */
-  pickTrack = $state<TrackDto | null>(null);
+  /** The playlist whose menu is open (Library's tiles, the sidebar), and where: a pop-up at `at`, or a sheet when null. */
+  playlistMenu = $state.raw<{ id: number; name: string; thumbnail: string | null; trackCount: number; at: MenuPoint | null; opener: HTMLElement | null } | null>(null);
+  /** The songs the playlist picker adds (Add to playlist: one song from its menu, or a selection). */
+  pickTracks = $state<TrackDto[] | null>(null);
+  /** One song for the playlist picker (its menu's Add to playlist). */
+  get pickTrack(): TrackDto | null {
+    return this.pickTracks?.length === 1 ? this.pickTracks[0]! : null;
+  }
+  set pickTrack(t: TrackDto | null) {
+    this.pickTracks = t ? [t] : null;
+  }
   namePrompt = $state<NamePrompt | null>(null);
   libraryTab = $state<LibraryTab>('liked');
   playlistId = $state<number | null>(null);
+  /** The list made from listening that the `smart` page shows. */
+  smartList = $state<SmartListIdDto | null>(null);
+  /** The year "Your year in music" shows. */
+  year = $state<number | null>(null);
   /** The release (album, single, EP) page: what the artist page's tile knew about it; its songs are asked for by `id`. */
   release = $state.raw<{ id: string; title: string; subtitle: string; thumbnail: string | null; artist: string } | null>(null);
+  /** The page of one of Library's albums (`AlbumSummaryDto.key`). */
+  albumKey = $state<string | null>(null);
   /** The artist page: who it is for, by name (a song's artist is only text) and, once known, by YouTube Music's id. */
   artist = $state.raw<{ name: string; id: string | null } | null>(null);
 
@@ -98,13 +117,16 @@ class NavStore {
     return this.#forward.length > 0;
   }
   #visit(): Visit {
-    return { route: this.route, libraryTab: this.libraryTab, playlistId: this.playlistId, artist: this.artist, release: this.release };
+    return { route: this.route, libraryTab: this.libraryTab, playlistId: this.playlistId, smartList: this.smartList, year: this.year, artist: this.artist, release: this.release, albumKey: this.albumKey };
   }
   #restore(v: Visit) {
     this.libraryTab = v.libraryTab;
     this.playlistId = v.playlistId;
+    this.smartList = v.smartList;
+    this.year = v.year;
     this.artist = v.artist;
     this.release = v.release;
+    this.albumKey = v.albumKey;
   }
   #remember() {
     this.#back = [...this.#back, this.#visit()].slice(-HISTORY_MAX);
@@ -147,7 +169,7 @@ class NavStore {
 
   /** Shows a page, sliding it past the old one along the axis the pages are ordered on. */
   #show(route: Route, before?: () => void, shared?: { before: () => void; during: () => void; after: () => void }, remember = true) {
-    if (route === this.route && !(route === 'playlist' || route === 'artist' || route === 'release')) {
+    if (route === this.route && !(route === 'playlist' || route === 'smart' || route === 'artist' || route === 'release' || route === 'album')) {
       before?.();
       return;
     }
@@ -224,8 +246,27 @@ class NavStore {
       this.#show('artist', show);
     }
   }
+  /** Opens a release's page. From Now Playing (which covers the page) it closes onto the page. */
   openRelease(release: { id: string; title: string; subtitle: string; thumbnail: string | null; artist: string }) {
-    this.#show('release', () => (this.release = release), this.#sleeveFrom());
+    if (this.nowPlayingOpen) {
+      this.#remember();
+      this.release = release;
+      this.closeNowPlaying('release');
+    } else {
+      this.#show('release', () => (this.release = release), this.#sleeveFrom());
+    }
+  }
+  /** Opens one of the lists made from listening (Library -> Playlists). */
+  openSmartList(id: SmartListIdDto) {
+    this.#show('smart', () => (this.smartList = id), this.#sleeveFrom());
+  }
+  /** Opens "Your year in music" on a year. */
+  openYear(year: number) {
+    this.#show('year', () => (this.year = year));
+  }
+  /** Opens one of Library's albums. */
+  openAlbum(key: string) {
+    this.#show('album', () => (this.albumKey = key), this.#sleeveFrom());
   }
   /** Opens Settings, on a category. */
   openSettings(tab?: SettingsTab) {

@@ -1,0 +1,493 @@
+{
+ "about": "Library -> Albums: the same cases run by crates/app/src/albums.rs and ui/src/lib/album-groups.test.ts. Albums are listed in the order expected.",
+ "cases": [
+  {
+   "name": "files: album artist, then one artist across discs, then folder for a shared title",
+   "device": [
+    {
+     "path": "/m/Hits/01.flac",
+     "title": "Opener",
+     "artist": "Ann",
+     "album": "Hits",
+     "albumArtist": "Various Artists",
+     "discNo": null,
+     "trackNo": 1,
+     "year": 2001,
+     "modified": 100,
+     "durationMs": 60000
+    },
+    {
+     "path": "/m/Hits/02.flac",
+     "title": "Second",
+     "artist": "Bob",
+     "album": "Hits",
+     "albumArtist": "Various Artists",
+     "discNo": null,
+     "trackNo": 2,
+     "year": 1999,
+     "modified": 100,
+     "durationMs": 60000
+    },
+    {
+     "path": "/m/Kid A/CD2/01.flac",
+     "title": "Disc two",
+     "artist": "Radiohead",
+     "album": "Kid A",
+     "albumArtist": "",
+     "discNo": 2,
+     "trackNo": 1,
+     "year": null,
+     "modified": 100,
+     "durationMs": 60000
+    },
+    {
+     "path": "/m/Kid A/CD1/02.flac",
+     "title": "Two",
+     "artist": "Radiohead",
+     "album": "kid  a ",
+     "albumArtist": "",
+     "discNo": 1,
+     "trackNo": 2,
+     "year": null,
+     "modified": 100,
+     "durationMs": 60000
+    },
+    {
+     "path": "/m/Kid A/CD1/01.flac",
+     "title": "One",
+     "artist": "Radiohead",
+     "album": "Kid A",
+     "albumArtist": "",
+     "discNo": 1,
+     "trackNo": 1,
+     "year": null,
+     "modified": 100,
+     "durationMs": 60000
+    },
+    {
+     "path": "/m/Kid A/CD1/03.flac",
+     "title": "Bonus",
+     "artist": "Unknown artist",
+     "album": "Kid A",
+     "albumArtist": "",
+     "discNo": 1,
+     "trackNo": null,
+     "year": null,
+     "modified": 100,
+     "durationMs": 60000
+    },
+    {
+     "path": "/m/Ann/Greatest/01.mp3",
+     "title": "A1",
+     "artist": "Ann",
+     "album": "Greatest",
+     "albumArtist": "",
+     "discNo": null,
+     "trackNo": null,
+     "year": null,
+     "modified": 100,
+     "durationMs": 60000
+    },
+    {
+     "path": "/m/Mix/Greatest/01.mp3",
+     "title": "M1",
+     "artist": "Cat",
+     "album": "Greatest",
+     "albumArtist": "",
+     "discNo": null,
+     "trackNo": null,
+     "year": null,
+     "modified": 50,
+     "durationMs": 60000
+    },
+    {
+     "path": "/m/Mix/Greatest/02.mp3",
+     "title": "M2",
+     "artist": "Dan",
+     "album": "Greatest",
+     "albumArtist": "",
+     "discNo": null,
+     "trackNo": null,
+     "year": null,
+     "modified": 50,
+     "durationMs": 60000
+    },
+    {
+     "path": "/m/Bob/Greatest/01.mp3",
+     "title": "B1",
+     "artist": "Bob",
+     "album": "Greatest",
+     "albumArtist": "",
+     "discNo": null,
+     "trackNo": null,
+     "year": null,
+     "modified": 100,
+     "durationMs": 60000
+    },
+    {
+     "path": "/m/Loose/x.mp3",
+     "title": "No album",
+     "artist": "Eve",
+     "album": "",
+     "albumArtist": "",
+     "discNo": null,
+     "trackNo": null,
+     "year": null,
+     "modified": 100,
+     "durationMs": 60000
+    }
+   ],
+   "saved": [],
+   "expect": {
+    "withoutAlbum": 0,
+    "albums": [
+     {
+      "key": "device:dir\u001f/m/Ann/Greatest\u001fgreatest",
+      "title": "Greatest",
+      "artist": "Ann",
+      "songs": [
+       "file:/m/Ann/Greatest/01.mp3"
+      ],
+      "addedAt": 100000,
+      "durationMs": 60000,
+      "source": "device",
+      "releaseId": null,
+      "year": null
+     },
+     {
+      "key": "device:dir\u001f/m/Bob/Greatest\u001fgreatest",
+      "title": "Greatest",
+      "artist": "Bob",
+      "songs": [
+       "file:/m/Bob/Greatest/01.mp3"
+      ],
+      "addedAt": 100000,
+      "durationMs": 60000,
+      "source": "device",
+      "releaseId": null,
+      "year": null
+     },
+     {
+      "key": "device:aa\u001fvarious artists\u001fhits",
+      "title": "Hits",
+      "artist": "Various Artists",
+      "songs": [
+       "file:/m/Hits/01.flac",
+       "file:/m/Hits/02.flac"
+      ],
+      "addedAt": 100000,
+      "durationMs": 120000,
+      "source": "device",
+      "releaseId": null,
+      "year": 1999
+     },
+     {
+      "key": "device:a\u001fradiohead\u001fkid a",
+      "title": "Kid A",
+      "artist": "Radiohead",
+      "songs": [
+       "file:/m/Kid A/CD1/01.flac",
+       "file:/m/Kid A/CD1/02.flac",
+       "file:/m/Kid A/CD1/03.flac",
+       "file:/m/Kid A/CD2/01.flac"
+      ],
+      "addedAt": 100000,
+      "durationMs": 240000,
+      "source": "device",
+      "releaseId": null,
+      "year": null
+     },
+     {
+      "key": "device:dir\u001f/m/Mix/Greatest\u001fgreatest",
+      "title": "Greatest",
+      "artist": "Various artists",
+      "songs": [
+       "file:/m/Mix/Greatest/01.mp3",
+       "file:/m/Mix/Greatest/02.mp3"
+      ],
+      "addedAt": 50000,
+      "durationMs": 120000,
+      "source": "device",
+      "releaseId": null,
+      "year": null
+     }
+    ]
+   }
+  },
+  {
+   "name": "saved: by release, title-only songs join it by artist, the rest by title and artist",
+   "device": [],
+   "saved": [
+    {
+     "key": "yt:a1",
+     "title": "Title yt:a1",
+     "artist": "Ann",
+     "album": "Blue",
+     "albumId": "MPREb_blue",
+     "thumbnail": "https://i.ytimg.com/vi/a1/hq.jpg",
+     "addedAt": 10,
+     "durationMs": 1000
+    },
+    {
+     "key": "yt:a2",
+     "title": "Title yt:a2",
+     "artist": "Ann",
+     "album": "Blue (Deluxe)",
+     "albumId": "MPREb_blue",
+     "thumbnail": "https://lh3.googleusercontent.com/blue",
+     "addedAt": 30,
+     "durationMs": 1000
+    },
+    {
+     "key": "yt:a3",
+     "title": "Title yt:a3",
+     "artist": "ann",
+     "album": "  blue ",
+     "albumId": null,
+     "thumbnail": null,
+     "addedAt": 20,
+     "durationMs": 1000
+    },
+    {
+     "key": "yt:a0",
+     "title": "Title yt:a0",
+     "artist": "Ann",
+     "album": "Blue",
+     "albumId": "MPREb_blue",
+     "thumbnail": null,
+     "addedAt": 5,
+     "durationMs": 1000
+    },
+    {
+     "key": "yt:b1",
+     "title": "Title yt:b1",
+     "artist": "Bob",
+     "album": "Blue",
+     "albumId": null,
+     "thumbnail": null,
+     "addedAt": 40,
+     "durationMs": 1000
+    },
+    {
+     "key": "yt:b2",
+     "title": "Title yt:b2",
+     "artist": "BOB",
+     "album": "blue",
+     "albumId": null,
+     "thumbnail": null,
+     "addedAt": 15,
+     "durationMs": 1000
+    },
+    {
+     "key": "yt:u1",
+     "title": "Title yt:u1",
+     "artist": "Unknown artist",
+     "album": "Ghost",
+     "albumId": "MPREb_ghost",
+     "thumbnail": null,
+     "addedAt": 7,
+     "durationMs": 1000
+    },
+    {
+     "key": "yt:v1",
+     "title": "Title yt:v1",
+     "artist": "Cat",
+     "album": null,
+     "albumId": null,
+     "thumbnail": null,
+     "addedAt": 50,
+     "durationMs": 1000
+    },
+    {
+     "key": "yt:v2",
+     "title": "Title yt:v2",
+     "artist": "Cat",
+     "album": "   ",
+     "albumId": null,
+     "thumbnail": null,
+     "addedAt": 51,
+     "durationMs": 1000
+    }
+   ],
+   "expect": {
+    "withoutAlbum": 2,
+    "albums": [
+     {
+      "key": "saved:t\u001fbob\u001fblue",
+      "title": "blue",
+      "artist": "BOB",
+      "songs": [
+       "yt:b2",
+       "yt:b1"
+      ],
+      "addedAt": 40,
+      "durationMs": 2000,
+      "source": "saved",
+      "releaseId": null,
+      "year": null,
+      "thumbnail": null
+     },
+     {
+      "key": "saved:id\u001fMPREb_blue",
+      "title": "Blue",
+      "artist": "Ann",
+      "songs": [
+       "yt:a0",
+       "yt:a1",
+       "yt:a3",
+       "yt:a2"
+      ],
+      "addedAt": 30,
+      "durationMs": 4000,
+      "source": "saved",
+      "releaseId": "MPREb_blue",
+      "year": null,
+      "thumbnail": "https://lh3.googleusercontent.com/blue"
+     },
+     {
+      "key": "saved:id\u001fMPREb_ghost",
+      "title": "Ghost",
+      "artist": "Unknown artist",
+      "songs": [
+       "yt:u1"
+      ],
+      "addedAt": 7,
+      "durationMs": 1000,
+      "source": "saved",
+      "releaseId": "MPREb_ghost",
+      "year": null,
+      "thumbnail": null
+     }
+    ]
+   }
+  },
+  {
+   "name": "both: a liked file in the folders is the folder's; ties by title, then key",
+   "device": [
+    {
+     "path": "/m/T/01.flac",
+     "title": "Here",
+     "artist": "Tia",
+     "album": "Tide",
+     "albumArtist": "",
+     "discNo": null,
+     "trackNo": null,
+     "year": null,
+     "modified": 1,
+     "durationMs": 60000
+    }
+   ],
+   "saved": [
+    {
+     "key": "file:/m/T/01.flac",
+     "title": "Title file:/m/T/01.flac",
+     "artist": "Tia",
+     "album": "Tide",
+     "albumId": null,
+     "thumbnail": null,
+     "addedAt": 999,
+     "durationMs": 1000
+    },
+    {
+     "key": "file:/old/gone.flac",
+     "title": "Title file:/old/gone.flac",
+     "artist": "Tia",
+     "album": "Tide",
+     "albumId": null,
+     "thumbnail": null,
+     "addedAt": 3,
+     "durationMs": 1000
+    },
+    {
+     "key": "file:/old/none.flac",
+     "title": "Title file:/old/none.flac",
+     "artist": "Tia",
+     "album": null,
+     "albumId": null,
+     "thumbnail": null,
+     "addedAt": 4,
+     "durationMs": 1000
+    },
+    {
+     "key": "yt:z",
+     "title": "Title yt:z",
+     "artist": "Zed",
+     "album": "apple",
+     "albumId": null,
+     "thumbnail": null,
+     "addedAt": 3,
+     "durationMs": 1000
+    },
+    {
+     "key": "yt:y",
+     "title": "Title yt:y",
+     "artist": "Yan",
+     "album": "Apple",
+     "albumId": "MPREb_apple",
+     "thumbnail": "https://i.ytimg.com/vi/y/hq.jpg",
+     "addedAt": 3,
+     "durationMs": 1000
+    }
+   ],
+   "expect": {
+    "withoutAlbum": 1,
+    "albums": [
+     {
+      "key": "device:a\u001ftia\u001ftide",
+      "title": "Tide",
+      "artist": "Tia",
+      "songs": [
+       "file:/m/T/01.flac"
+      ],
+      "addedAt": 1000,
+      "durationMs": 60000,
+      "source": "device",
+      "releaseId": null,
+      "year": null
+     },
+     {
+      "key": "saved:id\u001fMPREb_apple",
+      "title": "Apple",
+      "artist": "Yan",
+      "songs": [
+       "yt:y"
+      ],
+      "addedAt": 3,
+      "durationMs": 1000,
+      "source": "saved",
+      "releaseId": "MPREb_apple",
+      "year": null,
+      "thumbnail": "https://i.ytimg.com/vi/y/hq.jpg"
+     },
+     {
+      "key": "saved:t\u001fzed\u001fapple",
+      "title": "apple",
+      "artist": "Zed",
+      "songs": [
+       "yt:z"
+      ],
+      "addedAt": 3,
+      "durationMs": 1000,
+      "source": "saved",
+      "releaseId": null,
+      "year": null,
+      "thumbnail": null
+     },
+     {
+      "key": "saved:t\u001ftia\u001ftide",
+      "title": "Tide",
+      "artist": "Tia",
+      "songs": [
+       "file:/old/gone.flac"
+      ],
+      "addedAt": 3,
+      "durationMs": 1000,
+      "source": "saved",
+      "releaseId": null,
+      "year": null
+     }
+    ]
+   }
+  }
+ ]
+}

@@ -468,6 +468,29 @@ fn play_next_replaces_the_prefetch_target() {
 }
 
 #[test]
+fn several_songs_go_next_in_their_order_or_to_the_end_in_one_command() {
+    let (mut p, ids, _) = started(3);
+    p.engine(E::Audible { id: ids[0] });
+    p.engine(E::Prefetched { id: ids[1] });
+    let fx = p.command(Command::PlayAllNext(vec![tr("x"), tr("y")]));
+    assert!(has(&fx, |e| *e == Effect::CancelPrefetch));
+    p.command(Command::AddAllToQueue(vec![tr("z"), tr("w")]));
+    let keys: Vec<&str> = p
+        .queue()
+        .entries()
+        .iter()
+        .map(|e| e.track.key.as_str())
+        .collect();
+    assert_eq!(keys[1..3], [tr("x").key.as_str(), tr("y").key.as_str()]);
+    assert_eq!(
+        keys[keys.len() - 2..],
+        [tr("z").key.as_str(), tr("w").key.as_str()]
+    );
+    // Nothing to add changes nothing.
+    assert_eq!(p.command(Command::PlayAllNext(vec![])), vec![]);
+}
+
+#[test]
 fn shuffle_toggle_replans_the_prefetch() {
     let (mut p, ids, _) = started(8);
     p.engine(E::Audible { id: ids[0] });

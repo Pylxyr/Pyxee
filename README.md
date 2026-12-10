@@ -54,7 +54,7 @@ A gapless music player for Windows and Android (Linux is experimental) that play
 - **Your own music:** MP3, FLAC, Ogg, Opus, M4A, AAC and WAV from your folders, side by side with music online.
 - **Sound:** gapless playback, crossfade and automix, volume levelling, a 10-band equalizer, tempo and pitch.
 - **Lyrics:** synced line by line, or word by word when the lyrics have word timing.
-- **Library:** likes, playlists and history, kept on your own computer; import a playlist from a YouTube or Deezer link, from Spotify, or from a file.
+- **Library:** likes, playlists, albums and history, kept on your own computer; import a playlist from a YouTube or Deezer link, from Spotify, or from a file.
 - **Look:** themes, light and dark, colours taken from the cover, and an optional video behind Now Playing.
 - **Extras:** SponsorBlock, sleep timer, tray controls and mini player, Discord and Last.fm.
 
@@ -64,7 +64,7 @@ Discord, Last.fm, SponsorBlock, Spotify and the music video are off until you tu
 
 ### Windows
 
-Windows 10 (22H2) or 11. Download `Pyxee_0.9.4_x64-setup.exe` from the [latest release](https://github.com/Pylxyr/Pyxee/releases/latest) and run it, or use the portable zip from the same page (it keeps everything in a `data` folder beside it). Pyxee updates itself from **Settings** -> **Updates**.
+Windows 10 (22H2) or 11. Download `Pyxee_0.9.6_x64-setup.exe` from the [latest release](https://github.com/Pylxyr/Pyxee/releases/latest) and run it, or use the portable zip from the same page (it keeps everything in a `data` folder beside it). Pyxee updates itself from **Settings** -> **Updates**.
 
 > [!TIP]
 > The installer is not code-signed yet, so SmartScreen may warn you. Choose **More info**, then **Run anyway**.
@@ -89,7 +89,7 @@ cd ~/Pyxee/packaging/arch
 makepkg -sic
 ```
 
-The first build takes about half an hour. For Debian, Ubuntu, Fedora and others, and for updating, see **[Pyxee on Linux](docs/linux.md)**.
+The first build may take long. For Debian, Ubuntu, Fedora and others, and for updating, see **[Pyxee on Linux](docs/linux.md)**.
 
 ## Documentation
 

@@ -820,13 +820,7 @@ impl Engine {
     /// failure, and for logs) and the player's queue entry become that song.
     fn on_version(&mut self, id: EntryId, song: &TrackInfo) {
         let details = TrackDetails {
-            version: Some(Track {
-                key: song.key.clone(),
-                title: song.title.clone(),
-                artist: song.artist.clone(),
-                duration_ms: song.duration_ms,
-                thumbnail: song.thumbnail.clone(),
-            }),
+            version: Some(crate::dto::track_of(song)),
             ..TrackDetails::default()
         };
         if let Some(t) = self.known.get_mut(&id) {
@@ -1065,16 +1059,7 @@ impl Engine {
                 }
             }
             Work::Radio(Ok(found)) => {
-                let tracks = found
-                    .into_iter()
-                    .map(|t| Track {
-                        key: t.key,
-                        title: t.title,
-                        artist: t.artist,
-                        duration_ms: t.duration_ms,
-                        thumbnail: t.thumbnail,
-                    })
-                    .collect();
+                let tracks = found.iter().map(crate::dto::track_of).collect();
                 self.host.command(Command::AppendRadio(tracks));
             }
             Work::Radio(Err(e)) => {

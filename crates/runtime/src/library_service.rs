@@ -3,12 +3,15 @@
 
 use crate::dto::{
     AddResultDto, HistoryItemDto, HomeDto, LibrarySnapshotDto, PlaylistDto, PlaylistEntryDto,
-    PlaylistSnapshotDto, PlaylistSummaryDto, RemovedEntryDto, TrackDto,
+    PlaylistSnapshotDto, PlaylistSummaryDto, RankedDto, RemovedEntryDto, ReviewDto,
+    SavedReleaseDto, SmartListDto, SmartListIdDto, StretchDto, TrackDto,
 };
 use pyxee_core::Track;
-use pyxee_library::{HistoryItem, Library, PlaylistSnapshot, RemovedEntry};
+use pyxee_library::{HistoryItem, Library, PlaylistEntry, PlaylistSnapshot, RemovedEntry};
 
 const HOME_ITEMS: usize = 12;
+/// The most bounds a review takes (a year by weeks is 53 stretches).
+const REVIEW_BOUNDS_MAX: usize = 400;
 
 pub struct LibraryService {
     lib: Library,
@@ -27,6 +30,25 @@ fn err(e: pyxee_library::LibraryError) -> String {
 
 fn track(t: &Track) -> TrackDto {
     t.into()
+}
+
+fn release_dto(r: pyxee_library::SavedRelease) -> SavedReleaseDto {
+    SavedReleaseDto {
+        id: r.id,
+        title: r.title,
+        artist: r.artist,
+        subtitle: r.subtitle,
+        thumbnail: r.thumbnail,
+        saved_at: r.saved_at,
+    }
+}
+
+fn entry(e: &PlaylistEntry) -> PlaylistEntryDto {
+    PlaylistEntryDto {
+        entry_id: e.entry_id,
+        track: track(&e.track),
+        added_at: e.added_at,
+    }
 }
 
 fn tracks(list: &[TrackDto]) -> Vec<Track> {
@@ -83,6 +105,13 @@ impl LibraryService {
                 })
                 .collect(),
             history_count: self.lib.history_count().map_err(err)?,
+            saved_releases: self
+                .lib
+                .saved_releases()
+                .map_err(err)?
+                .into_iter()
+                .map(release_dto)
+                .collect(),
             error: self.error.clone(),
         })
     }
@@ -101,6 +130,20 @@ impl LibraryService {
         r
     }
 
+    /// Sets the album of the saved song `key`; whether it changed.
+    pub fn set_album(&mut self, key: &str, album: &pyxee_core::Album) -> Res<bool> {
+        let r = self.lib.set_album(key, album).map_err(err);
+        if matches!(r, Ok(true)) {
+            self.revision += 1;
+        }
+        r
+    }
+
+    /// The songs kept in the library (liked or in a playlist), newest first, with when each came in.
+    pub fn saved_songs(&self) -> Res<Vec<pyxee_library::SavedSong>> {
+        self.lib.saved_songs().map_err(err)
+    }
+
     pub fn set_liked(&mut self, t: &TrackDto, liked: bool, now: i64) -> Res<()> {
         let r = if liked {
             self.lib.like(&Track::from(t.clone()), now).map(drop)
@@ -113,6 +156,18 @@ impl LibraryService {
 
     pub fn liked(&self) -> Res<Vec<TrackDto>> {
         Ok(self.lib.liked().map_err(err)?.iter().map(track).collect())
+    }
+
+    /// The songs of a list kept offline (see `crate::offline`); `None` when it is a playlist that is gone.
+    pub fn offline_songs(&self, list: crate::offline::List) -> Res<Option<Vec<Track>>> {
+        match list {
+            crate::offline::List::Liked => self.lib.liked().map(Some).map_err(err),
+            crate::offline::List::Playlist(id) => match self.lib.playlist(id) {
+                Ok(p) => Ok(Some(p.entries.into_iter().map(|e| e.track).collect())),
+                Err(pyxee_library::LibraryError::NotFound(_)) => Ok(None),
+                Err(e) => Err(err(e)),
+            },
+        }
     }
 
     pub fn create_playlist(&mut self, name: &str, list: &[TrackDto], now: i64) -> Res<i64> {
@@ -135,6 +190,7 @@ impl LibraryService {
             .map(|a| AddResultDto {
                 added: a.added,
                 skipped: a.skipped,
+                versions: a.versions,
             })
             .map_err(err);
         self.changed(r)
@@ -149,7 +205,7 @@ impl LibraryService {
                 name: s.name,
                 created_at: s.created_at,
                 updated_at: s.updated_at,
-                tracks: s.tracks.iter().map(track).collect(),
+                entries: s.entries.iter().map(entry).collect(),
             })
             .map_err(err);
         self.changed(r)
@@ -161,7 +217,15 @@ impl LibraryService {
             name: s.name.clone(),
             created_at: s.created_at,
             updated_at: s.updated_at,
-            tracks: tracks(&s.tracks),
+            entries: s
+                .entries
+                .iter()
+                .map(|e| PlaylistEntry {
+                    entry_id: e.entry_id,
+                    track: e.track.clone().into(),
+                    added_at: e.added_at,
+                })
+                .collect(),
         };
         let r = self.lib.restore_playlist(&snap).map_err(err);
         self.changed(r)
@@ -174,14 +238,7 @@ impl LibraryService {
             name: p.name,
             created_at: p.created_at,
             updated_at: p.updated_at,
-            entries: p
-                .entries
-                .iter()
-                .map(|e| PlaylistEntryDto {
-                    entry_id: e.entry_id,
-                    track: track(&e.track),
-                })
-                .collect(),
+            entries: p.entries.iter().map(entry).collect(),
         })
     }
 
@@ -189,27 +246,51 @@ impl LibraryService {
         let r = self
             .lib
             .remove_entry(entry_id, now)
-            .map(|r| RemovedEntryDto {
-                playlist_id: r.playlist_id,
-                position: r.position,
-                track: track(&r.track),
-            })
+            .map(|r| removed_dto(&r))
             .map_err(err);
         self.changed(r)
     }
 
     pub fn restore_entry(&mut self, r: &RemovedEntryDto, now: i64) -> Res<i64> {
-        let removed = RemovedEntry {
-            playlist_id: r.playlist_id,
-            position: r.position,
-            track: r.track.clone().into(),
-        };
-        let res = self.lib.restore_entry(&removed, now).map_err(err);
+        let res = self.lib.restore_entry(&removed_entry(r), now).map_err(err);
         self.changed(res)
+    }
+
+    /// Removes the selected entries of a playlist together (one Undo puts them all back).
+    pub fn remove_entries(&mut self, entry_ids: &[i64], now: i64) -> Res<Vec<RemovedEntryDto>> {
+        let r = self
+            .lib
+            .remove_entries(entry_ids, now)
+            .map(|all| all.iter().map(removed_dto).collect())
+            .map_err(err);
+        self.changed(r)
+    }
+
+    pub fn restore_entries(&mut self, removed: &[RemovedEntryDto], now: i64) -> Res<Vec<i64>> {
+        let all: Vec<RemovedEntry> = removed.iter().map(removed_entry).collect();
+        let res = self.lib.restore_entries(&all, now).map_err(err);
+        self.changed(res)
+    }
+
+    /// The whole library, for a backup file.
+    pub fn backup(&self, now: i64) -> Res<pyxee_library::Backup> {
+        self.lib.backup(now).map_err(err)
+    }
+
+    /// Replaces the whole library with a backup (all or nothing).
+    pub fn restore(&mut self, backup: &pyxee_library::Backup) -> Res<()> {
+        let r = self.lib.restore(backup).map_err(err);
+        self.changed(r)
     }
 
     pub fn move_entry(&mut self, entry_id: i64, to: usize, now: i64) -> Res<()> {
         let r = self.lib.move_entry(entry_id, to, now).map_err(err);
+        self.changed(r)
+    }
+
+    /// Puts a playlist in the order given (a sort, or its Undo); returns the order it had.
+    pub fn set_playlist_order(&mut self, id: i64, entry_ids: &[i64], now: i64) -> Res<Vec<i64>> {
+        let r = self.lib.set_playlist_order(id, entry_ids, now).map_err(err);
         self.changed(r)
     }
 
@@ -285,6 +366,92 @@ impl LibraryService {
         self.changed(r)
     }
 
+    /// Keeps an album or playlist of `YouTube` Music in the library (as it was, `saved_at` included, for Undo); returns
+    /// whether it was not kept already. Only a playlist id is taken: the page opens its songs by it.
+    pub fn save_release(&mut self, r: &SavedReleaseDto) -> Res<bool> {
+        pyxee_sources::ytmusic::check_playlist_id(&r.id)
+            .map_err(|_| "That is not an album or playlist of YouTube Music.".to_string())?;
+        let saved = pyxee_library::SavedRelease {
+            id: r.id.clone(),
+            title: r.title.clone(),
+            artist: r.artist.clone(),
+            subtitle: r.subtitle.clone(),
+            thumbnail: r.thumbnail.clone(),
+            saved_at: r.saved_at,
+        };
+        let res = self.lib.save_release(&saved).map_err(err);
+        self.changed(res)
+    }
+
+    /// Takes a saved release out of the library and hands it back for Undo; `None` when it was not kept.
+    pub fn forget_release(&mut self, id: &str) -> Res<Option<SavedReleaseDto>> {
+        let res = self
+            .lib
+            .forget_release(id)
+            .map(|r| r.map(release_dto))
+            .map_err(err);
+        self.changed(res)
+    }
+
+    /// The history between the first and last of `bounds` (ascending, at most [`REVIEW_BOUNDS_MAX`]), by stretch.
+    pub fn review(&self, bounds: &[i64]) -> Res<ReviewDto> {
+        if bounds.len() > REVIEW_BOUNDS_MAX || bounds.windows(2).any(|w| w[0] >= w[1]) {
+            return Err("A review needs its dates in order.".into());
+        }
+        let r = self.lib.review(bounds).map_err(err)?;
+        let ranked = |v: &[pyxee_library::Ranked]| {
+            v.iter()
+                .map(|x| RankedDto {
+                    name: x.name.clone(),
+                    track: track(&x.track),
+                    plays: x.plays,
+                })
+                .collect()
+        };
+        Ok(ReviewDto {
+            plays: r.plays,
+            listened_ms: r.listened_ms,
+            songs: r.songs,
+            top_songs: ranked(&r.top_songs),
+            top_artists: ranked(&r.top_artists),
+            top_albums: ranked(&r.top_albums),
+            stretches: r
+                .stretches
+                .iter()
+                .map(|s| StretchDto {
+                    plays: s.plays,
+                    listened_ms: s.listened_ms,
+                })
+                .collect(),
+            first_play: r.first_play,
+        })
+    }
+
+    /// Every list made from the listener's own listening, in the order Library shows them.
+    pub fn smart_lists(&self, now: i64) -> Res<Vec<SmartListDto>> {
+        use pyxee_library::SmartList;
+        [
+            (SmartListIdDto::MostPlayed, SmartList::MostPlayed),
+            (SmartListIdDto::RecentlyAdded, SmartList::RecentlyAdded),
+            (SmartListIdDto::LikedUnplayed, SmartList::LikedUnplayed),
+            (SmartListIdDto::Forgotten, SmartList::Forgotten),
+        ]
+        .into_iter()
+        .map(|(id, which)| {
+            Ok(SmartListDto {
+                id,
+                tracks: self
+                    .lib
+                    .smart_list(which, now)
+                    .map_err(err)?
+                    .iter()
+                    .map(track)
+                    .collect(),
+            })
+        })
+        .collect()
+    }
+
     pub fn home(&self, now: i64) -> Res<HomeDto> {
         let h = self.lib.home(now, HOME_ITEMS).map_err(err)?;
         Ok(HomeDto {
@@ -292,6 +459,26 @@ impl LibraryService {
             recent: h.recent.iter().map(track).collect(),
             liked_count: h.liked_count,
         })
+    }
+}
+
+fn removed_dto(r: &RemovedEntry) -> RemovedEntryDto {
+    RemovedEntryDto {
+        playlist_id: r.playlist_id,
+        entry_id: r.entry_id,
+        position: r.position,
+        track: track(&r.track),
+        added_at: r.added_at,
+    }
+}
+
+fn removed_entry(r: &RemovedEntryDto) -> RemovedEntry {
+    RemovedEntry {
+        playlist_id: r.playlist_id,
+        entry_id: r.entry_id,
+        position: r.position,
+        track: r.track.clone().into(),
+        added_at: r.added_at,
     }
 }
 
@@ -306,6 +493,7 @@ mod tests {
             artist: "A".into(),
             duration_ms: Some(1000),
             thumbnail: None,
+            album: None,
         }
     }
     fn svc() -> LibraryService {
@@ -381,6 +569,64 @@ mod tests {
     }
 
     #[test]
+    fn a_saved_release_is_in_the_snapshot_and_comes_back_on_undo() {
+        let mut s = svc();
+        let r = SavedReleaseDto {
+            id: "OLAK5uy_abc".into(),
+            title: "OK Computer".into(),
+            artist: "Radiohead".into(),
+            subtitle: "Album".into(),
+            thumbnail: None,
+            saved_at: 5,
+        };
+        let before = s.snapshot().unwrap().revision;
+        assert!(s.save_release(&r).unwrap());
+        let snap = s.snapshot().unwrap();
+        assert_eq!(
+            (snap.saved_releases.clone(), snap.revision),
+            (vec![r.clone()], before + 1)
+        );
+        let gone = s.forget_release("OLAK5uy_abc").unwrap().unwrap();
+        assert_eq!(s.snapshot().unwrap().saved_releases, vec![]);
+        s.save_release(&gone).unwrap();
+        assert_eq!(s.snapshot().unwrap().saved_releases, vec![r.clone()]);
+        // Only a playlist id: anything else could not be opened again.
+        let bad = SavedReleaseDto {
+            id: "../x".into(),
+            ..r
+        };
+        assert!(s.save_release(&bad).is_err());
+    }
+
+    #[test]
+    fn a_review_wants_its_dates_in_order() {
+        let s = svc();
+        assert!(s.review(&[3, 2]).is_err());
+        assert!(s.review(&[1, 1]).is_err());
+        assert!(s.review(&vec![0; 401]).is_err());
+        let r = s.review(&[1, 2, 3]).unwrap();
+        assert_eq!((r.plays, r.stretches.len(), r.first_play), (0, 2, None));
+    }
+
+    #[test]
+    fn the_smart_lists_come_in_library_order() {
+        let mut s = svc();
+        s.set_liked(&t("a"), true, 1).unwrap();
+        let lists = s.smart_lists(2).unwrap();
+        let ids: Vec<_> = lists.iter().map(|l| l.id).collect();
+        assert_eq!(
+            ids,
+            [
+                SmartListIdDto::MostPlayed,
+                SmartListIdDto::RecentlyAdded,
+                SmartListIdDto::LikedUnplayed,
+                SmartListIdDto::Forgotten
+            ]
+        );
+        assert_eq!(lists[2].tracks.len(), 1);
+    }
+
+    #[test]
     fn adding_reports_how_many_were_new() {
         let mut s = svc();
         let id = s.create_playlist("Mix", &[t("a")], 1).unwrap();
@@ -388,7 +634,8 @@ mod tests {
             s.add_to_playlist(id, &[t("a"), t("b")], 2).unwrap(),
             AddResultDto {
                 added: 1,
-                skipped: 1
+                skipped: 1,
+                versions: vec![],
             }
         );
     }

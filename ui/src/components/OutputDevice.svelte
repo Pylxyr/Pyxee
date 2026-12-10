@@ -20,7 +20,7 @@
       label="Output device"
       value={list.selected ?? ''}
       options={[
-        { value: '', label: 'Follow the system default', sub: systemDefault ? `Now ${systemDefault}` : undefined },
+        { value: '', label: 'Automatic', sub: `Earphones first, else ${systemDefault ?? 'the system default'}` },
         ...list.devices.map((d) => ({ value: d.id, label: d.name, sub: d.isDefault ? 'System default' : undefined })),
         ...(missing ? [{ value: list.selected ?? '', label: 'The chosen device', sub: 'Not connected', disabled: true }] : []),
       ]}

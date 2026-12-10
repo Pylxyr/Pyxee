@@ -5,8 +5,10 @@
 //! crate) each build a [`Config`], call [`start`], and attach a [`Ui`] that receives typed [`UiEvent`]s as they happen.
 //! A CI check keeps this crate free of any `tauri*` dependency (`scripts/check_tauri_free.py`).
 
+pub mod albums;
 pub mod analyzer;
 pub mod api;
+pub mod artists;
 pub mod audio_cache;
 pub mod covers;
 pub mod dto;
@@ -33,9 +35,11 @@ where
 #[cfg(test)]
 mod engine_tests;
 pub mod leveling;
+pub mod library_backup;
 pub mod library_service;
 pub mod list_import;
 pub mod logging;
+pub mod offline;
 pub mod quality;
 pub mod recorder;
 pub mod runner;
@@ -172,6 +176,10 @@ pub fn start(config: Config) -> Arc<AppState> {
         .with_lyrics(config.lyrics_dir),
     );
     let analyzer = analyzer::Analyzer::new(config.analysis_dir);
+    // The lists kept offline, whose songs are downloaded in the background into the cache above.
+    let offline = Arc::new(offline::Offline::load(
+        data_dir.as_ref().map(|d| d.join("offline-lists.json")),
+    ));
     let (tx, rx) = mpsc::channel();
     let save_signal = Arc::new(session::SaveSignal::default());
     let state = Arc::new(AppState::new(state::Parts {
@@ -183,12 +191,14 @@ pub fn start(config: Config) -> Arc<AppState> {
         player,
         audio_cache,
         analyzer,
+        offline,
         engine: tx,
         session_path,
         save_signal: Arc::clone(&save_signal),
         ui: config.ui,
     }));
     runner::spawn(Arc::clone(&state), rx);
+    offline::spawn(&state);
     // The session is written here, off the thread that reports playback; a burst of requests (every pause, skip and
     // seek asks) becomes one write a moment later. Quitting saves on its own thread.
     {

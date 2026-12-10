@@ -115,6 +115,30 @@ function loadYtdlp(): boolean {
 }
 
 /** Whether the sidebar of a wide window is folded to its icons. Open unless the person folded it. */
+/** How Library's Artists are ordered. */
+export type ArtistSort = 'songs' | 'name' | 'added';
+const ARTIST_SORT_KEY = 'pyxee.artistSort';
+function loadArtistSort(): ArtistSort {
+  try {
+    const v = localStorage.getItem(ARTIST_SORT_KEY);
+    return v === 'name' || v === 'added' ? v : 'songs';
+  } catch {
+    return 'songs';
+  }
+}
+
+/** How Library's Albums are ordered. */
+export type AlbumSort = 'added' | 'title' | 'artist' | 'year';
+const ALBUM_SORT_KEY = 'pyxee.albumSort';
+function loadAlbumSort(): AlbumSort {
+  try {
+    const v = localStorage.getItem(ALBUM_SORT_KEY);
+    return v === 'title' || v === 'artist' || v === 'year' ? v : 'added';
+  } catch {
+    return 'added';
+  }
+}
+
 function loadSideCollapsed(): boolean {
   try {
     return localStorage.getItem(SIDE_KEY) === 'true';
@@ -259,6 +283,28 @@ class Prefs {
     this.sideCollapsed = on;
     try {
       localStorage.setItem(SIDE_KEY, String(on));
+      persist.touch();
+    } catch {
+      /* ignore */
+    }
+  }
+  /** How Library's Artists are ordered (its sort menu). */
+  artistSort = $state<ArtistSort>(loadArtistSort());
+  setArtistSort(v: ArtistSort) {
+    this.artistSort = v;
+    try {
+      localStorage.setItem(ARTIST_SORT_KEY, v);
+      persist.touch();
+    } catch {
+      /* ignore */
+    }
+  }
+  /** How Library's Albums are ordered (its sort menu). */
+  albumSort = $state<AlbumSort>(loadAlbumSort());
+  setAlbumSort(v: AlbumSort) {
+    this.albumSort = v;
+    try {
+      localStorage.setItem(ALBUM_SORT_KEY, v);
       persist.touch();
     } catch {
       /* ignore */

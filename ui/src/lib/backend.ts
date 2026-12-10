@@ -6,7 +6,7 @@ import type { AudioDevicesDto } from './bindings/AudioDevicesDto';
 import type { ImportedPlaylistDto } from './bindings/ImportedPlaylistDto';
 import type { VideoStreamDto } from './bindings/VideoStreamDto';
 import type { BackdropVideoDto } from './bindings/BackdropVideoDto';
-import type { ImportProgressDto } from './bindings/ImportProgressDto';
+import type { ProgressDto } from './bindings/ProgressDto';
 import type { ArtistDto } from './bindings/ArtistDto';
 import type { ExploreShelfDto } from './bindings/ExploreShelfDto';
 import type { GenreDto } from './bindings/GenreDto';
@@ -16,6 +16,7 @@ import type { SpotifyStatusDto } from './bindings/SpotifyStatusDto';
 import type { FilterInfoDto } from './bindings/FilterInfoDto';
 import type { HistoryItemDto } from './bindings/HistoryItemDto';
 import type { AudioCacheDto } from './bindings/AudioCacheDto';
+import type { OfflineDto } from './bindings/OfflineDto';
 import type { LocalLibraryDto } from './bindings/LocalLibraryDto';
 import type { LogInfoDto } from './bindings/LogInfoDto';
 import type { PerfReportDto } from './bindings/PerfReportDto';
@@ -32,11 +33,18 @@ import type { SleepStateDto } from './bindings/SleepStateDto';
 import type { NoticeDto } from './bindings/NoticeDto';
 import type { QualityDto } from './bindings/QualityDto';
 import type { ShapeDto } from './bindings/ShapeDto';
+import type { SmartListDto } from './bindings/SmartListDto';
+import type { ReviewDto } from './bindings/ReviewDto';
+import type { SavedReleaseDto } from './bindings/SavedReleaseDto';
 import type { HomeDto } from './bindings/HomeDto';
 import type { LibrarySnapshotDto } from './bindings/LibrarySnapshotDto';
 import type { PlaylistDto } from './bindings/PlaylistDto';
 import type { PlaylistSnapshotDto } from './bindings/PlaylistSnapshotDto';
 import type { RemovedEntryDto } from './bindings/RemovedEntryDto';
+import type { AlbumPageDto } from './bindings/AlbumPageDto';
+import type { AlbumsDto } from './bindings/AlbumsDto';
+import type { ArtistsDto } from './bindings/ArtistsDto';
+import type { BackupSummaryDto } from './bindings/BackupSummaryDto';
 import type { SearchErrorDto } from './bindings/SearchErrorDto';
 import type { SearchFilterDto } from './bindings/SearchFilterDto';
 import type { SearchResponseDto } from './bindings/SearchResponseDto';
@@ -59,15 +67,48 @@ export interface LibraryBackend {
   playlistGet(id: number): Promise<PlaylistDto>;
   playlistRemoveEntry(entryId: number): Promise<RemovedEntryDto>;
   playlistRestoreEntry(removed: RemovedEntryDto): Promise<number>;
+  /** Removes several entries together, in this order: all, or none when one is gone. */
+  playlistRemoveEntries(entryIds: number[]): Promise<RemovedEntryDto[]>;
+  /** Puts back what `playlistRemoveEntries` took away, each in its old place. */
+  playlistRestoreEntries(removed: RemovedEntryDto[]): Promise<number[]>;
   playlistMoveEntry(entryId: number, to: number): Promise<void>;
+  /** Puts a playlist in the order given (a sort, or its Undo); resolves to the order it had. */
+  playlistSetOrder(id: number, entryIds: number[]): Promise<number[]>;
   historyGet(limit: number): Promise<HistoryItemDto[]>;
   historyClear(): Promise<HistoryItemDto[]>;
   /** Gives every saved YouTube song the cover of the artist's own release, one song at a time (it can take a while). */
   libraryRefreshCovers(): Promise<CoverRefreshDto>;
+  /**
+   * Library's Albums: the albums of the songs on this device (from their tags) and of the saved songs (liked or in a
+   * playlist; YouTube names their album), the most recently added first.
+   */
+  libraryAlbums(): Promise<AlbumsDto>;
+  /**
+   * Library's Artists: the artists of the saved songs and of the songs on this device, each artist of a shared credit on
+   * its own, the one with the most songs first.
+   */
+  libraryArtists(): Promise<ArtistsDto>;
+  /** One album of `libraryAlbums` with its songs in playing order; null when it is gone from the library. */
+  libraryAlbum(key: string): Promise<AlbumPageDto | null>;
+  /**
+   * The playlist that plays an album whole (`OLAK5uy_...`, for the release page): read from the album's page when its id
+   * is known (`releaseId`, `MPREb_...`), else found with an albums search for `title` by `artist`. Null when neither
+   * finds it. Rejects with a `SearchErrorDto`.
+   */
+  albumPlaylist(title: string, artist: string, releaseId: string | null): Promise<string | null>;
   /** Forgets every play of one song and returns them, so Undo can restore them. */
   historyRemove(key: string): Promise<HistoryItemDto[]>;
   historyRestore(items: HistoryItemDto[]): Promise<void>;
   homeGet(): Promise<HomeDto>;
+  /** Library's lists made from the listener's own listening, worked out on this device (most played, recently added, ...). */
+  smartListsGet(): Promise<SmartListDto[]>;
+  /** "Your year in music": the history between the first and last of `bounds` (ascending ms), with each stretch's plays. */
+  reviewGet(bounds: number[]): Promise<ReviewDto>;
+  /** Saves an album or playlist of YouTube Music to the library; true when it was not saved already. */
+  releaseSave(release: { id: string; title: string; artist: string; subtitle: string; thumbnail: string | null }): Promise<boolean>;
+  /** Takes a saved release out of the library; resolves to it, for Undo (`releaseRestore`). */
+  releaseForget(id: string): Promise<SavedReleaseDto | null>;
+  releaseRestore(release: SavedReleaseDto): Promise<boolean>;
   /** Songs similar to `key` (for Explore). Rejects with a `SearchErrorDto` like `search` does. */
   relatedGet(key: string, count: number): Promise<TrackDto[]>;
   /** The genres and moods of YouTube Music's "Moods & genres" page. Rejects with a `SearchErrorDto`. */
@@ -104,7 +145,13 @@ export interface LibraryBackend {
   audioCacheGet(): Promise<AudioCacheDto>;
   /** 0 keeps nothing and empties the cache. */
   audioCacheSetLimit(limitMb: number): Promise<AudioCacheDto>;
+  /** Removes the songs kept because they played; the songs of the lists kept offline stay. */
   audioCacheClear(): Promise<AudioCacheDto>;
+  /** The lists kept offline (`liked`, `playlist:<id>`) and how far downloading their songs has got. */
+  offlineGet(): Promise<OfflineDto>;
+  /** Starts or stops keeping a list offline. A list let go keeps its songs until they make way like any played song. */
+  offlineKeep(list: string, keep: boolean): Promise<OfflineDto>;
+  onOffline(cb: (s: OfflineDto) => void): Promise<() => void>;
   /** Which of these songs (keys) have lost their file: moved, renamed, deleted, or on a drive that is not connected. */
   localMissing(keys: string[]): Promise<string[]>;
 }
@@ -157,7 +204,9 @@ export interface Backend extends LibraryBackend {
   /** Where a Pyxee or yt-dlp install is (downloading, verifying, testing, starting); only while one runs. */
   onUpdateProgress(cb: (p: UpdateProgressDto) => void): Promise<() => void>;
   /** How far the matching of an imported song list is (one event per listed song). */
-  onImportProgress(cb: (p: ImportProgressDto) => void): Promise<() => void>;
+  onImportProgress(cb: (p: ProgressDto) => void): Promise<() => void>;
+  /** How far Refresh covers is: songs checked of all (none at the start, then one event per song). */
+  onCoverProgress(cb: (p: ProgressDto) => void): Promise<() => void>;
   /** Messages for the listener that are not player state (a song was skipped, a stream was cut off). */
   onNotice(cb: (message: string) => void): Promise<() => void>;
   /** What audio a queue entry's stream carries (for example "Opus · 139 kbps"), sent when its stream has opened. */
@@ -182,6 +231,8 @@ export interface Backend extends LibraryBackend {
   sleepExtend(minutes: number): Promise<void>;
   sleepGet(): Promise<SleepStateDto>;
   onSleep(cb: (s: SleepStateDto) => void): Promise<() => void>;
+  /** The tray, System settings changed outside the window (the tray menu's "Always on top"). */
+  onShellSettings(cb: (s: ShellSettingsDto) => void): Promise<() => void>;
   shellGet(): Promise<ShellSettingsDto>;
   /** Saves the tray / start-with-Windows / toast settings; resolves to what is now in effect. */
   shellSet(settings: ShellSettingsDto): Promise<ShellSettingsDto>;
@@ -191,6 +242,19 @@ export interface Backend extends LibraryBackend {
   playlistExport(id: number): Promise<string | null>;
   /** Asks for a playlist file in the system's dialog and makes a new playlist of it. `null` when the dialog was closed. */
   playlistImport(): Promise<ImportedPlaylistDto | null>;
+  /**
+   * Settings > Library: saves the whole library (likes, playlists, saved albums, history) to a file chosen in the
+   * system's save dialog, suggested as `fileName`. Resolves to a note for the listener, or `null` when the dialog was closed.
+   */
+  libraryBackup(fileName: string): Promise<string | null>;
+  /** Asks for a backup file and says what it holds; nothing changes yet. `null` when the dialog was closed. */
+  libraryRestorePick(): Promise<BackupSummaryDto | null>;
+  /** Lets the chosen backup go. */
+  libraryRestoreCancel(): Promise<void>;
+  /** Replaces the library with the chosen backup (a copy of the library as it was is kept first). */
+  libraryRestoreApply(): Promise<BackupSummaryDto>;
+  /** Puts back the library the last restore replaced. */
+  libraryRestoreUndo(): Promise<void>;
   /** Makes a new playlist of the public YouTube, YouTube Music or Deezer playlist a pasted link names (a Deezer one is matched song by song on YouTube Music, reported like a song list's import). */
   playlistImportLink(link: string): Promise<ImportedPlaylistDto>;
   /** The video file chosen for behind Now Playing, if any (Settings > Layout). */
@@ -253,7 +317,10 @@ export const QUALITY_EVENT = 'stream-quality';
 export const SHAPE_EVENT = 'song-shape';
 export const UPDATE_PROGRESS_EVENT = 'update-progress';
 export const IMPORT_PROGRESS_EVENT = 'import-progress';
+export const COVER_PROGRESS_EVENT = 'cover-progress';
 export const SLEEP_EVENT = 'sleep-state';
+export const SHELL_EVENT = 'shell-settings';
+export const OFFLINE_EVENT = 'offline-changed';
 
 /** Error text from a rejected call: Rust sends plain strings; anything else gets a generic sentence. */
 /**
@@ -307,7 +374,8 @@ export async function tauriBackend(): Promise<Backend> {
     updateCheckYtdlp: () => invoke<YtdlpUpdateDto>('update_check_ytdlp'),
     updateInstallYtdlp: () => invoke<string>('update_install_ytdlp'),
     onUpdateProgress: async (cb) => listen<UpdateProgressDto>(UPDATE_PROGRESS_EVENT, (e) => cb(e.payload)),
-    onImportProgress: async (cb) => listen<ImportProgressDto>(IMPORT_PROGRESS_EVENT, (e) => cb(e.payload)),
+    onImportProgress: async (cb) => listen<ProgressDto>(IMPORT_PROGRESS_EVENT, (e) => cb(e.payload)),
+    onCoverProgress: async (cb) => listen<ProgressDto>(COVER_PROGRESS_EVENT, (e) => cb(e.payload)),
     onNotice: async (cb) => listen<NoticeDto>(NOTICE_EVENT, (e) => cb(e.payload.message)),
     onQuality: async (cb) => listen<QualityDto>(QUALITY_EVENT, (e) => cb(e.payload)),
     onShape: async (cb) => listen<ShapeDto>(SHAPE_EVENT, (e) => cb(e.payload)),
@@ -326,13 +394,25 @@ export async function tauriBackend(): Promise<Backend> {
     playlistGet: (id) => invoke<PlaylistDto>('playlist_get', { id }),
     playlistRemoveEntry: (entryId) => invoke<RemovedEntryDto>('playlist_remove_entry', { entryId }),
     playlistRestoreEntry: (removed) => invoke<number>('playlist_restore_entry', { removed }),
+    playlistRemoveEntries: (entryIds) => invoke<RemovedEntryDto[]>('playlist_remove_entries', { entryIds }),
+    playlistRestoreEntries: (removed) => invoke<number[]>('playlist_restore_entries', { removed }),
     playlistMoveEntry: (entryId, to) => invoke<void>('playlist_move_entry', { entryId, to }),
+    playlistSetOrder: (id, entryIds) => invoke<number[]>('playlist_set_order', { id, entryIds }),
     historyGet: (limit) => invoke<HistoryItemDto[]>('history_get', { limit }),
     historyClear: () => invoke<HistoryItemDto[]>('history_clear'),
     libraryRefreshCovers: () => invoke<CoverRefreshDto>('library_refresh_covers'),
+    libraryAlbums: () => invoke<AlbumsDto>('library_albums'),
+    libraryArtists: () => invoke<ArtistsDto>('library_artists'),
+    libraryAlbum: (key) => invoke<AlbumPageDto | null>('library_album', { key }),
+    albumPlaylist: (title, artist, releaseId) => invoke<string | null>('album_playlist', { title, artist, releaseId }),
     historyRemove: (key) => invoke<HistoryItemDto[]>('history_remove', { key }),
     historyRestore: (items) => invoke<void>('history_restore', { items }),
     homeGet: () => invoke<HomeDto>('home_get'),
+    smartListsGet: () => invoke<SmartListDto[]>('smart_lists_get'),
+    reviewGet: (bounds) => invoke<ReviewDto>('review_get', { bounds }),
+    releaseSave: (r) => invoke<boolean>('release_save', { id: r.id, title: r.title, artist: r.artist, subtitle: r.subtitle, thumbnail: r.thumbnail }),
+    releaseForget: (id) => invoke<SavedReleaseDto | null>('release_forget', { id }),
+    releaseRestore: (release) => invoke<boolean>('release_restore', { release }),
     relatedGet: (key, count) => invoke<TrackDto[]>('related_get', { key, count }),
     genresGet: () => invoke<GenreDto[]>('genres_get'),
     genreGet: (params) => invoke<ExploreShelfDto[]>('genre_get', { params }),
@@ -350,6 +430,9 @@ export async function tauriBackend(): Promise<Backend> {
     audioCacheGet: () => invoke<AudioCacheDto>('audio_cache_get'),
     audioCacheSetLimit: (limitMb) => invoke<AudioCacheDto>('audio_cache_set_limit', { limitMb }),
     audioCacheClear: () => invoke<AudioCacheDto>('audio_cache_clear'),
+    offlineGet: () => invoke<OfflineDto>('offline_get'),
+    offlineKeep: (list, keep) => invoke<OfflineDto>('offline_keep', { list, keep }),
+    onOffline: async (cb) => listen<OfflineDto>(OFFLINE_EVENT, (e) => cb(e.payload)),
     localMissing: (keys) => invoke<string[]>('local_missing', { keys }),
     devCatalog: () => invoke<TrackDto[]>('dev_catalog'),
     coverBytes: (url) => invoke<ArrayBuffer>('cover_bytes', { url }),
@@ -362,6 +445,7 @@ export async function tauriBackend(): Promise<Backend> {
     sleepExtend: (minutes) => invoke<void>('sleep_extend', { minutes }),
     sleepGet: () => invoke<SleepStateDto>('sleep_get'),
     onSleep: async (cb) => listen<SleepStateDto>(SLEEP_EVENT, (e) => cb(e.payload)),
+    onShellSettings: async (cb) => listen<ShellSettingsDto>(SHELL_EVENT, (e) => cb(e.payload)),
     spotifyStatus: () => invoke<SpotifyStatusDto>('spotify_status'),
     spotifyConnect: (clientId) => invoke<SpotifyStatusDto>('spotify_connect', { clientId }),
     spotifyDisconnect: () => invoke<SpotifyStatusDto>('spotify_disconnect'),
@@ -378,6 +462,11 @@ export async function tauriBackend(): Promise<Backend> {
     lastfmClear: () => invoke<ShellSettingsDto>('lastfm_clear'),
     linkTrack: (key) => invoke<TrackDto>('link_track', { key }),
     playlistExport: (id) => invoke<string | null>('playlist_export', { id }),
+    libraryBackup: (fileName) => invoke<string | null>('library_backup', { fileName }),
+    libraryRestorePick: () => invoke<BackupSummaryDto | null>('library_restore_pick'),
+    libraryRestoreCancel: () => invoke<void>('library_restore_cancel'),
+    libraryRestoreApply: () => invoke<BackupSummaryDto>('library_restore_apply'),
+    libraryRestoreUndo: () => invoke<void>('library_restore_undo'),
     playlistImport: () => invoke<ImportedPlaylistDto | null>('playlist_import'),
     playlistImportLink: (link) => invoke<ImportedPlaylistDto>('playlist_import_link', { link }),
     backdropVideoGet: () => invoke<BackdropVideoDto | null>('backdrop_video_get'),

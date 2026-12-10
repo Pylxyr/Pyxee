@@ -1,5 +1,5 @@
-use pyxee_core::Track;
-use pyxee_library::{HistoryItem, Library, LibraryError, MAX_NAME_LEN};
+use pyxee_core::{Album, Track};
+use pyxee_library::{HistoryItem, Library, LibraryError, MAX_NAME_LEN, SmartList};
 
 const DAY: i64 = 24 * 60 * 60 * 1000;
 
@@ -252,6 +252,35 @@ fn removing_an_entry_closes_the_gap_and_undo_puts_it_back_in_place() {
 }
 
 #[test]
+fn several_entries_go_together_all_or_none_and_undo_puts_each_back_in_place() {
+    let mut l = lib();
+    let id = l
+        .create_playlist("P", &[t("a"), t("b"), t("c"), t("d"), t("e")], 1)
+        .unwrap();
+    let ids: Vec<i64> = l
+        .playlist(id)
+        .unwrap()
+        .entries
+        .iter()
+        .map(|e| e.entry_id)
+        .collect();
+    let removed = l.remove_entries(&[ids[3], ids[1], ids[4]], 2).unwrap();
+    assert_eq!(titles(&l, id), ["Title a", "Title c"]);
+    let back = l.restore_entries(&removed, 3).unwrap();
+    assert_eq!(back, [ids[3], ids[1], ids[4]]);
+    assert_eq!(
+        titles(&l, id),
+        ["Title a", "Title b", "Title c", "Title d", "Title e"]
+    );
+    // One that is gone fails them all: nothing is removed.
+    assert!(matches!(
+        l.remove_entries(&[ids[0], 123_456], 4),
+        Err(LibraryError::NotFound(_))
+    ));
+    assert_eq!(titles(&l, id).len(), 5);
+}
+
+#[test]
 fn restoring_an_entry_clamps_if_the_playlist_shrank_meanwhile() {
     let mut l = lib();
     let id = l
@@ -291,6 +320,92 @@ fn moving_entries_matches_dragging_in_a_list() {
     assert_eq!(titles(&l, id), ["Title d", "Title b", "Title c", "Title a"]);
     l.move_entry(e(&l, 0), 99, 5).unwrap(); // clamped to the end
     assert_eq!(titles(&l, id), ["Title b", "Title c", "Title a", "Title d"]);
+}
+
+#[test]
+fn entries_keep_when_they_were_added_and_undo_gives_back_their_ids_and_times() {
+    let mut l = lib();
+    let id = l.create_playlist("P", &[t("a"), t("b")], 10).unwrap();
+    l.add_to_playlist(id, &[t("c")], 20).unwrap();
+    let before = l.playlist(id).unwrap().entries;
+    let added: Vec<_> = before.iter().map(|e| e.added_at).collect();
+    assert_eq!(added, [Some(10), Some(10), Some(20)]);
+    // A removed entry comes back as itself.
+    let removed = l.remove_entry(before[1].entry_id, 30).unwrap();
+    l.restore_entry(&removed, 31).unwrap();
+    assert_eq!(l.playlist(id).unwrap().entries, before);
+    // So does a deleted playlist.
+    let snap = l.delete_playlist(id).unwrap();
+    l.restore_playlist(&snap).unwrap();
+    assert_eq!(l.playlist(id).unwrap().entries, before);
+    // A song first put in a playlist came into the library then.
+    let saved = l.saved_songs().unwrap();
+    assert_eq!(saved[0].track.key, "yt:c");
+    assert_eq!(saved[0].added_at, 20);
+}
+
+#[test]
+fn an_entry_id_taken_meanwhile_is_not_reused_on_undo() {
+    let mut l = lib();
+    let id = l.create_playlist("P", &[t("a")], 1).unwrap();
+    let a = l.playlist(id).unwrap().entries[0].clone();
+    let removed = l.remove_entry(a.entry_id, 2).unwrap();
+    l.restore_entry(&removed, 3).unwrap();
+    // Undo pressed twice: the second copy gets an id of its own.
+    let again = l.restore_entry(&removed, 4).unwrap();
+    assert_ne!(again, a.entry_id);
+    assert_eq!(titles(&l, id), ["Title a", "Title a"]);
+}
+
+#[test]
+fn a_playlist_takes_a_new_order_and_gives_back_the_old_one() {
+    let mut l = lib();
+    let id = l
+        .create_playlist("P", &[t("a"), t("b"), t("c"), t("d")], 1)
+        .unwrap();
+    let ids: Vec<i64> = l
+        .playlist(id)
+        .unwrap()
+        .entries
+        .iter()
+        .map(|e| e.entry_id)
+        .collect();
+    let old = l
+        .set_playlist_order(id, &[ids[3], ids[1], 999, ids[3], ids[0]], 2)
+        .unwrap();
+    assert_eq!(old, ids);
+    // Unknown and repeated ids are passed over; the one left out follows.
+    assert_eq!(titles(&l, id), ["Title d", "Title b", "Title a", "Title c"]);
+    assert_eq!(l.playlist(id).unwrap().updated_at, 2);
+    l.set_playlist_order(id, &old, 3).unwrap();
+    assert_eq!(titles(&l, id), ["Title a", "Title b", "Title c", "Title d"]);
+    // Positions stay usable for the edits that rely on them.
+    let d = l.playlist(id).unwrap().entries[3].entry_id;
+    l.move_entry(d, 0, 4).unwrap();
+    assert_eq!(titles(&l, id), ["Title d", "Title a", "Title b", "Title c"]);
+    assert!(matches!(
+        l.set_playlist_order(999, &[], 5),
+        Err(LibraryError::NotFound(_))
+    ));
+}
+
+#[test]
+fn adding_another_version_of_a_song_is_named_but_still_added() {
+    let mut l = lib();
+    let song = Track::new("yt:song", "A Thousand Miles", "Vanessa Carlton");
+    let id = l.create_playlist("P", &[song], 1).unwrap();
+    let video = Track::new(
+        "yt:video",
+        "Vanessa Carlton - A Thousand Miles (Official Video)",
+        "VanessaCarltonVEVO",
+    );
+    let live = Track::new("yt:live", "A Thousand Miles (Live)", "Vanessa Carlton");
+    let r = l.add_to_playlist(id, &[video.clone(), live], 2).unwrap();
+    assert_eq!(r.added, 2);
+    assert_eq!(r.versions, std::slice::from_ref(&video.title));
+    // The same listing again is a repeat, not a version.
+    let r = l.add_to_playlist(id, &[video], 3).unwrap();
+    assert_eq!((r.added, r.skipped, r.versions.len()), (0, 1, 0));
 }
 
 #[test]
@@ -385,6 +500,151 @@ fn removing_one_song_from_history_forgets_all_its_plays_and_can_be_undone() {
 }
 
 // ----------------------------------------------------------------- home
+// ---------------------------------------------------------------- made from your listening
+#[test]
+fn smart_lists_come_from_the_library_and_the_history() {
+    let mut l = lib();
+    let now = 400 * DAY;
+    // a: played 3 times long ago; b: played twice lately; c: once; d: liked, never played; e: in a playlist.
+    for at in [1, 2, 3] {
+        l.record_play(&t("a"), at * DAY).unwrap();
+    }
+    l.record_play(&t("b"), now - DAY).unwrap();
+    l.record_play(&t("b"), now - 2 * DAY).unwrap();
+    l.record_play(&t("c"), now - DAY).unwrap();
+    l.like(&t("a"), 10 * DAY).unwrap();
+    l.like(&t("d"), 20 * DAY).unwrap();
+    l.create_playlist("P", &[t("e")], 30 * DAY).unwrap();
+    let list = |l: &Library, which| names(&l.smart_list(which, now).unwrap());
+    assert_eq!(list(&l, SmartList::MostPlayed), ["Title a", "Title b"]);
+    assert_eq!(list(&l, SmartList::Forgotten), ["Title a"]);
+    assert_eq!(list(&l, SmartList::LikedUnplayed), ["Title d"]);
+    assert_eq!(
+        list(&l, SmartList::RecentlyAdded),
+        ["Title e", "Title d", "Title a"]
+    );
+    // Played again: no longer forgotten, and no longer unplayed.
+    l.record_play(&t("a"), now).unwrap();
+    l.record_play(&t("d"), now).unwrap();
+    assert_eq!(list(&l, SmartList::Forgotten), Vec::<String>::new());
+    assert_eq!(list(&l, SmartList::LikedUnplayed), Vec::<String>::new());
+    assert_eq!(list(&l, SmartList::MostPlayed)[0], "Title a");
+}
+
+#[test]
+fn a_review_ranks_songs_artists_and_albums_and_counts_each_month() {
+    let mut l = lib();
+    let song = |n: &str, artist: &str, album: Option<&str>| {
+        let mut x = t(n);
+        x.artist = artist.into();
+        x.album = album.map(|a| Album {
+            title: a.into(),
+            id: None,
+        });
+        x
+    };
+    let a1 = song("a1", "Ann", Some("Blue"));
+    let a2 = song("a2", "ann", Some("Blue"));
+    let b1 = song("b1", "Bob", None);
+    let u1 = song("u1", "Unknown artist", Some("Ghost"));
+    // Bounds: three "months" of 10 days each, from day 10 to day 40.
+    let bounds = [10 * DAY, 20 * DAY, 30 * DAY, 40 * DAY];
+    l.record_play(&a1, 5 * DAY).unwrap(); // before the span
+    for (track, day) in [
+        (&b1, 11),
+        (&a1, 12),
+        (&a2, 13),
+        (&a2, 21),
+        (&a2, 22),
+        (&u1, 35),
+    ] {
+        l.record_play(track, day * DAY).unwrap();
+    }
+    l.record_play(&b1, 40 * DAY).unwrap(); // the end is not in it
+    let r = l.review(&bounds).unwrap();
+    assert_eq!((r.plays, r.songs, r.listened_ms), (6, 4, 6 * 200_000));
+    assert_eq!(r.first_play, Some(5 * DAY));
+    let months: Vec<usize> = r.stretches.iter().map(|s| s.plays).collect();
+    assert_eq!(months, [3, 2, 1]);
+    let ranked = |v: &[pyxee_library::Ranked]| -> Vec<(String, usize, String)> {
+        v.iter()
+            .map(|x| (x.name.clone(), x.plays, x.track.key.clone()))
+            .collect()
+    };
+    assert_eq!(
+        ranked(&r.top_songs),
+        [
+            ("Title a2".into(), 3, "yt:a2".into()),
+            ("Title b1".into(), 1, "yt:b1".into()),
+            ("Title a1".into(), 1, "yt:a1".into()),
+            ("Title u1".into(), 1, "yt:u1".into()),
+        ]
+    );
+    // "Ann" and "ann" are one artist, shown as first heard, with her most played song; an unknown artist ranks nowhere.
+    assert_eq!(
+        ranked(&r.top_artists),
+        [
+            ("Ann".into(), 4, "yt:a2".into()),
+            ("Bob".into(), 1, "yt:b1".into())
+        ]
+    );
+    // An album is the same title by the same artist; a song with no album is in none.
+    assert_eq!(
+        ranked(&r.top_albums),
+        [
+            ("Blue".into(), 4, "yt:a2".into()),
+            ("Ghost".into(), 1, "yt:u1".into())
+        ]
+    );
+    assert_eq!(l.review(&[]).unwrap(), pyxee_library::Review::default());
+}
+
+// ---------------------------------------------------------------- saved releases
+fn release(id: &str, title: &str, at: i64) -> pyxee_library::SavedRelease {
+    pyxee_library::SavedRelease {
+        id: id.into(),
+        title: title.into(),
+        artist: "Radiohead".into(),
+        subtitle: "Album · 1997".into(),
+        thumbnail: Some(format!("https://img/{id}.jpg")),
+        saved_at: at,
+    }
+}
+
+#[test]
+fn a_release_is_saved_once_listed_newest_first_and_undo_brings_it_back_as_it_was() {
+    let mut l = lib();
+    assert!(
+        l.save_release(&release("OLAK5uy_ok", "OK Computer", 10))
+            .unwrap()
+    );
+    assert!(l.save_release(&release("PLmix", "Mix", 20)).unwrap());
+    // Saved again with a new title and no cover: the title changes, the cover and the first time stay.
+    let mut again = release("OLAK5uy_ok", "OK Computer OKNOTOK", 30);
+    again.thumbnail = None;
+    assert!(!l.save_release(&again).unwrap());
+    let saved = l.saved_releases().unwrap();
+    let shown: Vec<_> = saved
+        .iter()
+        .map(|r| (r.title.as_str(), r.saved_at))
+        .collect();
+    assert_eq!(shown, [("Mix", 20), ("OK Computer OKNOTOK", 10)]);
+    assert_eq!(
+        saved[1].thumbnail.as_deref(),
+        Some("https://img/OLAK5uy_ok.jpg")
+    );
+    let gone = l.forget_release("OLAK5uy_ok").unwrap().unwrap();
+    assert_eq!(l.saved_releases().unwrap().len(), 1);
+    assert_eq!(l.forget_release("OLAK5uy_ok").unwrap(), None);
+    l.save_release(&gone).unwrap();
+    assert_eq!(l.saved_releases().unwrap()[1], gone);
+    // Nothing nameless; long text is cut.
+    assert!(l.save_release(&release("PLx", "  ", 1)).is_err());
+    l.save_release(&release("PLlong", &"x".repeat(400), 40))
+        .unwrap();
+    assert_eq!(l.saved_releases().unwrap()[0].title.chars().count(), 300);
+}
+
 #[test]
 fn quick_picks_favour_often_played_and_liked_songs_and_ignore_the_rest() {
     let mut l = lib();
@@ -545,7 +805,12 @@ fn a_version_1_library_gains_the_history_index_and_keeps_its_data() {
     {
         // Take it back to what a 0.4.7 build wrote: version 1 and no index.
         let raw = rusqlite::Connection::open(&path).unwrap();
-        raw.execute_batch("DROP INDEX idx_history_track;").unwrap();
+        raw.execute_batch(
+            "DROP INDEX idx_history_track;
+             ALTER TABLE tracks DROP COLUMN album; ALTER TABLE tracks DROP COLUMN album_id;
+             ALTER TABLE playlist_entries DROP COLUMN added_at; DROP TABLE saved_releases;",
+        )
+        .unwrap();
         raw.pragma_update(None, "user_version", 1).unwrap();
     }
     let l = Library::open(&path).unwrap();
@@ -555,7 +820,7 @@ fn a_version_1_library_gains_the_history_index_and_keeps_its_data() {
     let v: i64 = raw
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(v, 2);
+    assert_eq!(v, 5);
     let n: i64 = raw
         .query_row(
             "SELECT COUNT(*) FROM sqlite_master WHERE name = 'idx_history_track'",
@@ -622,4 +887,289 @@ fn opening_the_library_forgets_songs_nothing_refers_to_and_keeps_the_rest() {
     assert_eq!(titles(&path).len(), 4);
     drop(lib);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+fn on(t: Track, title: &str, id: Option<&str>) -> Track {
+    Track {
+        album: Some(Album {
+            title: title.into(),
+            id: id.map(str::to_string),
+        }),
+        ..t
+    }
+}
+
+#[test]
+fn a_version_2_library_gains_albums_and_keeps_its_songs() {
+    let dir = std::env::temp_dir().join(format!("pyxee-lib-v2-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("library.db");
+    {
+        let mut l = Library::open(&path).unwrap();
+        l.like(&t("a"), 5).unwrap();
+    }
+    {
+        // What 0.9.4 wrote: version 2, no album columns.
+        let raw = rusqlite::Connection::open(&path).unwrap();
+        raw.execute_batch(
+            "ALTER TABLE tracks DROP COLUMN album; ALTER TABLE tracks DROP COLUMN album_id;
+             ALTER TABLE playlist_entries DROP COLUMN added_at; DROP TABLE saved_releases;",
+        )
+        .unwrap();
+        raw.pragma_update(None, "user_version", 2).unwrap();
+    }
+    let mut l = Library::open(&path).unwrap();
+    let liked = l.liked().unwrap();
+    assert_eq!(names(&liked), ["Title a"], "nothing is lost");
+    assert_eq!(liked[0].album, None, "an old song has no album yet");
+    assert!(
+        l.set_album(
+            "yt:a",
+            &Album {
+                title: "First".into(),
+                id: Some("MPREb_1".into())
+            }
+        )
+        .unwrap()
+    );
+    assert_eq!(
+        l.liked().unwrap()[0]
+            .album
+            .as_ref()
+            .map(|a| a.title.as_str()),
+        Some("First")
+    );
+    drop(l);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_songs_album_is_kept_and_only_replaced_by_another_named_one() {
+    let mut l = lib();
+    l.like(&on(t("a"), "Kid A", Some("MPREb_kida")), 1).unwrap();
+    // Listed again without its album (a radio row, a video): the album stays.
+    l.record_play(&t("a"), 2).unwrap();
+    let a = l.liked().unwrap()[0].album.clone().unwrap();
+    assert_eq!(
+        (a.title.as_str(), a.id.as_deref()),
+        ("Kid A", Some("MPREb_kida"))
+    );
+    // Listed with another album (the song version's release): both title and id move together.
+    l.record_play(&on(t("a"), "Kid A Mnesia", None), 3).unwrap();
+    let a = l.liked().unwrap()[0].album.clone().unwrap();
+    assert_eq!((a.title.as_str(), a.id.as_deref()), ("Kid A Mnesia", None));
+    // A blank title is no album.
+    l.record_play(&on(t("a"), "  ", Some("MPREb_x")), 4)
+        .unwrap();
+    assert_eq!(
+        l.liked().unwrap()[0].album.as_ref().unwrap().title,
+        "Kid A Mnesia"
+    );
+    assert!(
+        !l.set_album(
+            "yt:a",
+            &Album {
+                title: " ".into(),
+                id: None
+            }
+        )
+        .unwrap()
+    );
+    assert!(
+        !l.set_album(
+            "yt:nobody",
+            &Album {
+                title: "X".into(),
+                id: None
+            }
+        )
+        .unwrap()
+    );
+}
+
+#[test]
+fn refreshing_a_song_learns_its_album_but_never_forgets_one() {
+    let mut l = lib();
+    l.like(&t("a"), 1).unwrap();
+    assert!(
+        l.refresh_track(&on(t("a"), "Amnesiac", Some("MPREb_am")))
+            .unwrap()
+    );
+    assert!(
+        !l.refresh_track(&on(t("a"), "Amnesiac", Some("MPREb_am")))
+            .unwrap(),
+        "nothing new"
+    );
+    assert!(
+        !l.refresh_track(&t("a")).unwrap(),
+        "no album named: the stored one stays"
+    );
+    assert_eq!(
+        l.liked().unwrap()[0].album.as_ref().unwrap().id.as_deref(),
+        Some("MPREb_am")
+    );
+}
+
+#[test]
+fn saved_songs_are_the_liked_and_playlisted_ones_newest_first() {
+    let mut l = lib();
+    l.like(&t("liked"), 300).unwrap();
+    l.create_playlist("Road", &[t("listed"), t("liked")], 100)
+        .unwrap();
+    l.create_playlist("Later", &[t("listed")], 200).unwrap();
+    l.record_play(&t("played"), 400).unwrap();
+    let saved = l.saved_songs().unwrap();
+    let got: Vec<(&str, i64)> = saved
+        .iter()
+        .map(|s| (s.track.key.as_str(), s.added_at))
+        .collect();
+    // Liked: when it was liked. In playlists only: when the first playlist holding it was made. Only played: absent.
+    assert_eq!(got, [("yt:liked", 300), ("yt:listed", 100)]);
+}
+
+// ---------------------------------------------------------------- backup
+
+fn filled() -> Library {
+    let mut l = lib();
+    let mut with_album = t("a");
+    with_album.album = Some(Album {
+        title: "OK Computer".into(),
+        id: Some("MPREb_ok".into()),
+    });
+    l.like(&with_album, 10).unwrap();
+    l.like(&t("b"), 20).unwrap();
+    let id = l.create_playlist("Road", &[t("c"), t("a")], 30).unwrap();
+    l.create_playlist("Empty", &[], 31).unwrap();
+    l.add_to_playlist(id, &[t("d")], 40).unwrap();
+    l.record_play(&t("b"), 50).unwrap();
+    l.record_play(&t("b"), 60).unwrap();
+    l.record_play(&t("e"), 70).unwrap();
+    l.save_release(&release("OLAK5uy_x", "Kid A", 80)).unwrap();
+    l
+}
+
+#[test]
+fn a_backup_restored_elsewhere_is_the_same_library() {
+    let from = filled();
+    let backup = from.backup(1_000).unwrap();
+    let s = backup.summary();
+    assert_eq!(
+        (
+            s.made_at,
+            s.likes,
+            s.playlists,
+            s.playlist_songs,
+            s.plays,
+            s.saved_releases
+        ),
+        (1_000, 2, 2, 3, 3, 1)
+    );
+    // Through its file, as it travels.
+    let read = pyxee_library::Backup::from_json(&backup.to_json()).unwrap();
+    assert_eq!(read, backup);
+
+    let mut to = lib();
+    to.like(&t("z"), 5).unwrap();
+    to.create_playlist("Old", &[t("z")], 6).unwrap();
+    to.restore(&read).unwrap();
+    let again = to.backup(1_000).unwrap();
+    assert_eq!(again, backup);
+    // What the pages read agrees: the likes, the playlists in order with their songs, the albums, the history.
+    assert_eq!(to.liked_keys().unwrap(), from.liked_keys().unwrap());
+    let names: Vec<String> = to
+        .playlists()
+        .unwrap()
+        .into_iter()
+        .map(|p| p.name)
+        .collect();
+    assert_eq!(names.len(), 2);
+    assert!(names.contains(&"Road".to_string()) && names.contains(&"Empty".to_string()));
+    assert_eq!(to.history(10).unwrap().len(), 3);
+    assert_eq!(to.saved_releases().unwrap()[0].title, "Kid A");
+}
+
+#[test]
+fn a_backup_that_does_not_hold_together_changes_nothing() {
+    let mut l = filled();
+    let before = l.backup(1).unwrap();
+    let mut bad = before.clone();
+    bad.likes.push(pyxee_library::BackupLike {
+        key: "yt:nowhere".into(),
+        liked_at: 1,
+    });
+    let e = l.restore(&bad).unwrap_err().to_string();
+    assert!(
+        e.contains("a like names a song it does not list (yt:nowhere)"),
+        "{e}"
+    );
+    let mut unnamed = before.clone();
+    unnamed.playlists[0].name = "  ".into();
+    assert!(matches!(
+        l.restore(&unnamed),
+        Err(LibraryError::InvalidBackup(_))
+    ));
+    assert_eq!(l.backup(1).unwrap(), before);
+}
+
+#[test]
+fn a_backup_from_a_file_keeps_only_what_can_be_trusted() {
+    let mut backup = filled().backup(1).unwrap();
+    let good = "https://i.ytimg.com/vi/a/hqdefault.jpg";
+    backup.tracks[0].thumbnail = Some(good.into());
+    backup.tracks[1].thumbnail = Some("file://evil-host/share/x.jpg".into());
+    backup.tracks[2].title = "x".repeat(5000);
+    if let Some(album) = backup.tracks.iter_mut().find_map(|t| t.album.as_mut()) {
+        album.id = Some("MPREb_ok\"/../x".into());
+    }
+    backup.saved_releases[0].thumbnail = Some("javascript:alert(1)".into());
+    let mut odd = backup.saved_releases[0].clone();
+    odd.id = "../../etc".into();
+    backup.saved_releases.push(odd);
+
+    backup.tidy(|u| u.starts_with("https://i.ytimg.com/"));
+
+    assert_eq!(backup.tracks[0].thumbnail.as_deref(), Some(good));
+    assert_eq!(backup.tracks[1].thumbnail, None);
+    assert_eq!(backup.tracks[2].title.chars().count(), 300);
+    let album = backup.tracks.iter().find_map(|t| t.album.as_ref()).unwrap();
+    assert_eq!(album.title, "OK Computer");
+    assert_eq!(album.id, None);
+    assert_eq!(backup.saved_releases.len(), 1);
+    assert_eq!(backup.saved_releases[0].thumbnail, None);
+}
+
+#[test]
+fn a_backup_with_a_key_too_long_to_be_one_changes_nothing() {
+    let mut l = filled();
+    let before = l.backup(1).unwrap();
+    let mut bad = before.clone();
+    bad.tracks[0].key = format!("file:/{}", "a".repeat(5000));
+    assert!(matches!(
+        l.restore(&bad),
+        Err(LibraryError::InvalidBackup(_))
+    ));
+    assert_eq!(l.backup(1).unwrap(), before);
+}
+
+#[test]
+fn only_a_backup_of_a_library_this_pyxee_can_read_is_read() {
+    let words = |text: &str| {
+        pyxee_library::Backup::from_json(text)
+            .unwrap_err()
+            .to_string()
+    };
+    assert_eq!(
+        words("{\"name\": \"Road\", \"songs\": []}"),
+        "This file is not a backup of a Pyxee library."
+    );
+    assert_eq!(
+        words("not json"),
+        "This file is not a backup of a Pyxee library."
+    );
+    assert!(words("{\"kind\": \"pyxee-library\", \"format\": 2}").contains("newer Pyxee"));
+    assert!(
+        words("{\"kind\": \"pyxee-library\", \"format\": 1}")
+            .starts_with("This backup could not be read")
+    );
 }

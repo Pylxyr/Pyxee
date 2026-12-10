@@ -6,6 +6,9 @@
 //! source, the video and a hash of its exact id, since the folder's file system ignores case and video ids do not), and
 //! the oldest-used ones are deleted when the folder grows past the limit the listener chose. Files kept by versions
 //! before 0.9 (named after the bare video id) are renamed when the cache opens.
+//!
+//! The songs of the lists the listener keeps offline (see `crate::offline`) are protected: they are downloaded on
+//! purpose, so the oldest-used songs that merely played go before any of them, and "Remove kept songs" leaves them.
 
 // Tauri hands a command its arguments by value (`State`, the deserialised payload): the signature is not ours to change.
 #![allow(clippy::needless_pass_by_value)]
@@ -13,9 +16,10 @@
 use crate::dto::AudioCacheDto;
 use pyxee_audio::http::CompletionHook;
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::SystemTime;
 
 /// What a song is kept as: what `YouTube` serves for it, which is also all the player has to read.
@@ -46,6 +50,8 @@ pub struct AudioCache {
     /// The lyrics of the songs looked up while songs are being kept: they follow the same switch, so turning the
     /// cache off or removing the kept songs removes them too. `None`: there is no folder for them.
     lyrics: Option<pyxee_lyrics::Store>,
+    /// The names (see `stem`) of the songs of the lists kept offline: evicted last, and never by "Remove kept songs".
+    protected: Mutex<HashSet<String>>,
 }
 
 /// What the Offline page shows.
@@ -87,6 +93,7 @@ impl AudioCache {
             settings,
             limit_bytes: AtomicU64::new(u64::from(limit_mb) * MIB),
             lyrics: None,
+            protected: Mutex::new(HashSet::new()),
         };
         cache.remove_partial_files();
         cache.rename_old_files();
@@ -228,6 +235,54 @@ impl AudioCache {
         db.is_finite().then_some(db)
     }
 
+    /// The size of the kept file of the song `key`, if there is one. Unlike `lookup` this does not count as using it.
+    pub fn kept_len(&self, key: &str) -> Option<u64> {
+        if !self.enabled() {
+            return None;
+        }
+        let id = stem(key)?;
+        let dir = self.dir.as_ref()?;
+        EXTENSIONS.iter().find_map(|ext| {
+            std::fs::metadata(dir.join(format!("{id}.{ext}")))
+                .ok()
+                .filter(|m| m.is_file() && m.len() > 0)
+                .map(|m| m.len())
+        })
+    }
+
+    /// The songs `keys` are the ones of the lists kept offline from now on (see `protected`).
+    pub fn protect<'a>(&self, keys: impl IntoIterator<Item = &'a str>) {
+        let names = keys.into_iter().filter_map(stem).collect();
+        *self
+            .protected
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = names;
+    }
+
+    fn is_protected(&self, path: &std::path::Path) -> bool {
+        let Some(name) = path.file_stem().and_then(|n| n.to_str()) else {
+            return false;
+        };
+        self.protected
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains(name)
+    }
+
+    /// The room left for the songs of the lists kept offline: the limit less what their kept songs already take.
+    /// Songs that merely played do not count, since they make way.
+    pub fn room_for_protected(&self) -> u64 {
+        let taken: u64 = self
+            .files()
+            .iter()
+            .filter(|f| self.is_protected(&f.0))
+            .map(|f| f.1)
+            .sum();
+        self.limit_bytes
+            .load(Ordering::Relaxed)
+            .saturating_sub(taken)
+    }
+
     /// Forgets the kept file of `key` (it could not be played).
     pub fn remove(&self, key: &str) {
         let (Some(id), Some(dir)) = (stem(key), &self.dir) else {
@@ -311,12 +366,16 @@ impl AudioCache {
         }))
     }
 
-    /// Deletes the oldest-used songs until what is kept fits the limit.
+    /// Deletes the oldest-used songs until what is kept fits the limit: songs that merely played first, the songs of
+    /// the lists kept offline only when they alone no longer fit (the limit was lowered).
     fn evict(&self) {
         let limit = self.limit_bytes.load(Ordering::Relaxed);
         let mut files = self.files();
         let mut total: u64 = files.iter().map(|f| f.1).sum();
-        files.sort_by_key(|f| f.2);
+        if total <= limit {
+            return;
+        }
+        files.sort_by_cached_key(|f| (self.is_protected(&f.0), f.2));
         for (path, len, _) in files {
             if total <= limit {
                 break;
@@ -328,10 +387,24 @@ impl AudioCache {
         }
     }
 
+    /// Removes every kept song and the kept lyrics.
     pub fn clear(&self) {
         for (path, _, _) in self.files() {
             let _ = std::fs::remove_file(&path);
             let _ = std::fs::remove_file(loud_path(&path));
+        }
+        if let Some(store) = &self.lyrics {
+            store.clear();
+        }
+    }
+
+    /// Removes the songs kept because they played, and the kept lyrics; the songs of the lists kept offline stay.
+    pub fn clear_played(&self) {
+        for (path, _, _) in self.files() {
+            if !self.is_protected(&path) {
+                let _ = std::fs::remove_file(&path);
+                let _ = std::fs::remove_file(loud_path(&path));
+            }
         }
         if let Some(store) = &self.lyrics {
             store.clear();
@@ -615,6 +688,54 @@ mod tests {
         let read = |key: &str| std::fs::read(c.lookup(key).unwrap().0).unwrap();
         assert_eq!(read("yt:abcdefghijK"), b"upper");
         assert_eq!(read("yt:abcdefghijk"), b"lower");
+    }
+
+    #[test]
+    fn the_songs_of_lists_kept_offline_go_last_and_stay_when_played_songs_are_removed() {
+        let dir = scratch("protected");
+        let c = cache(&dir, 3);
+        let mib = usize::try_from(MIB).unwrap();
+        c.protect([A]);
+        c.store(A, "webm", &chunks(mib));
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        c.store(B, "webm", &chunks(mib));
+        assert_eq!(
+            c.room_for_protected(),
+            2 * MIB,
+            "B makes way, so it takes no room"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        c.store(C, "webm", &chunks(mib + mib / 2));
+        assert!(c.kept_len(A).is_some(), "A is the oldest but kept offline");
+        assert!(c.kept_len(B).is_none(), "B went instead");
+        assert!(c.kept_len(C).is_some());
+        c.clear_played();
+        assert!(
+            c.kept_len(A).is_some(),
+            "removing played songs leaves the kept lists"
+        );
+        assert!(c.kept_len(C).is_none());
+        // A lower limit that the kept list alone does not fit in takes from it too.
+        c.store(B, "webm", &chunks(mib));
+        c.protect([A, B]);
+        c.set_limit_mb(1);
+        assert_eq!(c.usage().songs, 1);
+        c.set_limit_mb(0);
+        assert_eq!(c.usage().songs, 0, "off removes everything");
+    }
+
+    #[test]
+    fn kept_len_does_not_count_as_a_play() {
+        let dir = scratch("kept-len");
+        let c = cache(&dir, 3);
+        let mib = usize::try_from(MIB).unwrap();
+        c.store(A, "webm", &chunks(mib + mib / 2));
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        c.store(B, "webm", &chunks(mib));
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        assert_eq!(c.kept_len(A), Some(MIB + MIB / 2));
+        c.store(C, "webm", &chunks(mib));
+        assert!(c.kept_len(A).is_none(), "still the oldest-used");
     }
 
     #[test]

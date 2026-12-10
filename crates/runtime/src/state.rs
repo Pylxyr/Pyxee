@@ -6,7 +6,8 @@
 use crate::analyzer::Analyzer;
 use crate::audio_cache::AudioCache;
 use crate::dto::{
-    LibrarySnapshotDto, NoticeDto, PlayerStateDto, PositionDto, QualityDto, ShapeDto, state_dto,
+    LibrarySnapshotDto, NoticeDto, OfflineDto, PlayerStateDto, PositionDto, ProgressDto,
+    QualityDto, ShapeDto, state_dto,
 };
 use crate::library_service::LibraryService;
 use crate::session;
@@ -26,6 +27,10 @@ pub const NOTICE_EVENT: &str = "notice";
 pub const QUALITY_EVENT: &str = "stream-quality";
 /// The loudness shape of a queue entry's song, for the seek line, sent once it is open and measured.
 pub const SHAPE_EVENT: &str = "song-shape";
+/// How far keeping the chosen lists offline is (see `offline`).
+pub const OFFLINE_EVENT: &str = "offline-changed";
+/// How far Refresh covers is: songs checked of all.
+pub const COVER_PROGRESS_EVENT: &str = "cover-progress";
 
 /// What the runtime tells the UI, as it happens.
 #[derive(Debug, Clone, PartialEq)]
@@ -42,6 +47,10 @@ pub enum UiEvent {
     Quality(QualityDto),
     /// The loudness shape of a queue entry's song.
     Shape(ShapeDto),
+    /// The lists kept offline, and how many of their songs are on this device.
+    Offline(OfflineDto),
+    /// How far Refresh covers is.
+    CoverProgress(ProgressDto),
 }
 
 impl UiEvent {
@@ -54,13 +63,18 @@ impl UiEvent {
             Self::Notice(_) => NOTICE_EVENT,
             Self::Quality(_) => QUALITY_EVENT,
             Self::Shape(_) => SHAPE_EVENT,
+            Self::Offline(_) => OFFLINE_EVENT,
+            Self::CoverProgress(_) => COVER_PROGRESS_EVENT,
         }
     }
 
     /// Whether a UI that is asleep (a hidden window's page) may skip it and read the state again when it wakes. The
     /// rest are one-off messages that would be lost.
     pub fn skippable_while_asleep(&self) -> bool {
-        matches!(self, Self::State(_) | Self::Position(_) | Self::Library(_))
+        matches!(
+            self,
+            Self::State(_) | Self::Position(_) | Self::Library(_) | Self::Offline(_)
+        )
     }
 }
 
@@ -113,6 +127,10 @@ pub struct AppState {
     pub audio_cache: Arc<AudioCache>,
     /// What was measured about songs (loudness, where they start and end), so each is measured once.
     pub analyzer: Arc<Analyzer>,
+    /// The lists kept offline, whose songs are downloaded in the background into `audio_cache`.
+    pub offline: Arc<crate::offline::Offline>,
+    /// A backup chosen for a restore and waiting for a yes, and the library a restore replaced (for Undo).
+    pub backup: crate::library_backup::BackupState,
     /// Number of the last state published; only changed while `player` is locked.
     pub seq: AtomicU64,
     /// The last state published, with `seq` and the position zeroed: what a new state is compared with to see whether
@@ -206,6 +224,7 @@ pub struct Parts {
     pub player: Player,
     pub audio_cache: Arc<AudioCache>,
     pub analyzer: Arc<Analyzer>,
+    pub offline: Arc<crate::offline::Offline>,
     pub engine: Sender<Effect>,
     pub session_path: Option<PathBuf>,
     pub save_signal: Arc<session::SaveSignal>,
@@ -230,6 +249,8 @@ impl AppState {
             player: Mutex::new(parts.player),
             audio_cache: parts.audio_cache,
             analyzer: parts.analyzer,
+            offline: parts.offline,
+            backup: crate::library_backup::BackupState::default(),
             seq: AtomicU64::new(0),
             last_published: Mutex::new(None),
             engine: Mutex::new(parts.engine),
@@ -314,6 +335,8 @@ pub fn with_library<T>(
 }
 
 pub fn emit_library(state: &AppState) {
+    // The lists kept offline may have changed with it.
+    state.offline.poke();
     let snapshot = match state.library.lock() {
         Ok(lib) => lib.snapshot(),
         Err(_) => return,

@@ -141,6 +141,7 @@ fn import_text(text: &str) -> Result<Imported, String> {
             duration_ms: s.duration_ms.filter(|ms| *ms <= MAX_DURATION_MS),
             // A picture address from a file is not followed: the cover is filled in when the song plays.
             thumbnail: None,
+            album: None,
         });
     }
     if songs.is_empty() {
@@ -159,7 +160,7 @@ fn import_text(text: &str) -> Result<Imported, String> {
 }
 
 /// The name a saved file is offered under: letters, digits, spaces, `-` and `_` only.
-fn file_stem(name: &str) -> String {
+pub(crate) fn file_stem(name: &str) -> String {
     let stem: String = name
         .chars()
         .map(|c| {
@@ -179,7 +180,7 @@ fn file_stem(name: &str) -> String {
 }
 
 /// A place on this computer: a network path would be contacted with the person's credentials just to look for it.
-fn is_local(path: &Path) -> bool {
+pub(crate) fn is_local(path: &Path) -> bool {
     key::parse(&key::file(path)).is_some()
 }
 
@@ -334,7 +335,7 @@ pub async fn import_song_list(
     let wanted = list.clone();
     let matched = tauri::async_runtime::spawn_blocking(move || {
         list_import::match_songs(&*source, &wanted, list_import::PAUSE, |done, total| {
-            let dto = list_import::ImportProgressDto { done, total };
+            let dto = crate::dto::ProgressDto { done, total };
             if let Err(e) =
                 crate::shell::emit_noted(&events, list_import::IMPORT_PROGRESS_EVENT, dto)
             {
@@ -394,6 +395,7 @@ mod tests {
             artist: "Artist".into(),
             duration_ms: Some(1000),
             thumbnail: Some("https://i.ytimg.com/vi/x/mq.jpg".into()),
+            album: None,
         }
     }
 

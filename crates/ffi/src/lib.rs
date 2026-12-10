@@ -25,7 +25,6 @@ pub mod events;
 mod jni_api;
 
 use events::{Events, QueueUi};
-use pyxee_runtime::AppState;
 use serde::Deserialize;
 use std::ffi::{CStr, CString, c_char};
 use std::path::PathBuf;
@@ -33,10 +32,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 /// The engine once started, for the life of the process.
-struct Engine {
-    state: Arc<AppState>,
-    events: Arc<Events>,
-}
+use calls::Engine;
 
 static ENGINE: OnceLock<Engine> = OnceLock::new();
 
@@ -80,7 +76,11 @@ pub fn start(config_json: &str) -> Result<(), String> {
             ui,
             log_level: config.log_level,
         });
-        Engine { state, events }
+        Engine {
+            state,
+            events,
+            device: std::sync::Mutex::new(Vec::new()),
+        }
     });
     Ok(())
 }
@@ -95,7 +95,7 @@ fn engine() -> Result<&'static Engine, String> {
 #[must_use]
 pub fn call(method: &str, arguments: &str) -> String {
     match engine() {
-        Ok(e) => calls::call_json(&e.state, &e.events, method, arguments),
+        Ok(e) => calls::call_json(e, method, arguments),
         Err(message) => {
             serde_json::json!({ "err": { "kind": "unknown", "message": message } }).to_string()
         }

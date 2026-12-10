@@ -3,7 +3,7 @@
 use super::{ShellState, flyout, mini, show_main};
 use pyxee_core::Command;
 use tauri::image::Image;
-use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager};
 
@@ -12,6 +12,18 @@ const TRAY_ID: &str = "main";
 /// The first line of the tray menu on Linux, which shows the song that is playing. The Linux tray (a
 /// `StatusNotifierItem`) has no tooltip, so this is the only place the tray can say what plays.
 static NOW_PLAYING: std::sync::OnceLock<MenuItem<tauri::Wry>> = std::sync::OnceLock::new();
+
+/// The menu's "Always on top", ticked while the main window stays above the others.
+static ON_TOP: std::sync::OnceLock<CheckMenuItem<tauri::Wry>> = std::sync::OnceLock::new();
+
+/// Ticks "Always on top" in the menu, or not.
+pub fn show_on_top(on: bool) {
+    if let Some(item) = ON_TOP.get()
+        && let Err(e) = item.set_checked(on)
+    {
+        log::debug!("could not tick the tray menu: {e}");
+    }
+}
 
 pub fn init(app: &AppHandle) -> tauri::Result<()> {
     let item = |id: &str, text: &str| MenuItem::with_id(app, id, text, true, None::<&str>);
@@ -22,6 +34,7 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
         menu.append(&PredefinedMenuItem::separator(app)?)?;
         let _ = NOW_PLAYING.set(now);
     }
+    let on_top = CheckMenuItem::with_id(app, "ontop", "Always on top", true, false, None::<&str>)?;
     menu.append_items(&[
         &item("show", "Open Pyxee")?,
         &PredefinedMenuItem::separator(app)?,
@@ -30,6 +43,7 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
         &item("next", "Next")?,
         &PredefinedMenuItem::separator(app)?,
         &item("mini", "Mini player")?,
+        &on_top,
         &PredefinedMenuItem::separator(app)?,
         &item("quit", "Quit")?,
     ])?;
@@ -46,6 +60,7 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
             "previous" => super::command(app, Command::Previous),
             "next" => super::command(app, Command::Next),
             "mini" => mini::toggle(app),
+            "ontop" => super::toggle_on_top(app),
             "quit" => super::quit(app),
             _ => {}
         })
@@ -74,6 +89,7 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
             _ => {}
         })
         .build(app)?;
+    let _ = ON_TOP.set(on_top);
     let _ = app.state::<ShellState>(); // the tray is only useful with the shell state in place
     Ok(())
 }

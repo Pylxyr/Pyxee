@@ -23,6 +23,7 @@
   import EqSection from './EqSection.svelte';
   import TuneSection from './TuneSection.svelte';
   import SponsorBlockSection from './SponsorBlockSection.svelte';
+  import LibraryBackupSection from './LibraryBackupSection.svelte';
   import SpotifySection from './SpotifySection.svelte';
   import OutputDevice from './OutputDevice.svelte';
   import LookSection from './LookSection.svelte';
@@ -62,6 +63,7 @@
     },
     { id: 'system', label: platform.os === 'windows' ? 'Windows' : 'System', icon: 'monitor', blurb: 'Tray, notifications and sleep timer' },
     { id: 'connections', label: 'Connections', icon: 'plug', blurb: 'Discord, Last.fm and Spotify import' },
+    { id: 'library', label: 'Library', icon: 'library', blurb: 'Back up and restore' },
     { id: 'updates', label: 'Updates', icon: 'refresh', blurb: 'Pyxee and its tools' },
     { id: 'diagnostics', label: 'Diagnostics', icon: 'bug', blurb: 'The log file' },
   ]);
@@ -236,6 +238,10 @@
               label="Keep playing in the tray when the window is closed"
               hint={platform.os === 'linux' ? 'Needs a tray on your desktop: KDE Plasma has one, GNOME needs the "AppIndicator and KStatusNotifierItem Support" extension. Without a tray, closing the window leaves no way back to it except starting Pyxee again.' : undefined}
               checked={shellSettings.settings.closeToTray} onchange={(on) => shellSettings.update({ closeToTray: on })} />
+            <Toggle
+              label="Keep the window on top of other windows"
+              hint={platform.os === 'linux' ? 'Some desktops (most on Wayland) decide this themselves and may not keep it on top. It is also in the tray menu.' : 'It is also in the tray menu, by the mini player.'}
+              checked={shellSettings.settings.alwaysOnTop} onchange={(on) => shellSettings.update({ alwaysOnTop: on })} />
             <Toggle label={platform.os === 'windows' ? 'Start Pyxee when I sign in to Windows' : 'Start Pyxee when I sign in'} checked={shellSettings.settings.startWithWindows} onchange={(on) => shellSettings.update({ startWithWindows: on })} />
             <Toggle label="Show a notification when the song changes" checked={shellSettings.settings.toastOnChange} onchange={(on) => shellSettings.update({ toastOnChange: on })} />
             {#if platform.os === 'windows'}
@@ -279,6 +285,8 @@
             {#if shellSettings.error}<p class="accent-text px-3" role="alert">Could not save that setting ({shellSettings.error}).</p>{/if}
           </section>
           <SpotifySection />
+        {:else if tab.id === 'library'}
+          <LibraryBackupSection />
         {:else if tab.id === 'updates'}
           {#if backend}<UpdatesSection {backend} />{/if}
         {:else if tab.id === 'diagnostics' && logInfo?.enabled}

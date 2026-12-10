@@ -6,12 +6,14 @@ use crate::events::Events;
 use pyxee_runtime::AppState;
 use pyxee_runtime::api;
 use pyxee_runtime::dto::{
-    CommandDto, HistoryItemDto, PlaylistSnapshotDto, RemovedEntryDto, SearchErrorDto,
-    SearchFilterDto, TrackDto,
+    CommandDto, DeviceSongDto, HistoryItemDto, PlaylistSnapshotDto, RemovedEntryDto,
+    SavedReleaseDto, SearchErrorDto, SearchFilterDto, TrackDto,
 };
+use pyxee_sources::local::LocalTrack;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
+use std::sync::{Arc, Mutex};
 
 /// A failed call, as the app receives it.
 #[derive(Debug, PartialEq)]
@@ -233,6 +235,84 @@ struct Items {
     items: Vec<HistoryItemDto>,
 }
 
+/// The engine as the calls reach it: its state, the queue of events for the app, and the phone's own songs.
+pub struct Engine {
+    pub state: Arc<AppState>,
+    pub events: Arc<Events>,
+    /// The songs on the phone, as the app last read them from the media store (`setDeviceSongs`): what Library's
+    /// Albums and Artists show besides the saved songs.
+    pub device: Mutex<Vec<LocalTrack>>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Songs {
+    songs: Vec<DeviceSongDto>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct EntryIds {
+    entry_ids: Vec<i64>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RemovedMany {
+    removed: Vec<RemovedEntryDto>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Order {
+    id: i64,
+    entry_ids: Vec<i64>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AlbumOf {
+    title: String,
+    artist: String,
+    release_id: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Release {
+    id: String,
+    title: String,
+    artist: String,
+    #[serde(default)]
+    subtitle: String,
+    thumbnail: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Saved {
+    release: SavedReleaseDto,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Bounds {
+    bounds: Vec<i64>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Keep {
+    list: String,
+    keep: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Text {
+    text: String,
+}
+
 /// The names [`call`] answers to, for the app's tests and for a clear error.
 pub const METHODS: &[&str] = &[
     "dispatch",
@@ -278,18 +358,43 @@ pub const METHODS: &[&str] = &[
     "historyRestore",
     "home",
     "refreshCovers",
+    "playlistRemoveEntries",
+    "playlistRestoreEntries",
+    "playlistSetOrder",
+    "setDeviceSongs",
+    "albums",
+    "album",
+    "artists",
+    "albumPlaylist",
+    "releaseSave",
+    "releaseForget",
+    "releaseRestore",
+    "review",
+    "smartLists",
+    "offline",
+    "offlineKeep",
+    "setFetchAheadOnMetered",
+    "backupMake",
+    "restoreRead",
+    "restoreCancel",
+    "restoreApply",
+    "restoreUndo",
 ];
 
 /// Runs the call `method` with `arguments` (a JSON object; `null` for none).
 ///
 /// `positionEvents` `{on}` is the app saying whether it shows the position: the queue drops position events while
 /// nothing does ([`Events::set_positions`]).
-pub fn call(
-    state: &AppState,
-    events: &Events,
-    method: &str,
-    arguments: Value,
-) -> Result<Value, CallError> {
+pub fn call(engine: &Engine, method: &str, arguments: Value) -> Result<Value, CallError> {
+    let state: &AppState = &engine.state;
+    let events = &engine.events;
+    let device = || {
+        engine
+            .device
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    };
     let a = arguments;
     match method {
         "positionEvents" => {
@@ -410,6 +515,92 @@ pub fn call(
         ),
         "home" => ok(api::home(state).map_err(library_error)?),
         "refreshCovers" => ok(api::refresh_covers(state).map_err(library_error)?),
+        "playlistRemoveEntries" => ok(api::playlist_remove_entries(
+            state,
+            &args::<EntryIds>(method, a)?.entry_ids,
+        )
+        .map_err(library_error)?),
+        "playlistRestoreEntries" => ok(api::playlist_restore_entries(
+            state,
+            &args::<RemovedMany>(method, a)?.removed,
+        )
+        .map_err(library_error)?),
+        "playlistSetOrder" => {
+            let o: Order = args(method, a)?;
+            ok(api::playlist_set_order(state, o.id, &o.entry_ids).map_err(library_error)?)
+        }
+        "setDeviceSongs" => {
+            let songs = args::<Songs>(method, a)?.songs;
+            *engine
+                .device
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) =
+                songs.into_iter().map(LocalTrack::from).collect();
+            ok(())
+        }
+        "albums" => ok(api::albums(state, &device()).map_err(library_error)?),
+        "album" => ok(
+            api::album(state, &args::<Key>(method, a)?.key, &device()).map_err(library_error)?
+        ),
+        "artists" => ok(api::artists(state, &device()).map_err(library_error)?),
+        "albumPlaylist" => {
+            let q: AlbumOf = args(method, a)?;
+            ok(api::album_playlist(
+                state,
+                &q.title,
+                &q.artist,
+                q.release_id.as_deref(),
+            )?)
+        }
+        "releaseSave" => {
+            let r: Release = args(method, a)?;
+            ok(
+                api::release_save(state, r.id, r.title, r.artist, r.subtitle, r.thumbnail)
+                    .map_err(library_error)?,
+            )
+        }
+        "releaseForget" => ok(
+            api::release_forget(state, &args::<IdText>(method, a)?.id).map_err(library_error)?
+        ),
+        "releaseRestore" => ok(
+            api::release_restore(state, &args::<Saved>(method, a)?.release)
+                .map_err(library_error)?,
+        ),
+        "review" => {
+            ok(api::review(state, &args::<Bounds>(method, a)?.bounds).map_err(library_error)?)
+        }
+        "smartLists" => ok(api::smart_lists(state).map_err(library_error)?),
+        "offline" => ok(api::offline(state)),
+        "offlineKeep" => {
+            let k: Keep = args(method, a)?;
+            ok(api::offline_keep(state, &k.list, k.keep).map_err(library_error)?)
+        }
+        "setFetchAheadOnMetered" => {
+            api::set_fetch_ahead_on_metered(state, args::<On>(method, a)?.on);
+            ok(())
+        }
+        // The app writes the text to the file the listener chose (the document picker), and reads one back for a
+        // restore: the engine never sees where the file is.
+        "backupMake" => {
+            let (text, holds) =
+                pyxee_runtime::library_backup::make(state).map_err(library_error)?;
+            ok(json!({ "text": text, "holds": holds }))
+        }
+        "restoreRead" => ok(pyxee_runtime::library_backup::restore_read(
+            state,
+            args::<Text>(method, a)?.text.as_bytes(),
+        )
+        .map_err(library_error)?),
+        "restoreCancel" => {
+            pyxee_runtime::library_backup::restore_cancel(state);
+            ok(())
+        }
+        "restoreApply" => {
+            ok(pyxee_runtime::library_backup::restore_apply(state).map_err(library_error)?)
+        }
+        "restoreUndo" => {
+            ok(pyxee_runtime::library_backup::restore_undo(state).map_err(library_error)?)
+        }
         _ => Err(CallError::new(
             "unknown",
             format!("no call named {method:?}"),
@@ -419,14 +610,14 @@ pub fn call(
 
 /// [`call`] with its answer written as the app reads it.
 #[must_use]
-pub fn call_json(state: &AppState, events: &Events, method: &str, arguments: &str) -> String {
+pub fn call_json(engine: &Engine, method: &str, arguments: &str) -> String {
     let parsed = if arguments.trim().is_empty() {
         Ok(Value::Null)
     } else {
         serde_json::from_str(arguments)
     };
     let answer = match parsed {
-        Ok(a) => call(state, events, method, a),
+        Ok(a) => call(engine, method, a),
         Err(e) => Err(CallError::new("arguments", format!("{method}: {e}"))),
     };
     match answer {

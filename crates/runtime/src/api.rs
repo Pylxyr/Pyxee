@@ -2,6 +2,7 @@
 //! these, so the two never drift apart. Every function is synchronous and may block (a network request, `SQLite`):
 //! callers run them off their UI thread.
 
+use crate::dto::{AlbumPageDto, AlbumsDto, ArtistsDto, ReviewDto, SavedReleaseDto, SmartListDto};
 use crate::dto::{
     ArtistDto, ChartsDto, CommandDto, CoverRefreshDto, ExploreShelfDto, FilterInfoDto, GenreDto,
     HistoryItemDto, HomeDto, LibrarySnapshotDto, PlayerStateDto, PlaylistDto, PlaylistSnapshotDto,
@@ -10,6 +11,7 @@ use crate::dto::{
 };
 use crate::library_service::LibraryService;
 use crate::state::{AppState, emit_library, now_ms, publish, with_library};
+use pyxee_sources::local::LocalTrack;
 use pyxee_sources::{SearchFilter, SourceError, gate};
 
 fn source_error(e: &SourceError) -> SearchErrorDto {
@@ -78,13 +80,41 @@ pub fn audio_cache(state: &AppState) -> crate::dto::AudioCacheDto {
 #[must_use]
 pub fn audio_cache_set_limit(state: &AppState, limit_mb: u32) -> crate::dto::AudioCacheDto {
     state.audio_cache.set_limit_mb(limit_mb);
+    // Songs that did not fit may fit now, or kept songs may have had to go.
+    state.offline.limit_changed();
     state.audio_cache.usage().into()
 }
 
+/// "Remove kept songs": the songs kept because they played, and the lyrics; the lists kept offline keep theirs.
 #[must_use]
 pub fn audio_cache_clear(state: &AppState) -> crate::dto::AudioCacheDto {
-    state.audio_cache.clear();
+    state.audio_cache.clear_played();
     state.audio_cache.usage().into()
+}
+
+/// Whether the next song is downloaded and songs are measured ahead of time on a metered connection too (off by
+/// default). Unmetered connections are not affected.
+pub fn set_fetch_ahead_on_metered(state: &AppState, on: bool) {
+    state.fetch_ahead.set_on_metered(on);
+    // The lists kept offline may download now, or must wait.
+    state.offline.poke();
+}
+
+// ---------------------------------------------------------------- lists kept offline
+
+/// The lists kept offline and how many of their songs are on this device.
+#[must_use]
+pub fn offline(state: &AppState) -> crate::dto::OfflineDto {
+    state.offline.status()
+}
+
+/// Starts (`keep`) or stops keeping `list` (`liked` or `playlist:<id>`) offline.
+pub fn offline_keep(
+    state: &AppState,
+    list: &str,
+    keep: bool,
+) -> Result<crate::dto::OfflineDto, String> {
+    crate::offline::keep(state, list, keep)
 }
 
 // ---------------------------------------------------------------- the music source
@@ -130,6 +160,7 @@ pub fn link_track(state: &AppState, key: &str) -> Result<TrackDto, SearchErrorDt
             .filter(|s| s.is_finite() && *s > 0.0)
             .map(|s| (s * 1000.0) as u64),
         thumbnail: meta.thumbnail,
+        album: None,
     })
 }
 
@@ -224,6 +255,41 @@ pub fn artist_find(state: &AppState, name: &str) -> Result<Option<String>, Searc
     state.source.find_artist(name).map_err(|e| source_error(&e))
 }
 
+/// The playlist that plays a song's album whole (`OLAK5uy_...`), for the song menu's Go to album: read from the album's
+/// page when the song names it (`release_id`, `MPREb_...`), else found with an albums search for `title` by `artist`.
+/// `None` when neither finds it.
+pub fn album_playlist(
+    state: &AppState,
+    title: &str,
+    artist: &str,
+    release_id: Option<&str>,
+) -> Result<Option<String>, SearchErrorDto> {
+    if let Some(id) = release_id {
+        match state.source.release_playlist(id) {
+            Ok(Some(list)) => return Ok(Some(list)),
+            Ok(None) => log::info!("album: its page names no playlist, searching for it"),
+            // No network, or YouTube asked to slow down: a search would fare no better.
+            Err(e @ (SourceError::Offline | SourceError::RateLimited)) => {
+                return Err(source_error(&e));
+            }
+            Err(e) => log::info!("album: its page could not be read ({e}), searching for it"),
+        }
+    }
+    let query = format!("{} {}", title.trim(), artist.trim());
+    let found = state
+        .source
+        .search(query.trim(), SearchFilter::Albums)
+        .map_err(|e| source_error(&e))?;
+    Ok(
+        crate::albums::pick_release(&found, title, artist).and_then(|item| {
+            let key = item.key();
+            key.split_once(':')
+                .map(|(_, id)| id.to_string())
+                .filter(|id| !id.is_empty())
+        }),
+    )
+}
+
 /// Every search filter and whether this source supports it.
 #[must_use]
 pub fn search_filters(state: &AppState) -> Vec<FilterInfoDto> {
@@ -310,6 +376,92 @@ pub fn playlist_move_entry(state: &AppState, entry_id: i64, to: usize) -> Result
     with_library(state, |l| l.move_entry(entry_id, to, now_ms()))
 }
 
+/// Removes the selected entries of a playlist together, in this order; [`playlist_restore_entries`] undoes it.
+pub fn playlist_remove_entries(
+    state: &AppState,
+    entry_ids: &[i64],
+) -> Result<Vec<RemovedEntryDto>, String> {
+    with_library(state, |l| l.remove_entries(entry_ids, now_ms()))
+}
+
+pub fn playlist_restore_entries(
+    state: &AppState,
+    removed: &[RemovedEntryDto],
+) -> Result<Vec<i64>, String> {
+    with_library(state, |l| l.restore_entries(removed, now_ms()))
+}
+
+/// Puts a playlist in the order the page sorted it to (or back, for Undo); returns the order it had.
+pub fn playlist_set_order(
+    state: &AppState,
+    id: i64,
+    entry_ids: &[i64],
+) -> Result<Vec<i64>, String> {
+    with_library(state, |l| l.set_playlist_order(id, entry_ids, now_ms()))
+}
+
+/// Library's Albums: the albums of the saved songs and of the songs on this device (see `albums`).
+pub fn albums(state: &AppState, device: &[LocalTrack]) -> Result<AlbumsDto, String> {
+    let saved = read_library(state, LibraryService::saved_songs)?;
+    Ok(crate::albums::albums(&saved, device))
+}
+
+/// One album of Library's Albums with its songs; `None` when it is gone (its songs unliked, its folder removed).
+pub fn album(
+    state: &AppState,
+    key: &str,
+    device: &[LocalTrack],
+) -> Result<Option<AlbumPageDto>, String> {
+    let saved = read_library(state, LibraryService::saved_songs)?;
+    Ok(crate::albums::album(key, &saved, device))
+}
+
+/// Library's Artists: the artists of the saved songs and of the songs on this device (see `artists`).
+pub fn artists(state: &AppState, device: &[LocalTrack]) -> Result<ArtistsDto, String> {
+    let saved = read_library(state, LibraryService::saved_songs)?;
+    Ok(crate::artists::artists(&saved, device))
+}
+
+/// Saves an album or playlist of `YouTube` Music to the library, now; true when it was not saved already.
+pub fn release_save(
+    state: &AppState,
+    id: String,
+    title: String,
+    artist: String,
+    subtitle: String,
+    thumbnail: Option<String>,
+) -> Result<bool, String> {
+    let r = SavedReleaseDto {
+        id,
+        title,
+        artist,
+        subtitle,
+        thumbnail,
+        saved_at: now_ms(),
+    };
+    with_library(state, |l| l.save_release(&r))
+}
+
+/// Takes a saved release out of the library; hands it back for Undo ([`release_restore`]).
+pub fn release_forget(state: &AppState, id: &str) -> Result<Option<SavedReleaseDto>, String> {
+    with_library(state, |l| l.forget_release(id))
+}
+
+/// Undo of [`release_forget`]: the release as it was, saved when it was.
+pub fn release_restore(state: &AppState, release: &SavedReleaseDto) -> Result<bool, String> {
+    with_library(state, |l| l.save_release(release))
+}
+
+/// "Your year in music": the history between the first and last of `bounds`, with plays and time per stretch.
+pub fn review(state: &AppState, bounds: &[i64]) -> Result<ReviewDto, String> {
+    read_library(state, |l| l.review(bounds))
+}
+
+/// Library's lists made from the listener's own listening (most played, recently added, ...).
+pub fn smart_lists(state: &AppState) -> Result<Vec<SmartListDto>, String> {
+    read_library(state, |l| l.smart_lists(now_ms()))
+}
+
 pub fn history(state: &AppState, limit: usize) -> Result<Vec<HistoryItemDto>, String> {
     read_library(state, |l| l.history(limit))
 }
@@ -351,17 +503,34 @@ pub fn refresh_covers(state: &AppState) -> Result<CoverRefreshDto, String> {
                 .and_then(|mut l| l.set_cover(key, cover).ok())
                 .unwrap_or(false)
         },
+        |key, album| {
+            state
+                .library
+                .lock()
+                .ok()
+                .and_then(|mut l| l.set_album(key, album).ok())
+                .unwrap_or(false)
+        },
+        |done, total| {
+            state.emit(crate::UiEvent::CoverProgress(crate::dto::ProgressDto {
+                done,
+                total,
+            }));
+        },
     );
     log::info!(
-        "covers refreshed: {} of {} saved songs changed{}",
+        "covers refreshed: {} covers and {} albums of {} saved songs changed{}",
         done.updated.len(),
+        done.albums.len(),
         done.checked,
         done.stopped
             .as_deref()
             .map_or_default(|s| format!(", stopped: {s}"))
     );
-    if !done.updated.is_empty() {
+    if !done.updated.is_empty() || !done.albums.is_empty() {
         emit_library(state);
+    }
+    if !done.updated.is_empty() {
         let covers: std::collections::HashMap<&str, &str> = done
             .updated
             .iter()
@@ -396,6 +565,7 @@ pub fn refresh_covers(state: &AppState) -> Result<CoverRefreshDto, String> {
     Ok(CoverRefreshDto {
         checked: u32::try_from(done.checked).unwrap_or(u32::MAX),
         updated: u32::try_from(done.updated.len()).unwrap_or(u32::MAX),
+        albums: u32::try_from(done.albums.len()).unwrap_or(u32::MAX),
         stopped: done.stopped,
     })
 }

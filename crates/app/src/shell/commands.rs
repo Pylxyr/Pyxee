@@ -201,6 +201,7 @@ pub fn shell_get(app: AppHandle) -> ShellSettingsDto {
         toast_on_change: false,
         tray_controls: false,
         flyout_on_click: true,
+        always_on_top: false,
         discord_presence: false,
         lastfm_scrobbling: false,
         check_prereleases: false,
@@ -222,6 +223,7 @@ pub fn shell_set(app: AppHandle, settings: ShellSettingsDto) -> Result<ShellSett
         s.toast_on_change = settings.toast_on_change;
         s.tray_controls = settings.tray_controls;
         s.flyout_on_click = settings.flyout_on_click;
+        s.always_on_top = settings.always_on_top;
         s.discord_presence = settings.discord_presence;
         s.lastfm_scrobbling = settings.lastfm_scrobbling;
         s.check_prereleases = settings.check_prereleases;
@@ -230,6 +232,7 @@ pub fn shell_set(app: AppHandle, settings: ShellSettingsDto) -> Result<ShellSett
     {
         super::sync_autostart(&app);
         super::tray_buttons::sync(&app, settings.tray_controls);
+        super::sync_on_top(&app);
         super::sync_discord(&app);
     }
     super::sync_lastfm(&app, lastfm_turned_on);

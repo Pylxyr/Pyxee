@@ -445,7 +445,8 @@ function Test-ExploreGenres {
   $expect = { param([string]$name, [bool]$ok, [string]$detail) if ($ok) { Add-Result 'PASS' $name $detail } else { Add-Result 'FAIL' $name $detail } }
   $main = & $read 'crates\app\src\lib.rs'
   & $expect 'genres-commands-registered' (($main -match 'commands::genres_get') -and ($main -match 'commands::genre_get') -and ($main -match 'commands::playlist_tracks_get')) 'genres_get, genre_get and playlist_tracks_get are registered with Tauri'
-  $yt = & $read 'crates\sources\src\ytmusic.rs'
+  # YouTube Music's requests and pages: every file of the ytmusic folder but its tests.
+  $yt = (Get-ChildItem -LiteralPath (Join-Path $Root 'crates\sources\src\ytmusic') -Filter '*.rs' -ErrorAction SilentlyContinue | Where-Object Name -ne 'tests.rs' | Sort-Object Name | ForEach-Object { Get-Content -LiteralPath $_.FullName -Raw }) -join "`n"
   & $expect 'genres-pages-asked-for' (($yt -match 'FEmusic_moods_and_genres"') -and ($yt -match 'FEmusic_moods_and_genres_category') -and ($yt -match 'format!\("VL\{id\}"\)')) 'the requests name the genres page, a genre page and a playlist (VL<id>)'
   & $expect 'genres-no-albums-on-genre-pages' (($yt -match 'Album shelves \("New albums", "New releases"\) are left out on purpose') -and ($yt -notmatch '(?s)pub fn parse_genre\(.{0,3000}ExploreShelf::Albums')) 'a genre page keeps playlists and songs and leaves album shelves out'
   $page = & $read 'ui\src\pages\Explore.svelte'
@@ -515,7 +516,8 @@ function Test-UiRebuild {
   $fontRef = & $hits '(?i)@font-face|\.(woff2?|ttf|otf)\b'
   $fontFiles = @(foreach ($d in @('src', 'public')) { $p = Join-Path $ui $d; if (Test-Path -LiteralPath $p) { Get-ChildItem -LiteralPath $p -Recurse -File | Where-Object { $_.Extension -match '^\.(woff2?|ttf|otf)$' } } })
   & $expect 'ui-system-fonts-only' (($fontRef.Count -eq 0) -and ($fontFiles.Count -eq 0)) $(if (($fontRef.Count -eq 0) -and ($fontFiles.Count -eq 0)) { 'no @font-face and no font file: the text is Segoe UI Variable from Windows' } else { 'font reference or file: ' + (($fontRef + @($fontFiles | ForEach-Object { $_.Name })) -join ', ') })
-  $css = & $read 'ui\src\app.css'
+  # The stylesheet: app.css and the parts it imports (ui\src\styles), as one text.
+  $css = (@(& $read 'ui\src\app.css') + @(Get-ChildItem -LiteralPath (Join-Path $Root 'ui\src\styles') -Filter '*.css' -ErrorAction SilentlyContinue | Sort-Object Name | ForEach-Object { Get-Content -LiteralPath $_.FullName -Raw })) -join "`n"
   & $expect 'ui-font-stack' (($css -match 'Segoe UI Variable Text') -and ($css -match 'Segoe UI Variable Display') -and ($css -notmatch 'Fredoka')) 'app.css names Segoe UI Variable Text and Display with system fallbacks'
 
   # (b2) Removed components must stay removed, in code and in docs.
@@ -590,7 +592,7 @@ function Test-UiRebuild {
   $tsFiles = @($files | Where-Object { $_.Extension -eq '.ts' })
   $svLines = Get-LineCount $sv
   Add-Result 'INFO' 'ui-components' ("{0} components (.svelte files), before the rebuild {1}: {2}" -f $sv.Count, $script:UiBefore.Components, $(if ($sv.Count -gt $script:UiBefore.Components) { 'smaller and more focused pieces' } else { 'not split further' }))
-  Add-Result 'INFO' 'ui-lines' ("Svelte {0} lines (before {1}), app.css {2} (before {3}), TypeScript without tests {4} (before {5}); the design now lives in app.css tokens and classes instead of in markup" -f $svLines, $script:UiBefore.SvelteLines, (Get-LineCount $cssFiles), $script:UiBefore.CssLines, (Get-LineCount $tsFiles), $script:UiBefore.TsLines)
+  Add-Result 'INFO' 'ui-lines' ("Svelte {0} lines (before {1}), CSS {2} (before {3}), TypeScript without tests {4} (before {5}); the design now lives in the stylesheet's tokens and classes (app.css and ui\src\styles) instead of in markup" -f $svLines, $script:UiBefore.SvelteLines, (Get-LineCount $cssFiles), $script:UiBefore.CssLines, (Get-LineCount $tsFiles), $script:UiBefore.TsLines)
   $tokens = @{}
   foreach ($f in $sv) { foreach ($m in [regex]::Matches($text[$f.FullName], 'class="([^"]*)"')) { foreach ($t in ($m.Groups[1].Value -split '[\s{}]+')) { if ($t -and ($t -notmatch '^[''$?:]')) { $tokens[$t] = 1 } } } }
   Add-Result 'INFO' 'ui-class-vocabulary' ("{0} distinct class names in the markup (before {1}); fewer one-off utilities, more shared classes" -f $tokens.Count, $script:UiBefore.ClassTokens)

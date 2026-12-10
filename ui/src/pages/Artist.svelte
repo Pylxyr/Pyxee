@@ -20,6 +20,7 @@
   import Thumb from '../components/Thumb.svelte';
   import RankChart from '../components/RankChart.svelte';
   import { usePageTint } from '$lib/pagetint.svelte';
+  import { measure } from '$lib/measure';
 
   // The page is made for one artist (App draws it again, from scratch, when another is opened). When only the name is
   // known the id is looked up first; a name YouTube Music has no artist for shows the artists a search finds
@@ -107,6 +108,17 @@
   const banner = $derived(page?.banner && !bannerFailed ? page.banner : null);
   // Without About text the top songs take its place beside the picture, so the picture does not stand alone in a row.
   const topBeside = $derived(!!banner && !page?.about && top.length > 0);
+  // Beside the picture, the top songs take exactly its height: their heading level with its top, their last row with its
+  // bottom. Only while they are beside it: when the row is too narrow, the songs go under the picture at their own size.
+  let introW = $state(0);
+  let bannerW = $state(0);
+  let bannerH = $state(0);
+  let headH = $state(0);
+  /** The text column's flex basis and the gap between it and the picture (see `.artist-intro`). */
+  const TEXT_MIN = 280;
+  const GAP = 28;
+  const beside = $derived(bannerW > 0 && introW >= bannerW + GAP + TEXT_MIN);
+  const topFit = $derived(topBeside && beside && bannerH > headH ? bannerH - headH : null);
   const longAbout = $derived(!!page?.about && (page.about.length > 280 || page.about.split('\n').length > 4));
 </script>
 
@@ -136,9 +148,9 @@
     <div class="shelves" data-testid="artist-page">
       {#if banner || page.about}
         <!-- The artist's picture (whole, never cropped, at a bounded size) with their About text, or else their top songs, beside it. -->
-        <section class="artist-intro" aria-label={page.about ? `About ${page.name}` : page.name}>
+        <section class="artist-intro" use:measure={(w) => (introW = w)} aria-label={page.about ? `About ${page.name}` : page.name}>
           {#if banner}
-            <figure class="artist-banner" data-testid="artist-banner">
+            <figure class="artist-banner" data-testid="artist-banner" use:measure={(w, h) => { bannerW = w; bannerH = h; }}>
               <img class="artist-banner-art" src={banner} alt="" decoding="async" referrerpolicy="no-referrer" onerror={() => (bannerFailed = true)} />
             </figure>
           {/if}
@@ -151,9 +163,9 @@
               {/if}
             </div>
           {:else if topBeside}
-            <div class="artist-intro-text">
-              <SectionHead count={top.length}>Top songs</SectionHead>
-              <RankChart label="Top songs by {page.name}" tracks={top} onplay={(i) => player.playTracks(top, i)} />
+            <div class="artist-intro-text artist-intro-top" data-fit={topFit !== null ? '' : undefined}>
+              <div use:measure={(_, h) => (headH = h)}><SectionHead count={top.length}>Top songs</SectionHead></div>
+              <RankChart label="Top songs by {page.name}" tracks={top} fit={topFit} onplay={(i) => player.playTracks(top, i)} />
             </div>
           {/if}
         </section>
@@ -220,6 +232,11 @@
   .artist-intro-text {
     flex: 1 1 280px;
     min-width: 0;
+  }
+  /* Beside the picture the heading starts level with it (no section gap above), and sits close to the songs. */
+  .artist-intro-top[data-fit] :global(.section-head) {
+    margin: 0;
+    padding-bottom: 10px;
   }
   .artist-about {
     white-space: pre-line;

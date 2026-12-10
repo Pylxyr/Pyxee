@@ -933,6 +933,7 @@ pub fn item_from_entry(v: &Value) -> Option<SearchItem> {
         artist,
         duration_ms: duration_secs(v).map(|s| (s * 1000.0) as u64),
         thumbnail: thumbnail(v, Some(&id)),
+        album: None,
     }))
 }
 
@@ -1303,6 +1304,16 @@ impl MusicSource for YtDlpSource {
             .direct("playlist", || ytmusic::fetch_playlist(endpoint, id))?;
         log::info!("playlist: {} songs from YouTube Music", tracks.len());
         Ok(tracks)
+    }
+
+    fn release_playlist(&self, id: &str) -> Result<Option<String>, SourceError> {
+        let Some(endpoint) = &self.browse_endpoint else {
+            return Err(SourceError::Unsupported("Albums".into()));
+        };
+        // Refused before it takes a turn in the gate: a bad argument must not hold up (or space out) real requests.
+        ytmusic::check_release_id(id)?;
+        self.gate
+            .direct("album", || ytmusic::fetch_release_playlist(endpoint, id))
     }
 
     fn named_playlist(&self, id: &str) -> Result<(Option<String>, Vec<TrackInfo>), SourceError> {
@@ -3059,6 +3070,7 @@ mod speed_tests {
             artist: "Artist".into(),
             duration_ms: Some(1000),
             thumbnail: None,
+            album: None,
         })
     }
 

@@ -1,13 +1,14 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { songs } from '$lib/format';
   import { library } from '$lib/library.svelte';
   import { nav } from '$lib/nav.svelte';
   import { messageOf } from '$lib/backend';
   import { snackbar } from '$lib/snackbar.svelte';
   import { spotify } from '$lib/spotify.svelte';
-  import type { ImportProgressDto } from '$lib/bindings/ImportProgressDto';
+  import { importing } from '$lib/importing.svelte';
   import type { SpotifyPlaylistDto } from '$lib/bindings/SpotifyPlaylistDto';
   import Button from './Button.svelte';
+  import TaskProgress from './TaskProgress.svelte';
   import Sheet from './Sheet.svelte';
   import Skeleton from './Skeleton.svelte';
   import Thumb from './Thumb.svelte';
@@ -15,37 +16,22 @@
   /** Lists the listener's Spotify playlists; picking one makes a Pyxee playlist of it (each song found on YouTube Music). */
   let { open, onclose }: { open: boolean; onclose: () => void } = $props();
 
-  let working = $state<string | null>(null);
-  let progress = $state<ImportProgressDto | null>(null);
+  /** The playlist being imported from here (its row shows it); any import elsewhere holds the list too. */
+  let picked = $state<string | null>(null);
+  const working = $derived(importing.running ? (picked ?? '') : null);
+  const progress = $derived(importing.progress);
 
   $effect(() => {
     if (open && spotify.status.connected) void spotify.loadPlaylists();
   });
 
-  onMount(() => {
-    let off = () => {};
-    let gone = false;
-    void library.backend?.onImportProgress((p) => {
-      if (working) progress = p;
-    }).then((f) => {
-      if (gone) f();
-      else off = f;
-    });
-    return () => {
-      gone = true;
-      off();
-    };
-  });
-
-  const songs = (n: number) => `${n} ${n === 1 ? 'song' : 'songs'}`;
-
   async function pick(p: SpotifyPlaylistDto) {
     const backend = library.backend;
-    if (!backend || working) return;
-    working = p.id;
-    progress = null;
+    if (!backend || working !== null) return;
+    picked = p.id;
     try {
-      const made = await backend.spotifyImport(p.id, p.name);
+      const made = await importing.run(() => backend.spotifyImport(p.id, p.name));
+      if (!made) return;
       const left = made.skipped > 0 ? ` ${made.skipped} could not be found on YouTube Music.` : '';
       const stopped = made.stopped ? ` It stopped early: ${made.stopped}` : '';
       snackbar.push(`Imported “${made.name}” with ${songs(made.songs)}.${left}${stopped}`);
@@ -54,8 +40,7 @@
     } catch (e) {
       snackbar.push(messageOf(e));
     } finally {
-      working = null;
-      progress = null;
+      picked = null;
     }
   }
 
@@ -78,9 +63,11 @@
     {:else if spotify.playlists.length === 0}
       <p class="muted">Your Spotify account has no playlists Pyxee can read.</p>
     {:else}
-      <p class="setting-hint mb-2" role="status">
-        {#if working && progress}Finding {progress.done} of {progress.total} on YouTube Music…{:else if working}Reading the songs from Spotify…{:else}Pick one to make a Pyxee playlist of it.{/if}
-      </p>
+      {#if working}
+        <TaskProgress class="mb-3" label={progress ? 'Finding the songs on YouTube Music' : 'Reading the songs from Spotify'} done={progress?.done} total={progress?.total ?? null} />
+      {:else}
+        <p class="setting-hint mb-2">Pick one to make a Pyxee playlist of it.</p>
+      {/if}
       <ul class="sp-list" aria-label="Your Spotify playlists" aria-busy={working !== null}>
         {#each spotify.playlists as p (p.id)}
           {@const shared = p.total !== null}

@@ -1,20 +1,21 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
   import { library } from '$lib/library.svelte';
   import { nav, type LibraryTab } from '$lib/nav.svelte';
   import { player } from '$lib/player.svelte';
   import { snackbar } from '$lib/snackbar.svelte';
   import { messageOf } from '$lib/backend';
-  import { newPlaylist } from '$lib/actions';
-  import { coverRefreshMessage } from '$lib/covers';
-  import { formatSpan, groupByDay } from '$lib/format';
+  import { isAlbumRelease, newPlaylist, openPlaylistMenu } from '$lib/actions';
+  import { coverRefresh } from '$lib/coverrefresh.svelte';
+  import { importing } from '$lib/importing.svelte';
+  import { count, formatSpan, groupByDay, songs } from '$lib/format';
   import { coverColorsOf } from '$lib/covercolors.svelte';
   import { heroTones } from '$lib/color';
   import { Loaded } from '$lib/loaded.svelte';
   import { reveal } from '$lib/motion';
   import { withKeys } from '$lib/keys';
   import type { HistoryItemDto } from '$lib/bindings/HistoryItemDto';
-  import type { ImportProgressDto } from '$lib/bindings/ImportProgressDto';
+  import type { SmartListDto } from '$lib/bindings/SmartListDto';
+  import { SMART_LISTS } from '$lib/smartlists';
   import type { TrackDto } from '$lib/bindings/TrackDto';
   import Button from '../components/Button.svelte';
   import EmptyState from '../components/EmptyState.svelte';
@@ -28,13 +29,22 @@
   import TrackRow from '../components/TrackRow.svelte';
   import TrackList from '../components/TrackList.svelte';
   import LocalMusic from '../components/LocalMusic.svelte';
+  import LibraryAlbums from '../components/LibraryAlbums.svelte';
+  import LibraryArtists from '../components/LibraryArtists.svelte';
+  import SavedReleases from '../components/SavedReleases.svelte';
+  import TaskProgress from '../components/TaskProgress.svelte';
   import OfflineCache from '../components/OfflineCache.svelte';
+  import OfflineKeep from '../components/OfflineKeep.svelte';
+  import OfflineStatus from '../components/OfflineStatus.svelte';
+  import { LIKED_LIST } from '$lib/offline.svelte';
   import SpotifyImportSheet from '../components/SpotifyImportSheet.svelte';
   import LinkImportSheet from '../components/LinkImportSheet.svelte';
 
   const tabs: { id: LibraryTab; label: string }[] = [
     { id: 'liked', label: 'Liked songs' },
     { id: 'playlists', label: 'Playlists' },
+    { id: 'albums', label: 'Albums' },
+    { id: 'artists', label: 'Artists' },
     { id: 'history', label: 'History' },
     { id: 'device', label: 'On this device' },
     { id: 'downloads', label: 'Offline' },
@@ -44,6 +54,9 @@
   // newer one. A failed read keeps what the tab already shows.
   const likedSource = new Loaded<TrackDto[]>();
   const historySource = new Loaded<HistoryItemDto[]>();
+  const smartSource = new Loaded<SmartListDto[]>();
+  // The lists made from listening that have songs in them (an empty one has nothing to open).
+  const smartLists = $derived((smartSource.data ?? []).filter((l) => l.tracks.length > 0));
   const liked = $derived(likedSource.data ?? []);
   const history = $derived(historySource.data ?? []);
 
@@ -54,39 +67,21 @@
     if (!b) return;
     if (nav.libraryTab === 'liked') void likedSource.load(() => b.likedGet());
     if (nav.libraryTab === 'history') void historySource.load(() => b.historyGet(300));
+    if (nav.libraryTab === 'playlists') void smartSource.load(() => b.smartListsGet());
   });
 
   const days = $derived(groupByDay(history, (h) => h.playedAt, Date.now()));
   // History reads as a diary: each play is stamped with the time of day it happened.
   const clock = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
-  const plays = (n: number) => `${n} ${n === 1 ? 'play' : 'plays'}`;
 
   // Liked songs open on a crate: the newest likes fanned out like sleeves, the band washed in the top one's colour.
   const crate = $derived(liked.slice(0, 4));
   const likedSpan = $derived(formatSpan(liked.reduce((sum, t) => sum + (t.durationMs ?? 0), 0)));
   const crateColors = coverColorsOf(() => liked[0]?.thumbnail ?? null);
   const crateTone = $derived(crateColors.value ? heroTones(crateColors.value).a : null);
-  const songs = (n: number) => `${n} ${n === 1 ? 'song' : 'songs'}`;
 
   let spotifyOpen = $state(false);
   let linkOpen = $state(false);
-
-  /** How far the matching of an imported song list is; `null` when none is being matched. */
-  let importing = $state<ImportProgressDto | null>(null);
-
-  onMount(() => {
-    let off = () => {};
-    let gone = false;
-    // Any import reports here (a file's song list, a Spotify playlist): the last song matched ends it.
-    void library.backend?.onImportProgress((p) => (importing = p.done >= p.total ? null : p)).then((f) => {
-      if (gone) f();
-      else off = f;
-    });
-    return () => {
-      gone = true;
-      off();
-    };
-  });
 
   /**
    * Reads a playlist file or a song list chosen in the system's dialog into a new playlist, and opens it. A song list
@@ -95,7 +90,7 @@
    */
   async function importPlaylist() {
     try {
-      const made = await library.backend!.playlistImport();
+      const made = await importing.run(() => library.backend!.playlistImport());
       if (!made) return;
       const left = made.skipped > 0 ? ` ${made.skipped} could not be found or used.` : '';
       const stopped = made.stopped ? ` It stopped early: ${made.stopped}` : '';
@@ -103,23 +98,11 @@
       nav.openPlaylist(made.id);
     } catch (e) {
       snackbar.push(messageOf(e));
-    } finally {
-      importing = null;
     }
   }
 
-  let refreshingCovers = $state(false);
-  async function refreshCovers() {
-    if (refreshingCovers || !library.backend) return;
-    refreshingCovers = true;
-    try {
-      snackbar.push(coverRefreshMessage(await library.backend.libraryRefreshCovers()));
-    } catch (e) {
-      snackbar.push(messageOf(e));
-    } finally {
-      refreshingCovers = false;
-    }
-  }
+  const refreshingCovers = $derived(coverRefresh.running);
+  const refreshCovers = () => void coverRefresh.run();
 
   async function clearHistory() {
     try {
@@ -144,6 +127,14 @@
     </PageHeader>
   {/snippet}
 
+  <!-- Long jobs show how far they are on every tab, so leaving the tab that started one does not hide it. -->
+  {#if coverRefresh.running}
+    <TaskProgress class="mb-4" label="Refreshing covers and albums" done={coverRefresh.progress?.done} total={coverRefresh.progress?.total ?? null} testid="cover-progress" />
+  {/if}
+  {#if importing.progress}
+    <TaskProgress class="mb-4" label="Finding the playlist's songs on YouTube Music" done={importing.progress.done} total={importing.progress.total} testid="import-progress" />
+  {/if}
+
   {#if nav.libraryTab === 'liked'}
     {#if likedSource.error}<p class="accent-text mb-3" role="alert">{likedSource.error}</p>{/if}
     {#if !likedSource.loaded && !likedSource.error}
@@ -162,36 +153,61 @@
           <div class="toolbar">
             <Button variant="primary" onclick={() => playAll(false)}><Icon name="play" size={16} fill />Play all</Button>
             <Button onclick={() => playAll(true)}><Icon name="shuffle" size={16} />Shuffle</Button>
-            <Button class="ml-auto" onclick={refreshCovers} disabled={refreshingCovers} aria-busy={refreshingCovers} title="Give every saved song the cover of the artist's own release">{refreshingCovers ? 'Refreshing covers…' : 'Refresh covers'}</Button>
+            <OfflineKeep list={LIKED_LIST} name="Liked songs" />
+            <Button class="ml-auto" onclick={refreshCovers} disabled={refreshingCovers} aria-busy={refreshingCovers} title="Give every saved song the cover of the artist's own release, and find its album">{refreshingCovers ? 'Refreshing covers…' : 'Refresh covers'}</Button>
           </div>
         </div>
       </div>
+      <OfflineStatus class="mb-3" list={LIKED_LIST} />
       <TrackList label="Liked songs" tracks={liked} onplay={(i) => player.playTracks(liked, i)} />
     {/if}
   {:else if nav.libraryTab === 'playlists'}
     <div class="toolbar">
       <Button variant="primary" onclick={newPlaylist}><Icon name="plus" size={18} />New playlist</Button>
-      <Button onclick={importPlaylist} disabled={importing !== null}>{importing ? `Matching ${importing.done} of ${importing.total}…` : 'Import playlist'}</Button>
-      <Button onclick={() => (linkOpen = true)} disabled={importing !== null}>From a link</Button>
-      <Button onclick={() => (spotifyOpen = true)} disabled={importing !== null}>From Spotify</Button>
+      <Button onclick={importPlaylist} disabled={importing.running}>{importing.progress ? `Matching ${importing.progress.done} of ${importing.progress.total}…` : 'Import playlist'}</Button>
+      <Button onclick={() => (linkOpen = true)} disabled={importing.running}>From a link</Button>
+      <Button onclick={() => (spotifyOpen = true)} disabled={importing.running}>From Spotify</Button>
     </div>
     <LinkImportSheet open={linkOpen} onclose={() => (linkOpen = false)} onspotify={() => (spotifyOpen = true)} />
     <SpotifyImportSheet open={spotifyOpen} onclose={() => (spotifyOpen = false)} />
-    {#if library.playlists.length === 0}
-      <EmptyState icon="library" title="No playlists yet" text="Create one here, or choose Add to playlist on any song. You can also save your queue." />
-    {:else}
-      <ul class="cover-grid mt-4" aria-label="Playlists">
-        {#each library.playlists as p (p.id)}
+    {#if smartLists.length > 0}
+      <SectionHead>Made from your listening</SectionHead>
+      <ul class="cover-grid" aria-label="Made from your listening">
+        {#each smartLists as l (l.id)}
           <li use:reveal>
-            <button class="cover-tile" onclick={() => nav.openPlaylist(p.id)}>
-              <span class="cover-art block"><Thumb src={p.thumbnail} seed={`pl:${p.id}`} size={160} fill rounded="r-sm" /></span>
-              <span class="trow-title mt-2 block">{p.name}</span>
-              <span class="trow-artist block">{songs(p.trackCount)}</span>
+            <button class="cover-tile" onclick={() => nav.openSmartList(l.id)}>
+              <span class="cover-art block"><Thumb src={l.tracks[0]?.thumbnail ?? null} seed={`smart:${l.id}`} size={160} fill rounded="r-sm" /></span>
+              <span class="trow-title mt-2 block">{SMART_LISTS[l.id].title}</span>
+              <span class="trow-artist block">{songs(l.tracks.length)}</span>
             </button>
           </li>
         {/each}
       </ul>
     {/if}
+    <SavedReleases kind="playlists" />
+    {#if library.playlists.length > 0 && (smartLists.length > 0 || library.savedReleases.some((r) => !isAlbumRelease(r.id)))}<SectionHead>Your playlists</SectionHead>{/if}
+    {#if library.playlists.length === 0}
+      <EmptyState icon="library" title="No playlists yet" text="Create one here, or choose Add to playlist on any song. You can also save your queue." />
+    {:else}
+      <ul class="cover-grid mt-4" aria-label="Playlists">
+        {#each library.playlists as p (p.id)}
+          <li class="pl-tile" use:reveal oncontextmenu={(e) => openPlaylistMenu(p, { event: e })}>
+            <button class="cover-tile" onclick={() => nav.openPlaylist(p.id)}>
+              <span class="cover-art block"><Thumb src={p.thumbnail} seed={`pl:${p.id}`} size={160} fill rounded="r-sm" /></span>
+              <span class="trow-title mt-2 block" dir="auto">{p.name}</span>
+              <span class="trow-artist block">{songs(p.trackCount)}</span>
+            </button>
+            <button class="pl-more" aria-label="More options for {p.name}" title="More options" onclick={(e) => openPlaylistMenu(p, { button: e.currentTarget })}><Icon name="more" size={18} /></button>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+  {:else if nav.libraryTab === 'albums'}
+    <SavedReleases kind="albums" />
+    {#if library.savedReleases.some((r) => isAlbumRelease(r.id))}<SectionHead>From your songs</SectionHead>{/if}
+    <LibraryAlbums onrefresh={refreshCovers} refreshing={refreshingCovers} />
+  {:else if nav.libraryTab === 'artists'}
+    <LibraryArtists />
   {:else if nav.libraryTab === 'history'}
     {#if historySource.error}<p class="accent-text mb-3" role="alert">{historySource.error}</p>{/if}
     {#if !historySource.loaded && !historySource.error}
@@ -200,16 +216,18 @@
       <EmptyState icon="music" title="No history yet" text="Songs you listen to for a while are listed here." />
     {:else}
       <div class="toolbar">
-        <span class="muted">{library.snapshot.historyCount} {library.snapshot.historyCount === 1 ? 'play' : 'plays'}</span>
-        <Button class="ml-auto" onclick={refreshCovers} disabled={refreshingCovers} aria-busy={refreshingCovers} title="Give every saved song the cover of the artist's own release">{refreshingCovers ? 'Refreshing covers…' : 'Refresh covers'}</Button>
+        <span class="muted">{count(library.snapshot.historyCount, 'play')}</span>
+        <Button onclick={() => nav.openYear(new Date().getFullYear())}><Icon name="chart" size={16} />Your year in music</Button>
+        <Button class="ml-auto" onclick={refreshCovers} disabled={refreshingCovers} aria-busy={refreshingCovers} title="Give every saved song the cover of the artist's own release, and find its album">{refreshingCovers ? 'Refreshing covers…' : 'Refresh covers'}</Button>
         <Button onclick={clearHistory}>Clear history</Button>
       </div>
       <div class="diary">
         {#each days as g, gi (g.label)}
-          <SectionHead count={plays(g.items.length)}>{g.label}</SectionHead>
-          <TrackList label="Played {g.label}" head={gi === 0}>
-            {#each withKeys(g.items, (h) => `${h.playedAt}-${h.track.key}`) as r (r.key)}
-              <TrackRow track={r.item.track} stamp={clock.format(r.item.playedAt)} onplay={() => player.playTracks([r.item.track])} />
+          <SectionHead count={count(g.items.length, 'play')}>{g.label}</SectionHead>
+          {@const dayRows = withKeys(g.items, (h) => `${h.playedAt}-${h.track.key}`)}
+          <TrackList label="Played {g.label}" head={gi === 0} select={dayRows.map((r) => ({ key: r.key, track: r.item.track }))}>
+            {#each dayRows as r (r.key)}
+              <TrackRow track={r.item.track} selectKey={r.key} stamp={clock.format(r.item.playedAt)} onplay={() => player.playTracks([r.item.track])} />
             {/each}
           </TrackList>
         {/each}
@@ -267,6 +285,34 @@
   }
   .diary {
     --trow-idx: 64px;
+  }
+  /* A playlist tile's "More" button sits on the cover's corner: shown on hover or focus with a mouse, always on touch. */
+  .pl-tile {
+    position: relative;
+  }
+  .pl-more {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    background: color-mix(in oklab, var(--solid-2) 88%, transparent);
+    color: var(--fg);
+    box-shadow: 0 2px 8px -2px rgb(0 0 0 / 0.35);
+    opacity: 0;
+    transition: opacity var(--dur-fast) var(--ease-out);
+  }
+  .pl-tile:hover .pl-more,
+  .pl-more:focus-visible {
+    opacity: 1;
+  }
+  @media (pointer: coarse) {
+    .pl-more {
+      opacity: 1;
+    }
   }
   .diary :global(.trow-stamp) {
     font-size: 12px;

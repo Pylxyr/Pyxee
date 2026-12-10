@@ -10,6 +10,7 @@ import { snackbar } from '$lib/snackbar.svelte';
 import { search } from '$lib/search.svelte';
 import { library } from '$lib/library.svelte';
 import { explore } from '$lib/explore.svelte';
+import { about } from '$lib/about.svelte';
 import { theme } from '$lib/theme.svelte';
 import { BUILTIN_THEMES } from '$lib/themes';
 
@@ -506,6 +507,20 @@ describe('Now Playing', () => {
     expect(screen.getByRole('tabpanel').textContent).toContain('Paper Planes');
   });
 
+  it('About tells about the artist of the song, in place of Related, and goes to their page', async () => {
+    about.reset();
+    await playing();
+    await fireEvent.click(screen.getByRole('button', { name: 'Open Now Playing' }));
+    expect(screen.queryByRole('tab', { name: 'Related' })).toBeNull();
+    await fireEvent.click(await screen.findByRole('tab', { name: 'About' }));
+    const panel = screen.getByRole('tabpanel');
+    expect(within(panel).getByTestId('artist-about').textContent).toContain(player.shown!.track.artist);
+    expect(await within(panel).findByText('A demo artist.', { exact: false }, { timeout: 3000 })).toBeTruthy();
+    await fireEvent.click(within(panel).getByRole('button', { name: /^Go to / }));
+    await waitFor(() => expect(nav.route).toBe('artist'));
+    await waitFor(() => expect(nav.nowPlayingOpen).toBe(false));
+  });
+
   it('shuffle and repeat buttons reflect and change state', async () => {
     await playing();
     await fireEvent.click(screen.getByRole('button', { name: 'Open Now Playing' }));
@@ -845,16 +860,17 @@ describe('search', () => {
     expect(mock.artistFindCalls).toEqual([]);
   });
 
-  it('Go to artist on one artist whose name reads like several ("Wren & Co.") opens that artist at once', async () => {
+  it('Go to artist on one artist whose name only reads like several ("Wren & Co.") opens that artist at once', async () => {
     await openApp();
     await typeAndSubmit('parade');
     await fireEvent.click(await screen.findByRole('button', { name: 'More options for Low Light Parade' }));
     await fireEvent.click(await screen.findByRole('button', { name: 'Go to artist' }));
     await screen.findByTestId('artist-page');
     expect(nav.route).toBe('artist');
-    // Found among the artists of the search, by the id the result carries: no lookup by name.
-    expect(mock.artistCalls).toEqual(['UC-wren-co-']);
-    expect(mock.artistFindCalls).toEqual([]);
+    // "& Co." ends the name: one artist, looked up by that name, not a search for several.
+    expect(nav.artist?.name).toBe('Wren & Co.');
+    expect(mock.artistFindCalls).toEqual(['Wren & Co.']);
+    expect(search.filter).not.toBe('artists');
   });
 
   it('an album result opens its page, with its songs, artist and year', async () => {

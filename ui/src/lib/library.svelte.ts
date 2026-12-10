@@ -4,8 +4,9 @@ import type { LibrarySnapshotDto } from './bindings/LibrarySnapshotDto';
 import type { PlaylistSummaryDto } from './bindings/PlaylistSummaryDto';
 import type { TrackDto } from './bindings/TrackDto';
 import { snackbar } from './snackbar.svelte';
+import { songs } from './format';
 
-const EMPTY: LibrarySnapshotDto = { revision: 0, likedKeys: [], playlists: [], historyCount: 0, error: null };
+const EMPTY: LibrarySnapshotDto = { revision: 0, likedKeys: [], playlists: [], historyCount: 0, savedReleases: [], error: null };
 
 /** What the UI needs to know about the library at a glance. Detail views fetch their own data. */
 export class LibraryStore {
@@ -21,6 +22,12 @@ export class LibraryStore {
   likedSet = $derived(new Set(this.snapshot.likedKeys));
   playlists = $derived<PlaylistSummaryDto[]>(this.snapshot.playlists);
   revision = $derived(this.snapshot.revision);
+  /** Albums and playlists of YouTube Music saved to the library, the most recently saved first. */
+  savedReleases = $derived(this.snapshot.savedReleases ?? []);
+  #savedIds = $derived(new Set(this.savedReleases.map((r) => r.id)));
+  isSaved(id: string): boolean {
+    return this.#savedIds.has(id);
+  }
 
   async init(backend: Backend) {
     this.#unlisten?.();
@@ -73,13 +80,22 @@ export class LibraryStore {
     }
   }
 
-  /** Adds songs to a playlist and says what happened. */
+  /** Adds songs to a playlist and says what happened (and what may be there twice, in two versions). */
   async addToPlaylist(playlist: { id: number; name: string }, tracks: TrackDto[]) {
     try {
       const r = await this.#backend!.playlistAdd(playlist.id, tracks);
-      snackbar.push(
-        r.added === 0 ? `Already in ${playlist.name}` : r.skipped > 0 ? `Added ${r.added} to ${playlist.name} (${r.skipped} already there)` : `Added to ${playlist.name}`,
-      );
+      const done =
+        r.added === 0
+          ? `Already in ${playlist.name}`
+          : r.skipped > 0
+            ? `Added ${r.added} to ${playlist.name} (${r.skipped} already there)`
+            : r.added > 1
+              ? `Added ${songs(r.added)} to ${playlist.name}`
+              : `Added to ${playlist.name}`;
+      // Another version of a song already there (its video, an upload) is added, but said, so it is not heard twice unawares.
+      const [first, ...more] = r.versions;
+      const versions = first === undefined ? '' : more.length === 0 ? `. "${first}" may already be there in another version` : `. ${r.versions.length} songs may already be there in another version`;
+      snackbar.push(done + versions);
     } catch (e) {
       snackbar.push(messageOf(e));
     }

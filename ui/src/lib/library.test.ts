@@ -80,7 +80,7 @@ describe('LibraryStore', () => {
 
   it('carries a library-open error from the backend', async () => {
     const b = new MockBackend();
-    b.getLibrary = async () => ({ revision: 1, likedKeys: [], playlists: [], historyCount: 0, error: 'disk is read-only' });
+    b.getLibrary = async () => ({ revision: 1, likedKeys: [], playlists: [], historyCount: 0, savedReleases: [], error: 'disk is read-only' });
     const lib = new LibraryStore();
     await lib.init(b);
     expect(lib.snapshot.error).toBe('disk is read-only');
@@ -124,7 +124,7 @@ describe('groupByDay', () => {
 describe('stale library snapshots', () => {
   it('an older snapshot arriving after a newer one does not replace it', async () => {
     let push: (s: LibrarySnapshotDto) => void = () => {};
-    const snap = (revision: number, likedKeys: string[]): LibrarySnapshotDto => ({ revision, likedKeys, playlists: [], historyCount: 0, error: null });
+    const snap = (revision: number, likedKeys: string[]): LibrarySnapshotDto => ({ revision, likedKeys, playlists: [], historyCount: 0, savedReleases: [], error: null });
     const b = {
       onLibrary: async (cb: (s: LibrarySnapshotDto) => void) => {
         push = cb;

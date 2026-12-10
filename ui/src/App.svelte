@@ -13,7 +13,6 @@
   import { actionForKey } from '$lib/shortcuts';
   import { showNotice } from '$lib/actions';
   import { lyricsStore } from '$lib/lyrics.svelte';
-  import { relatedStore } from '$lib/related.svelte';
   import { sleep } from '$lib/sleep.svelte';
   import { eq } from '$lib/eq.svelte';
   import { tune } from '$lib/tune.svelte';
@@ -36,7 +35,9 @@
   import { look } from '$lib/look.svelte';
   import { initPlatform } from '$lib/platform.svelte';
   import Snackbar from './components/Snackbar.svelte';
+  import SelectionBar from './components/SelectionBar.svelte';
   import TrackMenu from './components/TrackMenu.svelte';
+  import PlaylistMenu from './components/PlaylistMenu.svelte';
   import SettingsSheet from './components/SettingsSheet.svelte';
   import NameSheet from './components/NameSheet.svelte';
   import ThemeEditor from './components/ThemeEditor.svelte';
@@ -52,6 +53,9 @@
   import Playlist from './pages/Playlist.svelte';
   import Artist from './pages/Artist.svelte';
   import Release from './pages/Release.svelte';
+  import Album from './pages/Album.svelte';
+  import SmartList from './pages/SmartList.svelte';
+  import Year from './pages/Year.svelte';
 
   // Wide windows get the dock on the left, the search on top and the player along the bottom; narrow ones the navigation island over the page and the mini player.
   let pageEl = $state<HTMLElement>();
@@ -83,7 +87,6 @@
       library.init(backend);
       void local.init(backend).catch(() => {});
       lyricsStore.init(backend);
-      relatedStore.init(backend);
       void sleep.init(backend);
       if (__DEV_TOOLS__) void startPerfIfEnabled(backend);
       void initSeekMode(backend);
@@ -280,13 +283,17 @@
             {:else if nav.route === 'library'}<Library />
             {:else if nav.route === 'queue'}<Queue />
             {:else if nav.route === 'playlist'}<Playlist />
+            {:else if nav.route === 'smart'}{#key nav.smartList}<SmartList />{/key}
+            {:else if nav.route === 'year'}<Year />
             {:else if nav.route === 'artist'}{#key nav.artist}<Artist />{/key}
             {:else if nav.route === 'release'}{#key nav.release}<Release />{/key}
+            {:else if nav.route === 'album'}{#key nav.albumKey}<Album />{/key}
             {:else}<Search />{/if}
           </div>
         {/key}
       </div>
       {#if !wide.current}<Island host={pageEl} />{/if}
+      <SelectionBar />
     </main>
     {#if !wide.current}
       <Dock />
@@ -299,6 +306,7 @@
 <NowPlaying />
 <Snackbar />
 <TrackMenu />
+<PlaylistMenu />
 <PlaylistPicker />
 <NameSheet />
 <ThemeEditor />

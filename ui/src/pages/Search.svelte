@@ -14,7 +14,7 @@
   import Segmented from '../components/Segmented.svelte';
   import Skeleton from '../components/Skeleton.svelte';
   import Thumb from '../components/Thumb.svelte';
-  import { artistOf, titleOf } from '$lib/format';
+  import { artistOf, count, songs, titleOf } from '$lib/format';
   import TrackList from '../components/TrackList.svelte';
   import TrackRow from '../components/TrackRow.svelte';
   import { withKeys } from '$lib/keys';
@@ -46,7 +46,7 @@
         : search.status === 'ready'
           ? search.items.length === 0
             ? 'Nothing found'
-            : `${search.items.length} ${search.items.length === 1 ? 'result' : 'results'}`
+            : count(search.items.length, 'result')
           : '',
   );
   // Results of the same query stay up, dimmed, while another filter loads.
@@ -85,7 +85,7 @@
       confirm: 'Save',
       run: async (name) => {
         const id = await library.backend!.playlistCreate(name, tracks).catch((e) => Promise.reject(messageOf(e)));
-        snackbar.push(`Saved ${tracks.length} ${tracks.length === 1 ? 'song' : 'songs'} as ${name.trim()}`, { action: { label: 'Open', run: () => nav.openPlaylist(id) } });
+        snackbar.push(`Saved ${songs(tracks.length)} as ${name.trim()}`, { action: { label: 'Open', run: () => nav.openPlaylist(id) } });
       },
     };
   }
@@ -142,7 +142,7 @@
             <Button variant="primary" onclick={() => playList(false)}>Play all</Button>
             <Button onclick={() => playList(true)}>Shuffle</Button>
             <Button onclick={saveList}>Save as playlist</Button>
-            <span class="muted ml-auto">{listTracks.length} {listTracks.length === 1 ? 'song' : 'songs'}</span>
+            <span class="muted ml-auto">{songs(listTracks.length)}</span>
           </div>
         {/if}
         {#if top}
@@ -177,13 +177,13 @@
             {/each}
           </ul>
         {:else}
-        <TrackList label="Results" head={false}>
+        <TrackList label="Results" head={false} select={rows.flatMap((r) => (r.item.type === 'track' ? [{ key: r.key, track: r.item.track }] : []))}>
           {#each rows as r (r.key)}
             {@const item = r.item}
             {@const i = r.index}
             {#if item.type === 'track'}
               {@const t = item.track}
-              <TrackRow track={t} index={i} {mark} onplay={() => (search.listLink ? player.playTracks(listTracks, i) : player.playTracks([t]))} />
+              <TrackRow track={t} selectKey={r.key} index={i} {mark} onplay={() => (search.listLink ? player.playTracks(listTracks, i) : player.playTracks([t]))} />
             {:else if item.type === 'artist'}
               <li class="trow" use:reveal>
                 <button class="trow-main" aria-label="Open {item.name}" onclick={() => openArtistResult(item)}>
@@ -238,29 +238,5 @@
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
-  }
-  .portraits {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-    gap: 24px 16px;
-    margin-top: 8px;
-  }
-  .portrait {
-    display: block;
-    width: 100%;
-    padding: 8px;
-    border-radius: var(--r-md);
-    text-align: center;
-  }
-  .portrait:hover {
-    background: var(--hover);
-  }
-  .portrait-face {
-    display: block;
-    width: min(100%, 140px);
-    aspect-ratio: 1;
-    margin: 0 auto 10px;
-    border-radius: 999px;
-    box-shadow: 0 10px 24px -14px rgb(0 0 0 / 0.5);
   }
 </style>

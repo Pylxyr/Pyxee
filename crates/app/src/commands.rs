@@ -278,6 +278,137 @@ pub fn history_get(state: State<AppState>, limit: usize) -> Result<Vec<HistoryIt
     api::history(&state, limit)
 }
 
+/// Removes the selected entries of a playlist together, in this order; `playlist_restore_entries` undoes it.
+#[tauri::command(async)]
+pub fn playlist_remove_entries(
+    state: State<AppState>,
+    entry_ids: Vec<i64>,
+) -> Result<Vec<RemovedEntryDto>, String> {
+    api::playlist_remove_entries(&state, &entry_ids)
+}
+
+#[tauri::command(async)]
+pub fn playlist_restore_entries(
+    state: State<AppState>,
+    removed: Vec<RemovedEntryDto>,
+) -> Result<Vec<i64>, String> {
+    api::playlist_restore_entries(&state, &removed)
+}
+
+/// Puts a playlist in the order the page sorted it to (or back, for Undo); returns the order it had.
+#[tauri::command(async)]
+pub fn playlist_set_order(
+    state: State<AppState>,
+    id: i64,
+    entry_ids: Vec<i64>,
+) -> Result<Vec<i64>, String> {
+    api::playlist_set_order(&state, id, &entry_ids)
+}
+
+/// Library's Albums: the albums of the saved songs and of the songs on this PC.
+#[tauri::command(async)]
+pub fn library_albums(
+    state: State<AppState>,
+    local: State<crate::local_library::LocalLibrary>,
+) -> Result<crate::dto::AlbumsDto, String> {
+    api::albums(&state, &local.all_tracks())
+}
+
+/// Library's Artists: the artists of the saved songs and of the songs on this PC.
+#[tauri::command(async)]
+pub fn library_artists(
+    state: State<AppState>,
+    local: State<crate::local_library::LocalLibrary>,
+) -> Result<crate::dto::ArtistsDto, String> {
+    api::artists(&state, &local.all_tracks())
+}
+
+/// One album of Library's Albums with its songs; `None` when it is gone (its songs unliked, its folder removed).
+#[tauri::command(async)]
+pub fn library_album(
+    state: State<AppState>,
+    local: State<crate::local_library::LocalLibrary>,
+    key: String,
+) -> Result<Option<crate::dto::AlbumPageDto>, String> {
+    api::album(&state, &key, &local.all_tracks())
+}
+
+/// The playlist that plays a song's album whole, for the song menu's Go to album (see `api::album_playlist`).
+#[tauri::command]
+pub async fn album_playlist(
+    state: State<'_, AppState>,
+    title: String,
+    artist: String,
+    release_id: Option<String>,
+) -> Result<Option<String>, SearchErrorDto> {
+    off_thread(&state, move |s| {
+        api::album_playlist(s, &title, &artist, release_id.as_deref())
+    })
+    .await
+}
+
+/// Saves an album or playlist of `YouTube` Music to the library (now); true when it was not saved already.
+#[tauri::command(async)]
+pub fn release_save(
+    state: State<AppState>,
+    id: String,
+    title: String,
+    artist: String,
+    subtitle: String,
+    thumbnail: Option<String>,
+) -> Result<bool, String> {
+    api::release_save(&state, id, title, artist, subtitle, thumbnail)
+}
+
+/// Takes a saved release out of the library; hands it back for Undo (`release_restore`).
+#[tauri::command(async)]
+pub fn release_forget(
+    state: State<AppState>,
+    id: String,
+) -> Result<Option<crate::dto::SavedReleaseDto>, String> {
+    api::release_forget(&state, &id)
+}
+
+/// Undo of `release_forget`: the release as it was, saved when it was.
+#[tauri::command(async)]
+pub fn release_restore(
+    state: State<AppState>,
+    release: crate::dto::SavedReleaseDto,
+) -> Result<bool, String> {
+    api::release_restore(&state, &release)
+}
+
+/// "Your year in music": the history between the first and last of `bounds`, with plays and time per stretch.
+#[tauri::command(async)]
+pub fn review_get(
+    state: State<AppState>,
+    bounds: Vec<i64>,
+) -> Result<crate::dto::ReviewDto, String> {
+    api::review(&state, &bounds)
+}
+
+/// Library's lists made from the listener's own listening (most played, recently added, ...).
+#[tauri::command(async)]
+pub fn smart_lists_get(state: State<AppState>) -> Result<Vec<crate::dto::SmartListDto>, String> {
+    api::smart_lists(&state)
+}
+
+/// The lists kept offline and how many of their songs are on this PC.
+#[tauri::command(async)]
+pub fn offline_get(state: State<AppState>) -> crate::dto::OfflineDto {
+    api::offline(&state)
+}
+
+/// Starts (`keep`) or stops keeping `list` (`liked` or `playlist:<id>`) offline.
+#[tauri::command(async)]
+pub fn offline_keep(
+    state: State<AppState>,
+    list: String,
+    keep: bool,
+) -> Result<crate::dto::OfflineDto, String> {
+    api::offline_keep(&state, &list, keep)
+}
+
 #[tauri::command(async)]
 pub fn library_refresh_covers(
     state: State<AppState>,

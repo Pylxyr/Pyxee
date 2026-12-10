@@ -7,23 +7,86 @@ use cpal::{FromSample, SampleFormat, SizedSample, Stream};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+/// What an output is to the listener: something only they hear (earphones, earbuds, a headset) or something the room
+/// hears (speakers, a monitor, a TV).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum OutputKind {
+    /// Speakers, a display, a line out, or a device that does not say.
+    #[default]
+    Room,
+    /// Headphones, earphones or earbuds, wired or Bluetooth (and a Bluetooth output of any other kind).
+    Headphones,
+    /// A headset's call side: a Bluetooth headset's hands-free output, or a USB headset with a microphone. Worn like
+    /// headphones; for Bluetooth earbuds it is the low-quality voice output, so their headphones output comes first.
+    Headset,
+}
+
+impl OutputKind {
+    /// Worn by the listener: what Pyxee plays on whenever one is connected.
+    #[must_use]
+    pub fn is_personal(self) -> bool {
+        self != Self::Room
+    }
+}
+
 /// An output device as the system knows it. The id is cpal's stable device id (the same for the same device across
 /// restarts, and different for two devices that happen to share a name); the name is what the listener sees.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeviceIdent {
     pub id: String,
     pub name: String,
+    pub kind: OutputKind,
+}
+
+/// The kind of an output from what the system says of it: its form (headphones, headset), how it is connected
+/// (Bluetooth), and, for a device that says neither, its name.
+fn kind_of(
+    device_type: cpal::DeviceType,
+    interface: cpal::InterfaceType,
+    name: &str,
+) -> OutputKind {
+    use cpal::DeviceType as T;
+    match device_type {
+        T::Headphones | T::Earpiece | T::HearingAid => OutputKind::Headphones,
+        T::Headset | T::Handset => OutputKind::Headset,
+        _ if interface == cpal::InterfaceType::Bluetooth => OutputKind::Headphones,
+        T::Unknown if sounds_personal(name) => OutputKind::Headphones,
+        _ => OutputKind::Room,
+    }
+}
+
+/// Whether a device's name says it is worn: for systems that do not say what kind of output a device is.
+fn sounds_personal(name: &str) -> bool {
+    let name = name.to_lowercase();
+    [
+        "headphone",
+        "headset",
+        "earphone",
+        "earbud",
+        "buds",
+        "airpods",
+        "hands-free",
+        "handsfree",
+        "bluez",
+        "bluetooth",
+    ]
+    .iter()
+    .any(|w| name.contains(w))
 }
 
 fn ident_of(device: &cpal::Device) -> DeviceIdent {
-    let name = device
-        .description()
-        .map_or_else(|_| "unknown device".into(), |d| d.name().to_string());
+    let description = device.description().ok();
+    let name = description
+        .as_ref()
+        .map_or_else(|| "unknown device".into(), |d| d.name().to_string());
+    let kind = description.as_ref().map_or(OutputKind::Room, |d| {
+        kind_of(d.device_type(), d.interface_type(), d.name())
+    });
     // A device that cannot tell its id is told apart by its name, which is all that was available before cpal 0.18.
     let id = device
         .id()
         .map_or_else(|_| name.clone(), |id| id.to_string());
-    DeviceIdent { id, name }
+    DeviceIdent { id, name, kind }
 }
 
 /// The output devices the system offers right now, each with whether it is the system default. A system that cannot
@@ -125,19 +188,6 @@ impl DeviceInfo {
     pub fn default_ident() -> Option<DeviceIdent> {
         let device = cpal::default_host().default_output_device()?;
         Some(ident_of(&device))
-    }
-
-    /// Which device [`DeviceInfo::output`] would open now, without opening it: the chosen one when it is connected,
-    /// otherwise the system default. The runner compares this with the device in use, so choosing another device, or
-    /// the chosen one coming or going, is followed like a change of the default.
-    #[must_use]
-    pub fn target_ident(preferred: Option<&str>) -> Option<DeviceIdent> {
-        if let Some(id) = preferred
-            && let Some(device) = find_output(id)
-        {
-            return Some(ident_of(&device));
-        }
-        Self::default_ident()
     }
 
     /// Starts the stream, pulling from `consumer`. Keep the returned value alive to keep playing: dropping it stops the
@@ -409,6 +459,38 @@ impl Output {
 mod tests {
     use super::*;
     use cpal::ErrorKind as K;
+
+    #[test]
+    fn earphones_headsets_and_bluetooth_are_worn_and_speakers_are_not() {
+        use super::{OutputKind, kind_of};
+        use cpal::{DeviceType as T, InterfaceType as I};
+        assert_eq!(
+            kind_of(T::Headphones, I::BuiltIn, "Speakers"),
+            OutputKind::Headphones
+        );
+        assert_eq!(
+            kind_of(T::Headset, I::Bluetooth, "Buds Hands-Free"),
+            OutputKind::Headset
+        );
+        assert_eq!(
+            kind_of(T::Speaker, I::Bluetooth, "Party box"),
+            OutputKind::Headphones
+        );
+        assert_eq!(
+            kind_of(T::Speaker, I::BuiltIn, "Speakers"),
+            OutputKind::Room
+        );
+        assert_eq!(kind_of(T::Unknown, I::Hdmi, "LG TV"), OutputKind::Room);
+        assert_eq!(
+            kind_of(T::Unknown, I::Unknown, "Galaxy Buds2"),
+            OutputKind::Headphones
+        );
+        assert_eq!(
+            kind_of(T::Unknown, I::Unknown, "Built-in Audio Analog Stereo"),
+            OutputKind::Room
+        );
+        assert!(OutputKind::Headset.is_personal() && !OutputKind::Room.is_personal());
+    }
 
     #[test]
     fn a_glitch_the_stream_survives_is_not_a_lost_device() {

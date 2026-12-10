@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { readStylesheet } from '../test-stylesheet';
 
 /**
  * The one rule that stays: nothing may render without end. A playing window must be able to go quiet, so no frame is
@@ -9,8 +8,7 @@ import { resolve } from 'node:path';
  * played, so it is not limited here. An exception to the rule goes in the allow-list below WITH its reason.
  */
 
-// vitest runs from the ui folder
-const raw = readFileSync(resolve(process.cwd(), 'src/app.css'), 'utf8');
+const raw = readStylesheet();
 const css = raw.replace(/\/\*[\s\S]*?\*\//g, '');
 const sources = import.meta.glob('../**/*.svelte', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
 

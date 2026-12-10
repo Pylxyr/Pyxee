@@ -19,6 +19,241 @@ pub struct TrackDto {
     #[ts(type = "number | null")]
     pub duration_ms: Option<u64>,
     pub thumbnail: Option<String>,
+    /// The album the song is on, when it is known (left out otherwise).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub album: Option<AlbumRefDto>,
+}
+
+/// The album a song is on: its title, and for a song from `YouTube` Music the id of the release's page.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct AlbumRefDto {
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub id: Option<String>,
+}
+
+impl From<&pyxee_core::Album> for AlbumRefDto {
+    fn from(a: &pyxee_core::Album) -> Self {
+        Self {
+            title: a.title.clone(),
+            id: a.id.clone(),
+        }
+    }
+}
+
+impl From<&pyxee_sources::TrackAlbum> for AlbumRefDto {
+    fn from(a: &pyxee_sources::TrackAlbum) -> Self {
+        Self {
+            title: a.title.clone(),
+            id: a.id.clone(),
+        }
+    }
+}
+
+impl From<AlbumRefDto> for pyxee_core::Album {
+    fn from(a: AlbumRefDto) -> Self {
+        Self {
+            title: a.title,
+            id: a.id,
+        }
+    }
+}
+
+/// An album or playlist of `YouTube` Music kept in the library (Save on its page); its songs are asked for when it opens.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SavedReleaseDto {
+    /// `YouTube` Music's id for its songs (`OLAK5uy_...` for an album).
+    pub id: String,
+    pub title: String,
+    pub artist: String,
+    pub subtitle: String,
+    pub thumbnail: Option<String>,
+    #[ts(type = "number")]
+    pub saved_at: i64,
+}
+
+/// A song, artist or album of a review and how often it was played; `track` is the song, or the artist's or album's
+/// most played song (its cover, and the way to find it).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct RankedDto {
+    pub name: String,
+    pub track: TrackDto,
+    #[ts(type = "number")]
+    pub plays: usize,
+}
+
+/// Plays and listening time in one stretch of a review (a month).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct StretchDto {
+    #[ts(type = "number")]
+    pub plays: usize,
+    /// Each play counted as the whole song.
+    #[ts(type = "number")]
+    pub listened_ms: u64,
+}
+
+/// "Your year in music": what the history says about a span of time, worked out on this device.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ReviewDto {
+    #[ts(type = "number")]
+    pub plays: usize,
+    #[ts(type = "number")]
+    pub listened_ms: u64,
+    /// Different songs played.
+    #[ts(type = "number")]
+    pub songs: usize,
+    pub top_songs: Vec<RankedDto>,
+    pub top_artists: Vec<RankedDto>,
+    pub top_albums: Vec<RankedDto>,
+    /// One per stretch between two of the bounds asked for.
+    pub stretches: Vec<StretchDto>,
+    /// The first play the history holds at all (ms since 1970).
+    #[ts(type = "number | null")]
+    pub first_play: Option<i64>,
+}
+
+/// One of the lists made from the listener's own listening (Library -> Playlists).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum SmartListIdDto {
+    MostPlayed,
+    RecentlyAdded,
+    LikedUnplayed,
+    Forgotten,
+}
+
+/// A list made from the listener's own listening, worked out on this device whenever it is asked for.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SmartListDto {
+    pub id: SmartListIdDto,
+    pub tracks: Vec<TrackDto>,
+}
+
+/// Where an album of Library's Albums comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum AlbumSourceDto {
+    /// Songs on this device (the chosen folders; on Android, the phone's).
+    Device,
+    /// Songs kept in the library (liked or in a playlist).
+    Saved,
+}
+
+/// One album of Library's Albums (see `albums.rs`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct AlbumSummaryDto {
+    /// Names the album for `library_album`; opaque to the window.
+    pub key: String,
+    pub title: String,
+    pub artist: String,
+    /// The year of release, when the songs' tags give one (files only).
+    pub year: Option<u32>,
+    pub thumbnail: Option<String>,
+    pub song_count: u32,
+    #[ts(type = "number")]
+    pub duration_ms: u64,
+    /// When the newest of its songs came into the library or onto the device (ms since 1970).
+    #[ts(type = "number")]
+    pub added_at: i64,
+    pub source: AlbumSourceDto,
+    /// `YouTube` Music's id for the release (`MPREb_...`), when its songs name one.
+    pub release_id: Option<String>,
+}
+
+/// Library's Albums: every album, the most recently added first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct AlbumsDto {
+    pub albums: Vec<AlbumSummaryDto>,
+    /// Saved songs whose album is not known yet (Refresh covers looks them up).
+    pub without_album: u32,
+}
+
+/// What a library backup holds (Settings > Library: restore), to say before it replaces the library.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct BackupSummaryDto {
+    /// When it was made (ms since 1970).
+    #[ts(type = "number")]
+    pub made_at: i64,
+    pub likes: u32,
+    pub playlists: u32,
+    /// Songs in all its playlists together.
+    pub playlist_songs: u32,
+    pub plays: u32,
+    pub saved_releases: u32,
+}
+
+/// One artist of Library's Artists (see `artists.rs`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ArtistSummaryDto {
+    /// Names the artist in the list; opaque to the window.
+    pub key: String,
+    /// As most of its songs write it.
+    pub name: String,
+    pub song_count: u32,
+    /// When its newest song came into the library (ms).
+    #[ts(type = "number")]
+    pub added_at: i64,
+    /// The cover of its newest saved song; none for an artist only on this device.
+    pub thumbnail: Option<String>,
+    /// Some of its songs are on this device.
+    pub on_device: bool,
+}
+
+/// Library's Artists: every artist, the one with the most songs first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ArtistsDto {
+    pub artists: Vec<ArtistSummaryDto>,
+}
+
+/// One album with its songs in playing order.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct AlbumPageDto {
+    pub album: AlbumSummaryDto,
+    pub tracks: Vec<TrackDto>,
+}
+
+/// A listed song (a search result, a file, a song version) as the player keeps it.
+#[must_use]
+pub fn track_of(t: &pyxee_sources::TrackInfo) -> Track {
+    Track {
+        key: t.key.clone(),
+        title: t.title.clone(),
+        artist: t.artist.clone(),
+        duration_ms: t.duration_ms,
+        thumbnail: t.thumbnail.clone(),
+        album: t.album.as_ref().map(|a| pyxee_core::Album {
+            title: a.title.clone(),
+            id: a.id.clone(),
+        }),
+    }
 }
 
 /// The picture a song gets when it has none of its own: a song on this PC shows the cover in its file or folder (see
@@ -46,6 +281,7 @@ impl From<&Track> for TrackDto {
             artist: t.artist.clone(),
             duration_ms: t.duration_ms,
             thumbnail: own_or_local_cover(&t.key, t.thumbnail.as_ref()),
+            album: t.album.as_ref().map(AlbumRefDto::from),
         }
     }
 }
@@ -58,6 +294,7 @@ impl From<&pyxee_sources::TrackInfo> for TrackDto {
             artist: t.artist.clone(),
             duration_ms: t.duration_ms,
             thumbnail: own_or_local_cover(&t.key, t.thumbnail.as_ref()),
+            album: t.album.as_ref().map(AlbumRefDto::from),
         }
     }
 }
@@ -70,6 +307,11 @@ impl From<TrackDto> for Track {
             artist: t.artist,
             duration_ms: t.duration_ms,
             thumbnail: t.thumbnail,
+            // A blank title from the window is no album.
+            album: t
+                .album
+                .filter(|a| !a.title.trim().is_empty())
+                .map(pyxee_core::Album::from),
         }
     }
 }
@@ -237,6 +479,14 @@ pub enum CommandDto {
     },
     PlayNext {
         track: TrackDto,
+    },
+    /// Several songs at the end of the queue, in this order.
+    AddAllToQueue {
+        tracks: Vec<TrackDto>,
+    },
+    /// Several songs right after the current one, playing in this order.
+    PlayAllNext {
+        tracks: Vec<TrackDto>,
     },
     Remove {
         #[ts(type = "number")]
@@ -689,6 +939,44 @@ pub struct AudioCacheDto {
     pub limit_mb: u32,
 }
 
+/// The lists kept offline (see `crate::offline`) and how far keeping them has got.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct OfflineDto {
+    pub lists: Vec<OfflineListDto>,
+    pub state: OfflineStateDto,
+    /// The title of the song being downloaded.
+    pub current: Option<String>,
+    /// Songs that could not be downloaded; they are tried again later.
+    pub failed: u32,
+}
+
+/// One list kept offline: `liked` or `playlist:<id>`, its songs that can be kept, and how many of them are.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct OfflineListDto {
+    pub list: String,
+    pub songs: u32,
+    pub kept: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum OfflineStateDto {
+    /// Every song that can be kept is (or no list is kept).
+    Ready,
+    Downloading,
+    /// Waiting for a connection that is not metered (or for the listener to allow downloading ahead on it).
+    Metered,
+    /// The offline cache's limit leaves no room for more.
+    Full,
+    /// Offline songs are turned off (their limit is 0).
+    CacheOff,
+}
+
 /// The folders the listener chose for the songs on this PC, and where the scan of them stands.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -722,6 +1010,8 @@ pub struct LibrarySnapshotDto {
     pub playlists: Vec<PlaylistSummaryDto>,
     #[ts(type = "number")]
     pub history_count: usize,
+    /// Albums and playlists of `YouTube` Music saved to the library, the most recently saved first.
+    pub saved_releases: Vec<SavedReleaseDto>,
     /// Set when the library file could not be opened: the app then runs without saving.
     pub error: Option<String>,
 }
@@ -733,6 +1023,9 @@ pub struct PlaylistEntryDto {
     #[ts(type = "number")]
     pub entry_id: i64,
     pub track: TrackDto,
+    /// When it was put in the playlist (ms since 1970); `null` for entries older than that record.
+    #[ts(type = "number | null")]
+    pub added_at: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -761,7 +1054,7 @@ pub struct PlaylistSnapshotDto {
     pub created_at: i64,
     #[ts(type = "number")]
     pub updated_at: i64,
-    pub tracks: Vec<TrackDto>,
+    pub entries: Vec<PlaylistEntryDto>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -771,8 +1064,12 @@ pub struct RemovedEntryDto {
     #[ts(type = "number")]
     pub playlist_id: i64,
     #[ts(type = "number")]
+    pub entry_id: i64,
+    #[ts(type = "number")]
     pub position: usize,
     pub track: TrackDto,
+    #[ts(type = "number | null")]
+    pub added_at: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -783,6 +1080,8 @@ pub struct AddResultDto {
     pub added: usize,
     #[ts(type = "number")]
     pub skipped: usize,
+    /// Titles of added songs that look like another version of one the playlist already holds.
+    pub versions: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -903,6 +1202,12 @@ impl From<CommandDto> for Command {
             CommandDto::SetAutoplay { on } => Command::SetAutoplay(on),
             CommandDto::AddToQueue { track } => Command::AddToQueue(track.into()),
             CommandDto::PlayNext { track } => Command::PlayNext(track.into()),
+            CommandDto::AddAllToQueue { tracks } => {
+                Command::AddAllToQueue(tracks.into_iter().map(Into::into).collect())
+            }
+            CommandDto::PlayAllNext { tracks } => {
+                Command::PlayAllNext(tracks.into_iter().map(Into::into).collect())
+            }
             CommandDto::Remove { id } => Command::Remove(EntryId(id)),
             CommandDto::Move { id, to } => Command::Move {
                 id: EntryId(id),
@@ -1070,6 +1375,7 @@ mod tests {
             artist: "A".into(),
             duration_ms: Some(2000),
             thumbnail: Some("u".into()),
+            album: None,
         };
         let dto = TrackDto::from(&info);
         assert_eq!(
@@ -1086,6 +1392,7 @@ mod tests {
             artist: "A".into(),
             duration_ms: Some(1000),
             thumbnail: None,
+            album: None,
         });
         let v = serde_json::to_value(SearchItemDto::from(&t)).unwrap();
         assert_eq!(v["type"], "track");
@@ -1112,6 +1419,7 @@ mod tests {
                 artist: "A".into(),
                 duration_ms: None,
                 thumbnail: None,
+                album: None,
             }],
         };
         let v = serde_json::to_value(ExploreShelfDto::from(&songs)).unwrap();
@@ -1222,6 +1530,7 @@ mod tests {
                 artist: "Lowtide".into(),
                 duration_ms: None,
                 thumbnail: None,
+                album: None,
             }],
             shelves: vec![],
             similar: vec![ArtistRef {
@@ -1294,6 +1603,54 @@ impl From<&pyxee_sources::innertube::VideoStream> for VideoStreamDto {
     }
 }
 
+/// A song on the phone, as the Android app reads it from the media store: what Library's Albums and Artists show of the
+/// device's own music (`setDeviceSongs`). The desktop reads its folders itself and never sends these.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct DeviceSongDto {
+    /// The song's `content://` address in the media store.
+    pub uri: String,
+    pub title: String,
+    pub artist: String,
+    #[serde(default)]
+    pub album: String,
+    #[serde(default)]
+    pub album_artist: String,
+    pub track_no: Option<u32>,
+    pub disc_no: Option<u32>,
+    pub year: Option<u32>,
+    #[ts(type = "number | null")]
+    pub duration_ms: Option<u64>,
+}
+
+impl From<DeviceSongDto> for pyxee_sources::local::LocalTrack {
+    fn from(s: DeviceSongDto) -> Self {
+        Self {
+            path: s.uri,
+            title: s.title,
+            artist: s.artist,
+            album: s.album,
+            album_artist: s.album_artist,
+            track_no: s.track_no,
+            disc_no: s.disc_no,
+            year: s.year,
+            duration_ms: s.duration_ms,
+            ..Self::default()
+        }
+    }
+}
+
+/// How far a long job of the library is: `done` of `total` (songs matched for an import, the `import-progress` event;
+/// songs checked by Refresh covers, the `cover-progress` event).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ProgressDto {
+    pub done: u32,
+    pub total: u32,
+}
+
 /// What Library -> Refresh covers did.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -1303,6 +1660,8 @@ pub struct CoverRefreshDto {
     pub checked: u32,
     /// Saved songs whose cover changed.
     pub updated: u32,
+    /// Saved songs that learned their album (or a better one).
+    pub albums: u32,
     /// Why it stopped before the last song, if it did.
     pub stopped: Option<String>,
 }

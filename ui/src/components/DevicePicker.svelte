@@ -78,8 +78,8 @@
         <button class="device-item" role="menuitemradio" aria-checked={!devices.selected} onclick={() => choose(null)}>
           <Icon name="monitor" size={16} />
           <span class="device-item-text">
-            <span class="device-item-name">Follow the system default</span>
-            {#if systemDefault}<span class="device-item-sub">Now {systemDefault}</span>{/if}
+            <span class="device-item-name">Automatic</span>
+            <span class="device-item-sub">Earphones first, else {systemDefault ?? 'the system default'}</span>
           </span>
           {#if !devices.selected}<Icon name="check" size={16} />{/if}
         </button>

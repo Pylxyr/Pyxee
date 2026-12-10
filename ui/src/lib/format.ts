@@ -9,6 +9,14 @@ export function formatTime(ms: number | null | undefined): string {
   return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`;
 }
 
+/** A count with its noun: "1 song", "3 songs". `many` for a plural that is not the noun with an s. */
+export function count(n: number, one: string, many = `${one}s`): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+/** "1 song", "3 songs": the count every list and page states. */
+export const songs = (n: number): string => count(n, 'song');
+
 /** A stretch of listening in words: 4 min, 1 h 12 min. Nothing for an empty or unknown stretch. */
 export function formatSpan(ms: number): string {
   if (!Number.isFinite(ms) || ms < 30_000) return '';

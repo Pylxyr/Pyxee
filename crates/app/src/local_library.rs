@@ -144,6 +144,11 @@ impl LocalLibrary {
             .collect()
     }
 
+    /// Every song on the device, in collection order (for Library's Albums).
+    pub fn all_tracks(&self) -> Vec<LocalTrack> {
+        self.lock().tracks.clone()
+    }
+
     /// Writes the folders and the songs. Called without the list's lock held: the disk can be slow.
     fn save(&self) {
         let Some(path) = &self.path else {
@@ -434,6 +439,7 @@ mod tests {
             duration_ms: None,
             modified: 1,
             size: 1,
+            ..LocalTrack::default()
         }
     }
 

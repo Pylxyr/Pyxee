@@ -21,7 +21,8 @@ Signing). Pyxee is not in the Play Store.
 - **Playing in the background.** A media-playback foreground service (`PlaybackService.kt`) with a Media3 media session
   (`EnginePlayer.kt`) mirrors the engine: the notification, the lock screen, headset buttons and watches control it.
   Pyxee's engine still decodes and plays; Media3 plays nothing itself. Audio focus: a call pauses, a navigation prompt
-  lowers the volume (in the engine), unplugging headphones pauses. A partial wake lock is held only while playing.
+  lowers the volume (in the engine), unplugging headphones pauses and plugging them (or connecting earbuds) back in
+  plays on. A partial wake lock is held only while playing.
 - **Songs on the phone.** Library -> On this device -> **Allow access to music** (`READ_MEDIA_AUDIO`, or storage before
   Android 13) lists the phone's music from its media store; **Add from files** opens the system's picker for anything
   else. Both are `content://` addresses (`crates/sources/src/content.rs`), opened through the content resolver.

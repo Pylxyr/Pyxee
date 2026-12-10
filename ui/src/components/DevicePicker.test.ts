@@ -24,7 +24,7 @@ describe("the player bar's output device menu", () => {
     await fireEvent.click(button);
     const menu = within(await screen.findByRole('menu', { name: 'Output device' }));
     const items = menu.getAllByRole('menuitemradio');
-    expect(items.map((i) => i.querySelector('.device-item-name')?.textContent)).toEqual(['Follow the system default', 'Speakers (Realtek Audio)', 'Headphones (USB DAC)']);
+    expect(items.map((i) => i.querySelector('.device-item-name')?.textContent)).toEqual(['Automatic', 'Speakers (Realtek Audio)', 'Headphones (USB DAC)']);
     expect(items.map((i) => i.getAttribute('aria-checked'))).toEqual(['true', 'false', 'false']);
     // The chosen line has the focus, so the arrows go from there.
     await waitFor(() => expect(document.activeElement).toBe(items[0]));

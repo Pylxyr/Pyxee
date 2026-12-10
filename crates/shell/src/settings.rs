@@ -125,6 +125,8 @@ pub struct ShellSettings {
     /// A left click on the main tray icon opens the flyout (title, artist, progress, buttons). When off it opens
     /// the main window instead. The right-click menu is always there.
     pub flyout_on_click: bool,
+    /// The main window stays above other windows (Settings, System, or the tray menu). The mini player always does.
+    pub always_on_top: bool,
     /// Discord Rich Presence ("Listening to Pyxee"). Only does anything when the build has a Discord application
     /// ID baked in (`PYXEE_DISCORD_CLIENT_ID` at build time). Off until turned on, because it shows what is played
     /// to everyone who can see the Discord profile.
@@ -174,6 +176,7 @@ impl Default for ShellSettings {
             toast_on_change: false,
             tray_controls: false,
             flyout_on_click: true,
+            always_on_top: false,
             discord_presence: false,
             lastfm_scrobbling: false,
             lastfm_session: None,
@@ -318,6 +321,10 @@ mod tests {
     fn the_notification_area_defaults_are_a_flyout_on_click_and_no_extra_icons() {
         let d = ShellSettings::default();
         assert!(d.flyout_on_click && !d.tray_controls);
+        assert!(
+            !d.always_on_top,
+            "the window is an ordinary one until asked"
+        );
     }
 
     #[test]

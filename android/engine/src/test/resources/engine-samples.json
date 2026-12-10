@@ -41,10 +41,11 @@
             "name": "Road",
             "thumbnail": null,
             "trackCount": 3,
-            "updatedAt": 1796827595390
+            "updatedAt": 1796903265210
           }
         ],
-        "revision": 3
+        "revision": 3,
+        "savedReleases": []
       }
     },
     "liked": {
@@ -60,9 +61,10 @@
     },
     "playlist": {
       "ok": {
-        "createdAt": 1796827595390,
+        "createdAt": 1796903265210,
         "entries": [
           {
+            "addedAt": 1796903265210,
             "entryId": 1,
             "track": {
               "artist": "Lowtide",
@@ -73,6 +75,7 @@
             }
           },
           {
+            "addedAt": 1796903265210,
             "entryId": 2,
             "track": {
               "artist": "Alma Vey",
@@ -83,6 +86,7 @@
             }
           },
           {
+            "addedAt": 1796903265210,
             "entryId": 3,
             "track": {
               "artist": "Kestrel Hall",
@@ -95,7 +99,7 @@
         ],
         "id": 1,
         "name": "Road",
-        "updatedAt": 1796827595390
+        "updatedAt": 1796903265210
       }
     },
     "positionEvents": {
@@ -195,7 +199,8 @@
           "demo:0"
         ],
         "playlists": [],
-        "revision": 2
+        "revision": 2,
+        "savedReleases": []
       },
       "event": "library-changed"
     },

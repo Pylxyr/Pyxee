@@ -232,6 +232,10 @@ export class PlayerStore {
   playEntry = (id: number) => this.dispatch({ type: 'playEntry', id });
   playNext = (track: TrackDto) => this.dispatch({ type: 'playNext', track });
   addToQueue = (track: TrackDto) => this.dispatch({ type: 'addToQueue', track });
+  /** Several songs right after the current one, playing in this order (a selection). */
+  playAllNext = (tracks: TrackDto[]) => this.dispatch({ type: 'playAllNext', tracks });
+  /** Several songs at the end of the queue, in this order. */
+  addAllToQueue = (tracks: TrackDto[]) => this.dispatch({ type: 'addAllToQueue', tracks });
   remove = (id: number) => this.dispatch({ type: 'remove', id });
   /** Reorders Up next; `to` counts among the upcoming songs (0 = plays next). */
   moveUpcoming = (id: number, to: number) => this.dispatch({ type: 'moveUpcoming', id, to });

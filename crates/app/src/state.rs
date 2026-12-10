@@ -43,6 +43,8 @@ impl Ui for TauriUi {
             (UiEvent::Notice(n), _) => crate::shell::emit_noted(&self.0, name, n),
             (UiEvent::Quality(q), _) => crate::shell::emit_noted(&self.0, name, q),
             (UiEvent::Shape(s), _) => crate::shell::emit_noted(&self.0, name, s),
+            (UiEvent::Offline(o), _) => crate::shell::emit_awake(&self.0, name, o),
+            (UiEvent::CoverProgress(p), _) => crate::shell::emit_noted(&self.0, name, p),
         };
         if let Err(e) = sent {
             log::warn!("could not send {name} to the window: {e}");

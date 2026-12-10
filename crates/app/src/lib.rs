@@ -6,6 +6,7 @@ pub(crate) const THIS_DEVICE: &str = "this PC";
 
 mod backdrop_video;
 mod commands;
+mod library_backup;
 mod link_import;
 mod local_cover;
 mod local_library;
@@ -259,6 +260,15 @@ pub fn run() {
             commands::get_library,
             commands::library_set_liked,
             commands::liked_get,
+            commands::library_albums,
+            commands::library_artists,
+            library_backup::library_backup,
+            library_backup::library_restore_pick,
+            library_backup::library_restore_cancel,
+            library_backup::library_restore_apply,
+            library_backup::library_restore_undo,
+            commands::library_album,
+            commands::album_playlist,
             commands::playlist_create,
             commands::playlist_rename,
             commands::playlist_delete,
@@ -267,7 +277,15 @@ pub fn run() {
             commands::playlist_get,
             commands::playlist_remove_entry,
             commands::playlist_restore_entry,
+            commands::playlist_remove_entries,
+            commands::playlist_restore_entries,
             commands::playlist_move_entry,
+            commands::playlist_set_order,
+            commands::smart_lists_get,
+            commands::review_get,
+            commands::release_save,
+            commands::release_forget,
+            commands::release_restore,
             commands::history_get,
             commands::history_clear,
             commands::library_refresh_covers,
@@ -286,6 +304,8 @@ pub fn run() {
             commands::set_volume,
             commands::set_crossfade,
             commands::set_automix,
+            commands::offline_get,
+            commands::offline_keep,
             commands::set_leveling,
             commands::set_level_target,
             commands::set_ytdlp,

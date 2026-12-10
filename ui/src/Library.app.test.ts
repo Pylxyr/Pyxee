@@ -7,6 +7,7 @@ import { nav } from '$lib/nav.svelte';
 import { player, EMPTY_STATE } from '$lib/player.svelte';
 import { search } from '$lib/search.svelte';
 import { snackbar } from '$lib/snackbar.svelte';
+import { offlineLists } from '$lib/offline.svelte';
 import type { ImportedPlaylistDto } from '$lib/bindings/ImportedPlaylistDto';
 
 let mock: MockBackend;
@@ -33,10 +34,11 @@ beforeEach(() => {
   player.ready = false;
   player.catalog = null;
   library.ready = false;
-  library.snapshot = { revision: 0, likedKeys: [], playlists: [], historyCount: 0, error: null };
+  library.snapshot = { revision: 0, likedKeys: [], playlists: [], historyCount: 0, savedReleases: [], error: null };
   Object.assign(nav, { route: 'home', query: '', nowPlayingOpen: false, menuTrack: null, menuAt: null, menuExtras: [], menuQueue: false, laneHidden: false, queueDrawer: false, settingsTab: 'appearance', pickTrack: null, namePrompt: null, libraryTab: 'liked', playlistId: null, themeSheetOpen: false, tab: 'upnext' });
   search.query = ''; search.status = 'idle'; search.items = []; search.error = null; search.suggestions = []; search.listLink = false; search.reloading = false;
   for (const s of [...snackbar.items]) snackbar.dismiss(s.id);
+  offlineLists.reset();
   setWide(false);
 });
 
@@ -162,6 +164,117 @@ describe('playlists', () => {
     expect((await mock.playlistGet(id)).entries).toHaveLength(2);
   });
 
+  it('Sort puts a playlist in title order for good, and Undo puts it back', async () => {
+    const id = await mock.playlistCreate('Mix', [PAPER, NEON]);
+    await openApp();
+    await go(/Library/);
+    await fireEvent.click(await screen.findByRole('tab', { name: 'Playlists' }));
+    await fireEvent.click(await screen.findByRole('button', { name: /^Mix/ }));
+    await fireEvent.click(await screen.findByRole('button', { name: 'Sort' }));
+    // A narrow window gets the sheet.
+    const sheet = await screen.findByRole('dialog', { name: 'Sort by' });
+    await fireEvent.click(within(sheet).getByRole('button', { name: 'Title' }));
+    const keys = async () => (await mock.playlistGet(id)).entries.map((e) => e.track.key);
+    await waitFor(async () => expect(await keys()).toEqual([NEON.key, PAPER.key]));
+    const note = snackbar.items.at(-1)!;
+    expect(note.message).toBe('Sorted by title');
+    note.action!.run();
+    await waitFor(async () => expect(await keys()).toEqual([PAPER.key, NEON.key]));
+  });
+
+  it('adding a video of a song the playlist holds says it may be there twice', async () => {
+    await mock.playlistCreate('Mix', [PAPER]);
+    library.ready = false;
+    await openApp();
+    await library.addToPlaylist(library.playlists[0]!, [{ ...PAPER, key: 'yt:paper-video', title: `${PAPER.title} (Official Video)` }]);
+    expect(snackbar.items.at(-1)?.message).toBe(`Added to Mix. "${PAPER.title} (Official Video)" may already be there in another version`);
+  });
+
+  it('lists made from listening: a liked song never played is offered, and the list can be kept as a playlist', async () => {
+    await mock.setLiked(PAPER, true);
+    await openApp();
+    await go(/Library/);
+    await fireEvent.click(await screen.findByRole('tab', { name: 'Playlists' }));
+    const made = within(await screen.findByRole('list', { name: 'Made from your listening' }));
+    // Only lists with songs in them are shown.
+    expect(made.getAllByRole('button').map((b) => b.textContent?.replace(/\s+/g, ' ').trim())).toEqual(['Recently added 1 song', 'Liked, not played yet 1 song']);
+    await fireEvent.click(made.getByRole('button', { name: /^Liked, not played yet/ }));
+    expect(await screen.findByRole('heading', { name: 'Liked, not played yet' })).toBeTruthy();
+    expect(within(await screen.findByTestId('smart-list')).getByText(PAPER.title)).toBeTruthy();
+    await fireEvent.click(screen.getByRole('button', { name: 'Save as playlist' }));
+    await nameAndConfirm('Save as playlist', 'To hear', 'Save');
+    await waitFor(() => expect(library.playlists.map((p) => [p.name, p.trackCount])).toEqual([['To hear', 1]]));
+    // Played once: it is no longer unplayed, and the page says so.
+    mock.recordPlay(PAPER);
+    library.snapshot = { ...library.snapshot, revision: library.snapshot.revision + 1 };
+    expect(await screen.findByText('Every song you liked has been played.')).toBeTruthy();
+  });
+
+  it('Your year in music, from History: what was played this year, its top song and the months as a table', async () => {
+    mock.recordPlay(PAPER);
+    mock.recordPlay(PAPER);
+    mock.recordPlay(NEON);
+    await openApp();
+    await go(/Library/);
+    await fireEvent.click(await screen.findByRole('tab', { name: 'History' }));
+    await fireEvent.click(await screen.findByRole('button', { name: 'Your year in music' }));
+    const year = new Date().getFullYear();
+    expect(await screen.findByRole('heading', { name: `Your ${year} in music` })).toBeTruthy();
+    const page = within(await screen.findByTestId('year-review'));
+    expect(page.getByText('Plays', { selector: 'dt' }).nextElementSibling?.textContent).toBe('3');
+    const top = page.getByRole('list', { name: `Your top songs of ${year}` });
+    expect(within(top).getAllByText(/^\d+ plays?$/).map((x) => x.textContent)).toEqual(['2 plays', '1 play']);
+    const thisMonth = new Intl.DateTimeFormat(undefined, { month: 'long' }).format(new Date());
+    const row = page.getByRole('rowheader', { name: thisMonth }).closest('tr')!;
+    expect(row.lastElementChild?.textContent).toBe('3');
+    // No year after this one; none before the first play.
+    expect((screen.getByRole('button', { name: 'The year after' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'The year before' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('an album of YouTube Music is saved from its page, shows under Albums, and can be removed with Undo', async () => {
+    await openApp();
+    nav.openRelease({ id: 'OLAK5uy_demo', title: 'Night Drive', subtitle: 'Album • 2024', thumbnail: null, artist: 'Demo Artist' });
+    const save = await screen.findByRole('button', { name: 'Save' });
+    expect(save.getAttribute('aria-pressed')).toBe('false');
+    await fireEvent.click(save);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Saved' }).getAttribute('aria-pressed')).toBe('true'));
+    expect(snackbar.items.at(-1)?.message).toBe('Saved “Night Drive” to your library');
+    await go(/Library/);
+    await fireEvent.click(await screen.findByRole('tab', { name: 'Albums' }));
+    const grid = within(await screen.findByRole('list', { name: 'Saved albums' }));
+    expect(grid.getByText('Night Drive')).toBeTruthy();
+    await fireEvent.click(grid.getByRole('button', { name: 'Remove Night Drive from your library' }));
+    await waitFor(() => expect(screen.queryByRole('list', { name: 'Saved albums' })).toBeNull());
+    const undo = snackbar.items.at(-1)!;
+    expect(undo.message).toBe('Removed “Night Drive” from your library');
+    undo.action!.run();
+    expect(within(await screen.findByRole('list', { name: 'Saved albums' })).getByText('Night Drive')).toBeTruthy();
+    // A playlist is kept with the playlists, not the albums.
+    await mock.releaseSave({ id: 'PLmix', title: 'Road Mix', artist: '', subtitle: 'Playlist', thumbnail: null });
+    await fireEvent.click(screen.getByRole('tab', { name: 'Playlists' }));
+    expect(within(await screen.findByRole('list', { name: 'Saved from YouTube Music' })).getByText('Road Mix')).toBeTruthy();
+  });
+
+  it('Artists lists the artists of the saved songs, the one with the most first; it sorts, searches and opens an artist', async () => {
+    await mock.setLiked(NEON, true);
+    await mock.setLiked(PAPER, true);
+    await mock.playlistCreate('Mix', [PAPER, { ...ORBIT, key: 'yt:alma2', artist: 'alma vey & Lowtide' }]);
+    await openApp();
+    await go(/Library/);
+    await fireEvent.click(await screen.findByRole('tab', { name: 'Artists' }));
+    const grid = await screen.findByRole('list', { name: 'Artists' });
+    const names = () => within(grid).getAllByRole('button').map((b) => b.getAttribute('aria-label'));
+    // A shared credit counts for each artist; case makes no other artist.
+    expect(names()).toEqual(['Open Alma Vey, 2 songs', 'Open Lowtide, 2 songs']);
+    expect(screen.getByRole('status').textContent).toBe('2 artists');
+    await fireEvent.input(screen.getByRole('searchbox', { name: 'Search your artists' }), { target: { value: 'LOW' } });
+    await waitFor(() => expect(names()).toEqual(['Open Lowtide, 2 songs']));
+    await fireEvent.click(within(grid).getByRole('button', { name: /^Open Lowtide/ }));
+    await waitFor(() => expect(nav.route).toBe('artist'));
+    expect(nav.artist?.name).toBe('Lowtide');
+  });
+
   it('creating from the Library opens the new, empty playlist', async () => {
     await openApp();
     await go(/Library/);
@@ -171,6 +284,63 @@ describe('playlists', () => {
     await nameAndConfirm('New playlist', 'Focus', 'Create');
     expect(await screen.findByRole('heading', { name: 'Focus' })).toBeTruthy();
     expect(screen.getByText('This playlist is empty')).toBeTruthy();
+  });
+
+  it("a playlist tile's More button opens its menu; Delete takes it away and Undo brings it back whole", async () => {
+    const id = await mock.playlistCreate('Road trip', [NEON, PAPER]);
+    await openApp();
+    await go(/Library/);
+    await fireEvent.click(await screen.findByRole('tab', { name: 'Playlists' }));
+    await fireEvent.click(await screen.findByRole('button', { name: 'More options for Road trip' }));
+    // A narrow window gets the sheet.
+    const sheet = await screen.findByRole('dialog', { name: 'Road trip' });
+    await fireEvent.click(within(sheet).getByRole('button', { name: 'Delete playlist' }));
+    await waitFor(() => expect(library.playlists).toHaveLength(0));
+    expect(await screen.findByText('No playlists yet')).toBeTruthy();
+    const note = snackbar.items.at(-1)!;
+    expect(note.message).toBe('Deleted "Road trip"');
+    note.action!.run();
+    await waitFor(() => expect(library.playlists.map((p) => p.name)).toEqual(['Road trip']));
+    expect((await mock.playlistGet(id)).entries.map((e) => e.track.key)).toEqual([NEON.key, PAPER.key]);
+  });
+
+  it("a right-click on a playlist in the sidebar opens its menu beside the pointer: Play, Rename and Delete", async () => {
+    setWide(true);
+    await mock.playlistCreate('Road trip', [NEON, PAPER]);
+    await openApp();
+    const side = within(screen.getByRole('navigation', { name: 'Main' }));
+    const entry = await side.findByRole('button', { name: /^Road trip/ });
+    await fireEvent.contextMenu(entry, { clientX: 40, clientY: 300 });
+    let menu = await screen.findByRole('menu', { name: 'Road trip' });
+    expect(within(menu).getAllByRole('menuitem').map((b) => b.textContent)).toEqual(['Play', 'Shuffle', 'Rename', 'Delete playlist']);
+    await fireEvent.click(within(menu).getByRole('menuitem', { name: 'Play' }));
+    await waitFor(() => expect(player.state.queue.map((e) => e.track.key)).toEqual([NEON.key, PAPER.key]));
+    expect(screen.queryByRole('menu')).toBeNull();
+
+    await fireEvent.contextMenu(entry, { clientX: 40, clientY: 300 });
+    menu = await screen.findByRole('menu', { name: 'Road trip' });
+    await fireEvent.click(within(menu).getByRole('menuitem', { name: 'Rename' }));
+    await nameAndConfirm('Rename playlist', 'Long drive', 'Save');
+    await waitFor(() => expect(library.playlists.map((p) => p.name)).toEqual(['Long drive']));
+
+    // An empty playlist has nothing to play: the menu starts on Rename, and Escape closes it.
+    await mock.playlistCreate('Empty', []);
+    await fireEvent.contextMenu(await side.findByRole('button', { name: /^Empty/ }), { clientX: 40, clientY: 300 });
+    menu = await screen.findByRole('menu', { name: 'Empty' });
+    expect(within(menu).getAllByRole('menuitem').map((b) => b.textContent)).toEqual(['Rename', 'Delete playlist']);
+    await waitFor(() => expect(document.activeElement?.textContent).toBe('Rename'));
+    await fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    await mock.playlistDelete(library.playlists.find((p) => p.name === 'Empty')!.id);
+
+    // Deleting the playlist that is open leaves its page for Library's playlists.
+    await fireEvent.click(side.getByRole('button', { name: /^Long drive/ }));
+    await screen.findByRole('heading', { name: 'Long drive' });
+    await fireEvent.contextMenu(side.getByRole('button', { name: /^Long drive/ }), { clientX: 40, clientY: 300 });
+    await fireEvent.click(within(await screen.findByRole('menu', { name: 'Long drive' })).getByRole('menuitem', { name: 'Delete playlist' }));
+    await waitFor(() => expect(nav.route).toBe('library'));
+    expect(nav.libraryTab).toBe('playlists');
+    expect(library.playlists).toHaveLength(0);
   });
 
   async function openPlaylist(name: string) {
@@ -189,6 +359,50 @@ describe('playlists', () => {
     await waitFor(() => expect(player.state.queue.map((e) => e.track.title)).toEqual(['Neon Harbor', 'Paper Planes', 'Slow Orbit']));
     await fireEvent.click(screen.getByRole('button', { name: 'Shuffle' }));
     await waitFor(() => expect(player.state.shuffle).toBe(true));
+  });
+
+  it('Keep offline downloads a playlist, shows how far it is, and is let go from Library > Offline with Undo', async () => {
+    const id = await mock.playlistCreate('Mix', [NEON, PAPER, ORBIT]);
+    mock.offlinePending = new Set([PAPER.key, ORBIT.key]);
+    await openApp();
+    await openPlaylist('Mix');
+    const keep = screen.getByTestId('offline-keep');
+    expect(keep.getAttribute('aria-pressed')).toBe('false');
+    await fireEvent.click(keep);
+    await waitFor(() => expect(keep.getAttribute('aria-pressed')).toBe('true'));
+    expect(keep.textContent).toContain('Kept offline');
+    expect(snackbar.items.at(-1)?.message).toBe('Keeping Mix offline. Its songs download in the background.');
+    const bar = await screen.findByRole('progressbar', { name: 'Downloading for offline' });
+    expect(bar.getAttribute('aria-valuenow')).toBe('1');
+    expect(bar.getAttribute('aria-valuemax')).toBe('3');
+    mock.offlinePending = new Set();
+    mock.emitOffline();
+    expect((await screen.findByTestId('offline-status')).textContent).toBe('Kept offline: all 3 songs are on this device.');
+    expect(screen.queryByRole('progressbar', { name: 'Downloading for offline' })).toBeNull();
+
+    await go(/Library/);
+    await fireEvent.click(await screen.findByRole('tab', { name: 'Offline' }));
+    const kept = await screen.findByRole('region', { name: 'Kept offline' });
+    expect(within(kept).getByRole('button', { name: 'Mix' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Remove played songs' })).toBeTruthy();
+    await fireEvent.click(within(kept).getByRole('button', { name: 'Stop keeping Mix offline' }));
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Kept offline' })).toBeNull());
+    expect((await mock.offlineGet()).lists).toEqual([]);
+    const undo = snackbar.items.at(-1)!;
+    expect(undo.message).toBe('Mix is no longer kept offline. Its songs stay until they make room for others.');
+    undo.action!.run();
+    await waitFor(async () => expect((await mock.offlineGet()).lists.map((l) => l.list)).toEqual([`playlist:${id}`]));
+  });
+
+  it('keeping Liked songs offline while offline songs are off turns them on, and says so', async () => {
+    await mock.setLiked(NEON, true);
+    await mock.audioCacheSetLimit(0);
+    await openApp();
+    await go(/Library/);
+    await fireEvent.click(await screen.findByTestId('offline-keep'));
+    await waitFor(() => expect(snackbar.items.at(-1)?.message).toBe('Keeping Liked songs offline. Offline songs are turned on, up to 1 GB: change it in Library > Offline.'));
+    expect((await mock.audioCacheGet()).limitMb).toBe(1024);
+    expect((await screen.findByTestId('offline-status')).textContent).toBe('Kept offline: its song is on this device.');
   });
 
   it('a row plays the playlist from that song and leaves shuffle as it is', async () => {
@@ -295,6 +509,10 @@ describe('playlists', () => {
     mock.emitImportProgress({ done: 3, total: 10 });
     const busy = await screen.findByRole('button', { name: 'Matching 3 of 10…' });
     expect((busy as HTMLButtonElement).disabled).toBe(true);
+    // A bar above the page says how far it is, whichever tab is open.
+    expect(within(screen.getByTestId('import-progress')).getByRole('progressbar').getAttribute('aria-valuetext')).toBe(
+      "Finding the playlist's songs on YouTube Music: 3 of 10",
+    );
     finish({ id, name: 'From a list', songs: 3, skipped: 1, stopped: 'YouTube is limiting requests right now.' });
     expect(await screen.findByRole('heading', { name: 'From a list' })).toBeTruthy();
     expect(snackbar.items.at(-1)?.message).toBe(
@@ -420,7 +638,10 @@ describe('playlists', () => {
       await paste(sheet, 'https://www.deezer.com/en/playlist/3155776842');
       expect((await within(sheet).findByRole('status')).textContent).toBe('Reading the playlist…');
       mock.emitImportProgress({ done: 2, total: 9 });
-      await waitFor(() => expect(within(sheet).getByRole('status').textContent).toBe('Finding 2 of 9 on YouTube Music…'));
+      await waitFor(() => expect(within(sheet).getByRole('status').textContent).toBe('Finding the songs on YouTube Music…'));
+      const bar = within(sheet).getByRole('progressbar');
+      expect([bar.getAttribute('aria-valuenow'), bar.getAttribute('aria-valuemax')]).toEqual(['2', '9']);
+      expect(bar.getAttribute('aria-valuetext')).toBe('Finding the songs on YouTube Music: 2 of 9');
       expect((within(sheet).getByRole('button', { name: 'Import' }) as HTMLButtonElement).disabled).toBe(true);
       finish({ id, name: 'Road trip', songs: 8, skipped: 1, stopped: null });
       expect(await screen.findByRole('heading', { name: 'Road trip' })).toBeTruthy();
@@ -510,8 +731,17 @@ describe('history and Home', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Refreshing covers…' }).hasAttribute('disabled')).toBe(true));
     await fireEvent.click(screen.getByRole('button', { name: 'Refreshing covers…' }));
     expect(calls).toHaveBeenCalledTimes(1);
+    // The bar runs without an end until the first count, then fills song by song; it stays when the tab changes.
+    const bar = () => within(screen.getByTestId('cover-progress')).getByRole('progressbar');
+    expect(bar().getAttribute('aria-valuenow')).toBeNull();
+    mock.emitCoverProgress({ done: 0, total: 1 });
+    await waitFor(() => expect(bar().getAttribute('aria-valuetext')).toBe('Refreshing covers and albums: 0 of 1'));
+    await fireEvent.click(screen.getByRole('tab', { name: 'Albums' }));
+    expect(bar()).toBeTruthy();
     finish();
     await waitFor(() => expect(snackbar.items.at(-1)?.message).toBe('Checked 1 song: every cover was already right.'));
+    expect(screen.queryByTestId('cover-progress')).toBeNull();
+    await fireEvent.click(screen.getByRole('tab', { name: 'Liked songs' }));
     expect(screen.getByRole('button', { name: 'Refresh covers' }).hasAttribute('disabled')).toBe(false);
   });
 
@@ -702,7 +932,7 @@ describe('history and Home', () => {
 
 describe('library problems', () => {
   it('tells the user when the library could not be opened and changes will not be saved', async () => {
-    mock.getLibrary = async () => ({ revision: 1, likedKeys: [], playlists: [], historyCount: 0, error: 'disk is read-only' });
+    mock.getLibrary = async () => ({ revision: 1, likedKeys: [], playlists: [], historyCount: 0, savedReleases: [], error: 'disk is read-only' });
     await openApp();
     const note = await screen.findByRole('status');
     expect(note.textContent).toContain("couldn't be opened");
@@ -949,5 +1179,191 @@ describe('the songs of a pasted playlist link', () => {
     await waitFor(() => expect(player.shown?.track.key).toBe(NEON.key));
     expect(screen.queryByRole('button', { name: 'Play all' })).toBeNull();
     expect(player.state.queue.map((e) => e.track.key)).toEqual([NEON.key]);
+  });
+});
+
+describe('albums', () => {
+  const [, , , , GLASS, AFTER, PARADE] = DEMO_TRACKS as (typeof DEMO_TRACKS)[0][];
+
+  async function albumsTab() {
+    await go(/Library/);
+    await fireEvent.click(await screen.findByRole('tab', { name: 'Albums' }));
+    return within(await screen.findByRole('list', { name: 'Albums' }));
+  }
+
+  it('groups the saved songs by album, says which do not name one, and an album opens on its songs to play', async () => {
+    for (const t of [NEON, GLASS!, AFTER!, PARADE!]) await mock.setLiked(t, true);
+    await openApp();
+    const albums = await albumsTab();
+    // Two songs of one release are one album; the song without an album is counted, not shown.
+    expect(albums.getAllByRole('button').map((b) => b.querySelector('.trow-title')?.textContent)).toEqual(['Glass Rooms', 'Harbor Nights']);
+    expect(screen.getByRole('status').textContent).toMatch(/^2 albums · 1 saved song does not name its album yet\.$/);
+    expect(screen.getByRole('button', { name: 'Look them up' })).toBeTruthy();
+
+    await fireEvent.click(albums.getByRole('button', { name: /^Glass Rooms/ }));
+    await waitFor(() => expect(nav.route).toBe('album'));
+    const page = within(await screen.findByTestId('album-page'));
+    expect(page.getAllByText(/Glass Rooms|Afterimage/).length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByRole('heading', { name: 'Glass Rooms' })).toBeTruthy();
+    // Saved songs of a release can be only part of it: the whole one is a press away.
+    expect(screen.getByRole('button', { name: 'Whole album' })).toBeTruthy();
+    await fireEvent.click(screen.getByRole('button', { name: /^Play$/ }));
+    await waitFor(() => expect(player.state.queue.map((e) => e.track.key)).toEqual([GLASS!.key, AFTER!.key]));
+
+    // Back returns to Albums.
+    nav.back();
+    await waitFor(() => expect(nav.route).toBe('library'));
+    expect(nav.libraryTab).toBe('albums');
+  });
+
+  it("a song's menu goes to its album on YouTube Music; songs with no album, and files, have no such line", async () => {
+    await openApp();
+    const asked = vi.spyOn(mock, 'albumPlaylist');
+    await fireEvent.click(await screen.findByRole('button', { name: 'More options for Neon Harbor' }));
+    await fireEvent.click(await screen.findByRole('button', { name: 'Go to album' }));
+    await waitFor(() => expect(nav.route).toBe('release'));
+    // The song names its album's page: that is what is read, with the title and artist for a search if it fails.
+    expect(asked).toHaveBeenCalledWith('Harbor Nights', 'Lowtide', 'MPREb_demo0');
+    expect(nav.release).toMatchObject({ id: 'OLAK5uy_demo0', title: 'Harbor Nights', artist: 'Lowtide' });
+    expect(await screen.findByRole('heading', { name: 'Harbor Nights' })).toBeTruthy();
+
+    // Not found: said, and the page stays.
+    mock.albumPlaylist = async () => null;
+    await fireEvent.click(await screen.findByRole('button', { name: /^Home/ }));
+    await fireEvent.click(await screen.findByRole('button', { name: 'More options for Paper Planes' }));
+    await fireEvent.click(await screen.findByRole('button', { name: 'Go to album' }));
+    await waitFor(() => expect(snackbar.items.at(-1)?.message).toBe('YouTube Music has no album called “Paper Weather” by Alma Vey.'));
+    expect(nav.route).toBe('home');
+
+    // A song that names no album has no line for it.
+    await fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    const PARADE = DEMO_TRACKS[6]!;
+    expect(PARADE.album).toBeUndefined();
+    openTrackMenu(PARADE);
+    await screen.findByRole('dialog', { name: 'Low Light Parade' });
+    expect(screen.queryByRole('button', { name: 'Go to album' })).toBeNull();
+    nav.closeMenu();
+    openTrackMenu({ key: 'file:C:\\Music\\a.flac', title: 'A file', artist: 'Me', durationMs: null, thumbnail: null, album: { title: 'Tags' } });
+    await screen.findByRole('dialog', { name: 'A file' });
+    expect(screen.queryByRole('button', { name: 'Go to album' })).toBeNull();
+  });
+
+  it('an album whose songs are all unliked says it is gone', async () => {
+    await mock.setLiked(NEON, true);
+    await openApp();
+    await fireEvent.click((await albumsTab()).getByRole('button', { name: /^Harbor Nights/ }));
+    await screen.findByTestId('album-page');
+    await mock.setLiked(NEON, false);
+    expect(await screen.findByText('This album is no longer in your library')).toBeTruthy();
+  });
+
+  it('shows the albums on this device beside the saved ones, filters them and keeps the chosen order', async () => {
+    await mock.setLiked(NEON, true);
+    await mock.localAddFolder();
+    await openApp();
+    const albums = await albumsTab();
+    await waitFor(() => expect(albums.getAllByRole('button')).toHaveLength(2));
+    expect(albums.getByRole('button', { name: /^Tidal Lines/ }).textContent).toContain('Lowtide');
+
+    await fireEvent.click(screen.getByRole('button', { name: 'On this device' }));
+    await waitFor(() => expect(within(screen.getByRole('list', { name: 'Albums' })).getAllByRole('button')).toHaveLength(1));
+    expect(screen.getByRole('list', { name: 'Albums' }).textContent).toContain('Tidal Lines');
+    await fireEvent.click(screen.getByRole('button', { name: 'All' }));
+
+    await fireEvent.click(screen.getByRole('combobox', { name: 'Sort albums' }));
+    await fireEvent.click(screen.getByRole('option', { name: 'Title' }));
+    await waitFor(() =>
+      expect([...screen.getByRole('list', { name: 'Albums' }).querySelectorAll('.trow-title')].map((e) => e.textContent)).toEqual(['Harbor Nights', 'Tidal Lines']),
+    );
+    expect(localStorage.getItem('pyxee.albumSort')).toBe('title');
+
+    await fireEvent.input(screen.getByRole('searchbox', { name: 'Search your albums' }), { target: { value: 'tidal' } });
+    await waitFor(() => expect(within(screen.getByRole('list', { name: 'Albums' })).getAllByRole('button')).toHaveLength(1));
+    localStorage.removeItem('pyxee.albumSort');
+  });
+});
+
+describe('selecting several songs', () => {
+  const bar = () => screen.findByRole('toolbar', { name: 'Selected songs' });
+  const rowIn = (list: HTMLElement, title: string) => within(list).getByRole('button', { name: new RegExp(`^${title}`) });
+
+  it('Ctrl and a click picks songs of Liked songs, Shift takes in a run, and the bar queues them in the order of the list', async () => {
+    for (const t of [ORBIT, PAPER, NEON]) await mock.setLiked(t, true);
+    await openApp();
+    await go(/Library/);
+    const liked = await screen.findByRole('list', { name: 'Liked songs' });
+    // Newest like first: Neon Harbor, Paper Planes, Slow Orbit.
+    await fireEvent.click(rowIn(liked, 'Slow Orbit'), { ctrlKey: true });
+    expect(within(await bar()).getByRole('status').textContent).toBe('1 selected');
+    expect(rowIn(liked, 'Slow Orbit').getAttribute('aria-pressed')).toBe('true');
+    // While a selection is going, a plain click picks instead of playing.
+    await fireEvent.click(rowIn(liked, 'Neon Harbor'));
+    expect(player.state.current).toBeNull();
+    expect(within(await bar()).getByRole('status').textContent).toBe('2 selected');
+    // Shift takes in the run from the last one picked (Neon Harbor) to Paper Planes.
+    await fireEvent.click(rowIn(liked, 'Paper Planes'), { shiftKey: true });
+    expect(within(await bar()).getByRole('status').textContent).toBe('3 selected');
+    expect(within(await bar()).queryByRole('button', { name: 'Select all' })).toBeNull();
+    await fireEvent.click(within(await bar()).getByRole('button', { name: 'Add to queue' }));
+    await waitFor(() => expect(player.state.queue.map((e) => e.track.title)).toEqual(['Neon Harbor', 'Paper Planes', 'Slow Orbit']));
+    expect(snackbar.items.at(-1)?.message).toBe('Added 3 songs to the queue');
+    // Done: the selection is over and a click plays again.
+    await waitFor(() => expect(screen.queryByRole('toolbar', { name: 'Selected songs' })).toBeNull());
+    expect(rowIn(liked, 'Slow Orbit').getAttribute('aria-pressed')).toBeNull();
+  });
+
+  it('Select in the song menu starts one, Select all takes the list, Add to playlist adds them all, and Escape ends it', async () => {
+    for (const t of [ORBIT, PAPER, NEON]) await mock.setLiked(t, true);
+    const id = await mock.playlistCreate('Keep', []);
+    await openApp();
+    await go(/Library/);
+    const liked = await screen.findByRole('list', { name: 'Liked songs' });
+    await fireEvent.click(within(liked).getByRole('button', { name: 'More options for Paper Planes' }));
+    await fireEvent.click(await screen.findByRole('button', { name: 'Select' }));
+    await fireEvent.click(within(await bar()).getByRole('button', { name: 'Select all' }));
+    expect(within(await bar()).getByRole('status').textContent).toBe('3 selected');
+    await fireEvent.click(within(await bar()).getByRole('button', { name: 'Add to playlist' }));
+    const picker = await screen.findByRole('dialog', { name: 'Add 3 songs to a playlist' });
+    await fireEvent.click(within(picker).getByRole('button', { name: /^Keep/ }));
+    await waitFor(async () => expect((await mock.playlistGet(id)).entries.map((e) => e.track.title)).toEqual(['Neon Harbor', 'Paper Planes', 'Slow Orbit']));
+    expect(snackbar.items.at(-1)?.message).toBe('Added 3 songs to Keep');
+    await waitFor(() => expect(screen.queryByRole('toolbar', { name: 'Selected songs' })).toBeNull());
+
+    await fireEvent.click(rowIn(liked, 'Neon Harbor'), { metaKey: true });
+    await bar();
+    await fireEvent.keyDown(window, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('toolbar', { name: 'Selected songs' })).toBeNull());
+  });
+
+  it('in a playlist the picked songs are removed together, and one Undo puts each back in its place', async () => {
+    const id = await mock.playlistCreate('Mix', [NEON, PAPER, ORBIT, DEMO_TRACKS[3]!]);
+    await openApp();
+    nav.openPlaylist(id);
+    const songsIn = await screen.findByRole('list', { name: 'Songs in Mix' });
+    const titles = async () => (await mock.playlistGet(id)).entries.map((e) => e.track.title);
+    await fireEvent.click(rowIn(songsIn, 'Neon Harbor'), { ctrlKey: true });
+    await fireEvent.click(rowIn(songsIn, 'Slow Orbit'));
+    await fireEvent.click(within(await bar()).getByRole('button', { name: 'Remove from playlist' }));
+    await waitFor(async () => expect(await titles()).toEqual(['Paper Planes', 'Golden Hour Static']));
+    expect(snackbar.items.at(-1)?.message).toBe('Removed 2 songs');
+    snackbar.act(snackbar.items.at(-1)!.id);
+    await waitFor(async () => expect(await titles()).toEqual(['Neon Harbor', 'Paper Planes', 'Slow Orbit', 'Golden Hour Static']));
+  });
+
+  it('Like likes every picked song, and Undo unlikes only those it liked', async () => {
+    await mock.setLiked(PAPER, true);
+    await openApp();
+    nav.openRelease({ id: 'OLAK5uy_demo0', title: 'Harbor Nights', subtitle: 'Album', thumbnail: null, artist: 'Lowtide' });
+    const songsOn = await screen.findByRole('list', { name: /^Songs on/ });
+    const first = within(songsOn).getAllByRole('button').find((b) => b.classList.contains('trow-main'))!;
+    await fireEvent.click(first, { ctrlKey: true });
+    await fireEvent.click(within(await bar()).getByRole('button', { name: 'Select all' }));
+    const n = within(songsOn).getAllByRole('listitem').length;
+    await fireEvent.click(within(await bar()).getByRole('button', { name: 'Like' }));
+    await waitFor(() => expect(library.snapshot.likedKeys.length).toBeGreaterThanOrEqual(n));
+    const message = snackbar.items.at(-1)!.message;
+    expect(message).toMatch(/^Liked \d+ songs?$/);
+    snackbar.act(snackbar.items.at(-1)!.id);
+    await waitFor(() => expect(library.snapshot.likedKeys).toEqual([PAPER.key]));
   });
 });

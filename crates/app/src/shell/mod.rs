@@ -215,6 +215,7 @@ pub fn init(app: &AppHandle, args: &[String]) {
     if let Err(e) = tray::init(app) {
         log::warn!("could not create the tray icon: {e}");
     }
+    sync_on_top(app);
     let controls = app
         .state::<ShellState>()
         .settings
@@ -242,6 +243,41 @@ pub fn init(app: &AppHandle, args: &[String]) {
         }
     }
     run_actions(app, &cli.actions);
+}
+
+/// What the `shell-settings` event carries: the settings after a change made outside the window (the tray menu).
+pub const SHELL_EVENT: &str = "shell-settings";
+
+/// Keeps the main window above other windows, or not, as the saved setting says, and the tray menu's tick in step.
+pub fn sync_on_top(app: &AppHandle) {
+    let want = app
+        .state::<ShellState>()
+        .settings
+        .lock()
+        .is_ok_and(|s| s.always_on_top);
+    if let Some(w) = app.get_webview_window(MAIN)
+        && let Err(e) = w.set_always_on_top(want)
+    {
+        log::warn!("could not keep the window on top: {e}");
+    }
+    tray::show_on_top(want);
+}
+
+/// The tray menu's "Always on top": turns it over, saves it, and tells the window so its Settings switch follows.
+pub fn toggle_on_top(app: &AppHandle) {
+    let shell = app.state::<ShellState>();
+    let now = {
+        let Ok(mut s) = shell.settings.lock() else {
+            return;
+        };
+        s.always_on_top = !s.always_on_top;
+        dto::ShellSettingsDto::from(&*s)
+    };
+    shell.save_settings();
+    sync_on_top(app);
+    if let Err(e) = emit_noted(app, SHELL_EVENT, now) {
+        log::warn!("could not send the settings to the window: {e}");
+    }
 }
 
 /// Makes Discord Rich Presence match the saved setting: starts it when it is on (and an application ID is

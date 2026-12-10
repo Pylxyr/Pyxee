@@ -2,7 +2,7 @@
 //!
 //! A phone app is not always listening: in the background its UI stops asking, and only the playback service does. So
 //! the queue is bounded and keeps only what is still news: each kind of snapshot (the player's state, the position,
-//! the library, the audio quality, the song's shape) is held once, the newest replacing the one waiting; notices, which
+//! the library, the audio quality, the song's shape, the lists kept offline, how far Refresh covers is) is held once, the newest replacing the one waiting; notices, which
 //! each say something different, wait in order, at most [`MAX_NOTICES`] of them (the oldest go first).
 
 use pyxee_runtime::state::POSITION_EVENT;
@@ -31,6 +31,8 @@ impl Queued {
             UiEvent::Notice(n) => serde_json::to_string(n),
             UiEvent::Quality(q) => serde_json::to_string(q),
             UiEvent::Shape(s) => serde_json::to_string(s),
+            UiEvent::Offline(o) => serde_json::to_string(o),
+            UiEvent::CoverProgress(p) => serde_json::to_string(p),
         };
         match data {
             Ok(data) => Some(Self {

@@ -9,6 +9,19 @@ pub struct Track {
     pub artist: String,
     pub duration_ms: Option<u64>,
     pub thumbnail: Option<String>,
+    /// The release the song is on, when it is known: what a file's tags say, or the album `YouTube` Music links the
+    /// song to. Absent for videos, uploads and songs saved before albums were kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub album: Option<Album>,
+}
+
+/// The album (or single, EP) a song is on.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Album {
+    pub title: String,
+    /// `YouTube` Music's id for the release's page (`MPREb_...`); `None` for a file's album.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
 }
 
 /// Whether `url` is one of `YouTube`'s stills of a video (`https://i.ytimg.com/vi/<id>/hqdefault.jpg`,
@@ -59,6 +72,8 @@ impl Track {
                 song.artist = std::mem::take(&mut self.artist);
             }
             song.thumbnail = song.thumbnail.or_else(|| self.thumbnail.take());
+            // The song version's own release; the entry's when it names none (a music video seldom has one).
+            song.album = song.album.or_else(|| self.album.take());
             *self = song;
         }
         if let Some(a) = d.artist.as_deref().map(str::trim).filter(|a| !a.is_empty())
@@ -90,6 +105,7 @@ impl Track {
             artist: artist.into(),
             duration_ms: None,
             thumbnail: None,
+            album: None,
         }
     }
 }

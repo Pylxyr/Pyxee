@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { readStylesheet } from '../test-stylesheet';
 
 const read = (p: string) => readFileSync(resolve(process.cwd(), 'src', p), 'utf8');
 
@@ -23,7 +24,7 @@ describe('rows and cover tiles reveal themselves as they scroll into view', () =
   );
 
   it('the playlist tiles of the library and the artist, album and playlist rows of a search have it too', () => {
-    expect(read('pages/Library.svelte')).toMatch(/<li use:reveal>\s*<button class="cover-tile"/);
+    expect(read('pages/Library.svelte')).toMatch(/<li\b(?:=>|[^>])*\buse:reveal\b(?:=>|[^>])*>\s*<button class="cover-tile"/);
     expect(read('pages/Search.svelte').match(/<li class="trow" use:reveal>/g)).toHaveLength(3);
     expect(read('components/ArtistRanks.svelte')).toMatch(/<li class="trow" use:reveal>/);
   });
@@ -41,7 +42,7 @@ describe('rows and cover tiles reveal themselves as they scroll into view', () =
   });
 
   it('the CSS hides what has not been revealed yet and keeps no per-position stagger', () => {
-    const css = read('app.css');
+    const css = readStylesheet();
     expect(css).toMatch(/\[data-reveal\] \{\s*opacity: 0;\s*\}/);
     // the old stagger (the first rows by their place in the list) and its keyframes are gone
     expect(css).not.toMatch(/\.route-in \.(trow|row-edit)/);

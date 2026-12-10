@@ -44,7 +44,7 @@ beforeEach(() => {
   sleep.status = null;
   updates.reset();
   prefs.checkUpdatesAtStart = false; // the default: Pyxee does not look by itself
-  shellSettings.settings = { closeToTray: false, startWithWindows: false, toastOnChange: false, trayControls: false, flyoutOnClick: true, discordPresence: false, lastfmScrobbling: false, checkPrereleases: false };
+  shellSettings.settings = { closeToTray: false, startWithWindows: false, toastOnChange: false, trayControls: false, flyoutOnClick: true, alwaysOnTop: false, discordPresence: false, lastfmScrobbling: false, checkPrereleases: false };
   shellSettings.error = null;
   theme.settings = { followSystem: true, themeId: 'dark', lightId: 'light', darkId: 'dark', dynamicColor: false, dynamicMode: 'several', custom: [] };
   for (const s of [...snackbar.items]) snackbar.dismiss(s.id);
@@ -301,6 +301,58 @@ describe('Playback settings', () => {
   });
 });
 
+describe('Library settings: back up and restore', () => {
+  async function openLibrarySettings() {
+    render(App);
+    await waitFor(() => expect(player.ready && library.ready).toBe(true));
+    nav.settingsTab = 'library';
+    await fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    return screen.findByRole('region', { name: 'Library' });
+  }
+  const [A, B, C] = DEMO_TRACKS as [(typeof DEMO_TRACKS)[0], (typeof DEMO_TRACKS)[0], (typeof DEMO_TRACKS)[0]];
+
+  it('backs up the whole library, says what it saved, and a restore asks first, then puts it back with Undo', async () => {
+    await mock.setLiked(A, true);
+    await mock.playlistCreate('Road', [A, B]);
+    mock.recordPlay(C);
+    const section = await openLibrarySettings();
+    await fireEvent.click(within(section).getByRole('button', { name: 'Back up…' }));
+    await waitFor(() => expect(snackbar.items.at(-1)?.message).toMatch(/^Backed up 1 like, 1 playlist and 1 play to Pyxee library \d{4}-\d{2}-\d{2}\.json\.$/));
+
+    // The library changes after the backup.
+    await mock.setLiked(B, true);
+    await mock.playlistCreate('Later', []);
+    await fireEvent.click(within(section).getByRole('button', { name: 'Restore…' }));
+    const ask = await screen.findByRole('dialog', { name: 'Restore this backup?' });
+    expect(ask.textContent).toMatch(/it holds 1 like, 1 playlist \(2 songs\) and 1 play\./);
+    await fireEvent.click(within(ask).getByRole('button', { name: 'Restore' }));
+    await waitFor(() => expect(library.snapshot.likedKeys).toEqual([A.key]));
+    expect(library.playlists.map((p) => p.name)).toEqual(['Road']);
+    const undo = snackbar.items.at(-1)!;
+    expect(undo.message).toBe('Your library was restored from the backup');
+    snackbar.act(undo.id);
+    await waitFor(() => expect(library.playlists.map((p) => p.name).sort()).toEqual(['Later', 'Road']));
+    expect(library.snapshot.likedKeys.sort()).toEqual([A.key, B.key].sort());
+  });
+
+  it('Cancel changes nothing, and a closed dialog asks nothing', async () => {
+    await mock.setLiked(A, true);
+    const section = await openLibrarySettings();
+    await fireEvent.click(within(section).getByRole('button', { name: 'Restore…' }));
+    // No backup made yet: the dialog was closed.
+    await waitFor(() => expect((within(section).getByRole('button', { name: 'Restore…' }) as HTMLButtonElement).disabled).toBe(false));
+    expect(screen.queryByRole('dialog', { name: 'Restore this backup?' })).toBeNull();
+    await mock.libraryBackup('Before');
+    await mock.setLiked(A, false);
+    await fireEvent.click(within(section).getByRole('button', { name: 'Restore…' }));
+    const ask = await screen.findByRole('dialog', { name: 'Restore this backup?' });
+    await fireEvent.click(within(ask).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Restore this backup?' })).toBeNull());
+    expect(library.snapshot.likedKeys).toEqual([]);
+    await expect(mock.libraryRestoreApply()).rejects.toBe('Choose a backup to restore first.');
+  });
+});
+
 describe('Windows settings', () => {
   // Settings has a list of categories; one shows at a time. These tests are about the Windows one unless they say otherwise.
   async function openSettings(tab: 'system' | 'connections' = 'system') {
@@ -317,7 +369,18 @@ describe('Windows settings', () => {
     await waitFor(() => expect(mock.shell.closeToTray).toBe(true));
     await fireEvent.click(within(section).getByLabelText(/Start Pyxee when I sign in/));
     await fireEvent.click(within(section).getByLabelText(/notification when the song changes/));
-    await waitFor(() => expect(mock.shell).toEqual({ closeToTray: true, startWithWindows: true, toastOnChange: true, trayControls: false, flyoutOnClick: true, discordPresence: false, lastfmScrobbling: false, checkPrereleases: false }));
+    await waitFor(() => expect(mock.shell).toEqual({ closeToTray: true, startWithWindows: true, toastOnChange: true, trayControls: false, flyoutOnClick: true, alwaysOnTop: false, discordPresence: false, lastfmScrobbling: false, checkPrereleases: false }));
+  });
+
+  it('always on top saves through the backend, and the tray menu turning it over shows in Settings', async () => {
+    const section = await openSettings();
+    const onTop = within(section).getByLabelText(/Keep the window on top of other windows/) as HTMLInputElement;
+    expect(onTop.checked).toBe(false);
+    await fireEvent.click(onTop);
+    await waitFor(() => expect(mock.shell.alwaysOnTop).toBe(true));
+    mock.trayToggleOnTop();
+    await waitFor(() => expect(onTop.checked).toBe(false));
+    expect(mock.shell.alwaysOnTop).toBe(false);
   });
 
   it('the notification area switches say what they do and save through the backend', async () => {

@@ -31,7 +31,7 @@ beforeEach(() => {
   player.ready = false;
   player.catalog = null;
   library.ready = false;
-  library.snapshot = { revision: 0, likedKeys: [], playlists: [], historyCount: 0, error: null };
+  library.snapshot = { revision: 0, likedKeys: [], playlists: [], historyCount: 0, savedReleases: [], error: null };
   Object.assign(nav, { route: 'home', nowPlayingOpen: false, menuTrack: null, pickTrack: null, namePrompt: null, libraryTab: 'liked', playlistId: null, themeSheetOpen: false, tab: 'upnext' });
   search.query = ''; search.status = 'idle'; search.items = []; search.error = null; search.suggestions = [];
   for (const s of [...snackbar.items]) snackbar.dismiss(s.id);

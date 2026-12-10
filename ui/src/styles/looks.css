@@ -1,0 +1,344 @@
+/* =====================================================================================================================
+   Look options (Settings > Appearance > Look). Each one is a data attribute on the root element (see lib/look.ts); the
+   default of every option is the rules above, so nothing here applies until something else is chosen. Everything is
+   drawn once or moves once.
+   ===================================================================================================================== */
+
+/* Colours that can blend from one value to the next when a card's cover is read or the song changes. */
+
+.look-group {
+  padding: 8px 12px 4px;
+}
+.look-label {
+  margin-bottom: 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* Equalizer: ten vertical sliders. Each is an ordinary horizontal range turned on its side, which every webview draws the
+   same way, with its keyboard and screen-reader behaviour intact. The fill runs from 0 dB (the middle) to the thumb. */
+.eq-bands {
+  display: flex;
+  gap: 2px;
+  padding: 4px 12px 0;
+}
+.eq-col {
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+.eq-db,
+.eq-hz {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.eq-track {
+  position: relative;
+  width: 100%;
+  height: 136px;
+}
+input[type='range'].eq-band {
+  -webkit-appearance: none;
+  appearance: none;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 136px;
+  height: 28px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+  transform: translate(-50%, -50%) rotate(-90deg);
+  --lo: 50%;
+  --hi: 50%;
+}
+input[type='range'].eq-band::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(to right, var(--surface-2) var(--lo), var(--accent-fill) var(--lo), var(--accent-fill) var(--hi), var(--surface-2) var(--hi));
+}
+input[type='range'].eq-band::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--fg);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.35);
+}
+input[type='range'].eq-band:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent), 0 1px 4px rgb(0 0 0 / 0.35);
+}
+.eq-preamp,
+.tune-row {
+  display: grid;
+  grid-template-columns: auto 1fr 56px;
+  align-items: center;
+  gap: 12px;
+}
+.eq-preamp .look-label,
+.tune-row .look-label {
+  margin-bottom: 0;
+}
+.eq-preamp .eq-db,
+.tune-row .eq-db {
+  text-align: right;
+}
+.eq-off {
+  opacity: 0.55;
+}
+.bar-pill {
+  border-radius: min(var(--r-pill), 16px);
+}
+
+/* Corners */
+:root[data-corners='soft'] {
+  --r-sm: 6px;
+  --r-md: 10px;
+  --r-lg: 14px;
+  --r-xl: 18px;
+  --r-art: 14px;
+  --r-pill: 10px;
+}
+:root[data-corners='square'] {
+  --r-sm: 2px;
+  --r-md: 2px;
+  --r-lg: 3px;
+  --r-xl: 4px;
+  --r-art: 2px;
+  --r-pill: 3px;
+}
+
+/* Cover shape */
+:root[data-covers='square'] :is(.thumb, .hero-art, .mix-art, .cover-art, .deck-art, .stage-art) {
+  border-radius: 0;
+}
+:root[data-covers='circle'] :is(.thumb, .hero-art, .mix-art, .cover-art, .deck-art, .stage-art) {
+  border-radius: 50%;
+}
+
+/* Surfaces: flat. No gradients, glows, tilts or shadows; the accent is one plain colour. */
+:root[data-surfaces='flat'] {
+  --accent-2: var(--accent);
+  --accent-fill: var(--accent);
+  --accent-3: var(--accent);
+  --on-accent-fill: var(--on-accent);
+  --gradient-accent: var(--accent);
+  --glow: transparent;
+  --shadow-art: none;
+}
+:root[data-surfaces='flat'] .shell {
+  background: var(--bg);
+}
+:root[data-surfaces='flat'] .shell[data-layout] .page {
+  background: var(--layer);
+}
+:root[data-surfaces='flat'] .shell[data-layout='wide'] .deck {
+  background: var(--surface);
+}
+:root[data-surfaces='flat'] :is(.rail, .deck, .hero, .btn-primary, .play-btn, .rail-indicator) {
+  box-shadow: none !important;
+}
+:root[data-surfaces='flat'] :is(.page-head .t-title, .wordmark) {
+  background: none;
+  color: var(--fg);
+}
+:root[data-surfaces='flat'] .trow[data-current='true'] {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+:root[data-surfaces='flat'] :is(.hero-art, .mix-art) {
+  transform: none;
+}
+:root[data-surfaces='flat'] .mix-card {
+  background: var(--mix-a);
+  box-shadow: none;
+}
+:root[data-surfaces='flat'] .mix-bg {
+  background: var(--mix-a);
+}
+:root[data-surfaces='flat'] .mix-card::before {
+  background: linear-gradient(to top, rgb(0 0 0 / 0.22), transparent 55%);
+}
+:root[data-surfaces='flat'] .mix-surprise {
+  background: var(--accent);
+}
+@media (hover: hover) {
+  :root[data-surfaces='flat'] .cover-tile:hover .cover-art,
+  :root[data-surfaces='flat'] .mix-card:hover .mix-art {
+    transform: none;
+  }
+  :root[data-surfaces='flat'] .mix-card:hover {
+    transform: none;
+  }
+}
+
+/* Panels: docked. One surface cut by hairlines (wide windows; the narrow layout is one surface already). */
+:root:not([data-panels='floating']) .shell[data-layout='wide'] {
+  gap: 0;
+  padding: 0;
+}
+:root:not([data-panels='floating']) .shell[data-layout='wide'] :is(.rail, .masthead, .page, .lane, .deck) {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+:root:not([data-panels='floating']) .shell[data-layout='wide'] .masthead {
+  min-height: 60px;
+  border-bottom: 1px solid var(--rule);
+  background: var(--surface);
+}
+:root:not([data-panels='floating']) .shell[data-layout='wide'] .rail {
+  border-right: 1px solid var(--rule);
+  background: var(--surface);
+}
+:root:not([data-panels='floating']) .shell[data-layout='wide'] .lane {
+  border-left: 1px solid var(--rule);
+}
+:root:not([data-panels='floating']) .shell[data-layout='wide'] .deck {
+  border-top: 1px solid var(--rule);
+  background: var(--surface);
+}
+
+/* A cover-colored background layer (components/Wash.svelte): Home's feature card, Now Playing's page and the "Tune in" cards.
+   The colors are the cover's (`--hero-a/b/c`, set inline on the layer once read). When they change a new layer fades in over
+   the old one (opacity only, so it runs on the compositor; a transition of the colors themselves redraws the whole area
+   every frame on the main thread). Each look below is opaque, so the two layers mix straight into each other. */
+.wash {
+  --hero-a: var(--accent);
+  --hero-b: var(--accent-2);
+  --hero-c: color-mix(in srgb, var(--accent) 50%, var(--accent-2));
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  animation: fade-in 700ms var(--ease) backwards;
+}
+/* Home: the feature card. */
+.hero-wash[data-wash='aurora'] {
+  background:
+    radial-gradient(60% 95% at 6% 110%, color-mix(in srgb, var(--hero-a) 78%, transparent), transparent 72%),
+    radial-gradient(52% 85% at 58% -14%, color-mix(in srgb, var(--hero-b) 68%, transparent), transparent 72%),
+    radial-gradient(46% 80% at 102% 92%, color-mix(in srgb, var(--hero-c) 62%, transparent), transparent 72%),
+    var(--surface);
+}
+.hero-wash[data-wash='gradient'] {
+  background: linear-gradient(115deg, color-mix(in srgb, var(--hero-a) 70%, var(--layer)), color-mix(in srgb, var(--hero-b) 54%, var(--layer)));
+}
+.hero-wash[data-wash='vinyl'] {
+  background:
+    radial-gradient(80% 140% at 96% 0%, color-mix(in srgb, var(--hero-a) 46%, transparent), transparent 70%),
+    radial-gradient(70% 120% at 0% 110%, color-mix(in srgb, var(--hero-b) 34%, transparent), transparent 70%),
+    var(--surface);
+}
+.hero[data-hero='vinyl'] .hero-stage {
+  margin-right: calc(var(--stage) * 0.5);
+}
+/* The record: grooves, a sheen and the cover as its label. It slides out from behind the sleeve once, turning as it goes. */
+.hero-disc {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background:
+    conic-gradient(from 20deg, transparent 0 18%, rgb(255 255 255 / 0.26) 25%, transparent 32% 68%, rgb(255 255 255 / 0.2) 75%, transparent 82%),
+    repeating-radial-gradient(circle at 50% 50%, #0c0c0e 0 1.5px, #1a1a1e 1.5px 3px);
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.14), 0 14px 30px -10px rgb(0 0 0 / 0.55);
+  transform: translateX(52%) rotate(300deg);
+  animation: disc-out 1200ms var(--spring) 120ms both;
+}
+.hero-disc-label {
+  position: absolute;
+  inset: 31%;
+  overflow: hidden;
+  border-radius: 50%;
+  box-shadow: 0 0 0 3px #0b0b0d;
+}
+.hero-disc::after {
+  content: '';
+  position: absolute;
+  inset: 47.5%;
+  border-radius: 50%;
+  background: var(--layer);
+}
+/* A pressed cover flying to a release's or playlist's sleeve (nav.ts): moved on the spring, above the sliding pages. */
+::view-transition-group(sleeve) {
+  animation-duration: 520ms;
+  animation-timing-function: var(--spring);
+  z-index: 2;
+}
+@keyframes disc-out {
+  from {
+    transform: translateX(0) rotate(0deg);
+  }
+}
+
+/* Now Playing: the page behind the player follows the choice for Home's top card (`data-wash` on the page, set by the
+   component; Flat surfaces always give `plain`). Aurora, Gradient and Vinyl are one opaque layer (`.np-wash`) in the cover's
+   colors (`--hero-a/b/c`, set inline once read), laid more softly than on the card because the whole window is text and
+   controls. A change of colors is a new layer fading in over the old one (see `.wash`). Blur is the canvas (`.np-bg`); both
+   rest on the opaque base below, never on `--bg`/`--surface`. */
+.np-root {
+  background: color-mix(in srgb, var(--accent) 14%, var(--solid));
+}
+.np-root[data-wash='plain'] {
+  background: var(--solid);
+}
+.np-wash[data-wash='aurora'] {
+  background:
+    radial-gradient(60% 95% at 6% 110%, color-mix(in srgb, var(--hero-a) 52%, transparent), transparent 72%),
+    radial-gradient(52% 85% at 58% -14%, color-mix(in srgb, var(--hero-b) 44%, transparent), transparent 72%),
+    radial-gradient(46% 80% at 102% 92%, color-mix(in srgb, var(--hero-c) 40%, transparent), transparent 72%),
+    color-mix(in srgb, var(--accent) 14%, var(--solid));
+}
+.np-wash[data-wash='gradient'] {
+  background: linear-gradient(115deg, color-mix(in srgb, var(--hero-a) 46%, var(--solid)), color-mix(in srgb, var(--hero-b) 34%, var(--solid)));
+}
+.np-wash[data-wash='vinyl'] {
+  background:
+    radial-gradient(80% 140% at 96% 0%, color-mix(in srgb, var(--hero-a) 42%, transparent), transparent 70%),
+    radial-gradient(70% 120% at 0% 110%, color-mix(in srgb, var(--hero-b) 32%, transparent), transparent 70%),
+    var(--solid);
+}
+
+/* Home: "Tune in" cards. The colors are the song's cover's (set inline once read). The gradient is a layer (`.mix-bg`, a
+   `.wash`) that fades in over the one before it, from the stand-in colors to the cover's. */
+.mix-card {
+  --mix-a: hsl(var(--mix-h) 68% 34%);
+  --mix-b: hsl(calc(var(--mix-h) + 48) 72% 24%);
+  background: linear-gradient(135deg, var(--mix-a), var(--mix-b));
+  box-shadow: 0 18px 30px -22px var(--mix-a);
+  transition: transform 360ms var(--spring-pop);
+}
+.mix-bg {
+  z-index: -2;
+  background: linear-gradient(135deg, var(--mix-a), var(--mix-b));
+}
+.mix-card:active {
+  transition-duration: 70ms;
+}
+.mix-play {
+  color: var(--mix-a);
+}
+:root[data-tune='theme'] .mix-card:not(.mix-surprise) {
+  --mix-a: color-mix(in srgb, var(--accent) 68%, #000);
+  --mix-b: color-mix(in srgb, var(--accent-2) 52%, #000);
+}
+.mix-surprise {
+  background: var(--gradient-accent);
+  box-shadow: 0 18px 30px -22px var(--glow);
+}
+.mix-surprise .mix-play {
+  color: var(--accent-ink);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero,
+  .mix-card {
+    transition: none !important;
+  }
+}
