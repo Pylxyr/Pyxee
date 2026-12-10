@@ -188,6 +188,26 @@ describe('playlists', () => {
     expect(snackbar.items.at(-1)?.message).toBe(`Added to Mix. "${PAPER.title} (Official Video)" may already be there in another version`);
   });
 
+  it('lists made from listening: a liked song never played is offered, and the list can be kept as a playlist', async () => {
+    await mock.setLiked(PAPER, true);
+    await openApp();
+    await go(/Library/);
+    await fireEvent.click(await screen.findByRole('tab', { name: 'Playlists' }));
+    const made = within(await screen.findByRole('list', { name: 'Made from your listening' }));
+    // Only lists with songs in them are shown.
+    expect(made.getAllByRole('button').map((b) => b.textContent?.replace(/\s+/g, ' ').trim())).toEqual(['Recently added 1 song', 'Liked, not played yet 1 song']);
+    await fireEvent.click(made.getByRole('button', { name: /^Liked, not played yet/ }));
+    expect(await screen.findByRole('heading', { name: 'Liked, not played yet' })).toBeTruthy();
+    expect(within(await screen.findByTestId('smart-list')).getByText(PAPER.title)).toBeTruthy();
+    await fireEvent.click(screen.getByRole('button', { name: 'Save as playlist' }));
+    await nameAndConfirm('Save as playlist', 'To hear', 'Save');
+    await waitFor(() => expect(library.playlists.map((p) => [p.name, p.trackCount])).toEqual([['To hear', 1]]));
+    // Played once: it is no longer unplayed, and the page says so.
+    mock.recordPlay(PAPER);
+    library.snapshot = { ...library.snapshot, revision: library.snapshot.revision + 1 };
+    expect(await screen.findByText('Every song you liked has been played.')).toBeTruthy();
+  });
+
   it('creating from the Library opens the new, empty playlist', async () => {
     await openApp();
     await go(/Library/);

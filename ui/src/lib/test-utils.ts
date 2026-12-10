@@ -25,6 +25,7 @@ export const noLibrary: LibraryBackend = {
   historyRemove: async () => [],
   historyRestore: async () => {},
   homeGet: async () => ({ quickPicks: [], recent: [], likedCount: 0 }),
+  smartListsGet: async () => [],
   relatedGet: async () => [],
   genresGet: async () => [],
   genreGet: async () => [],

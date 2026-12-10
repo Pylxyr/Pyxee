@@ -63,6 +63,26 @@ impl From<AlbumRefDto> for pyxee_core::Album {
     }
 }
 
+/// One of the lists made from the listener's own listening (Library -> Playlists).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum SmartListIdDto {
+    MostPlayed,
+    RecentlyAdded,
+    LikedUnplayed,
+    Forgotten,
+}
+
+/// A list made from the listener's own listening, worked out on this device whenever it is asked for.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SmartListDto {
+    pub id: SmartListIdDto,
+    pub tracks: Vec<TrackDto>,
+}
+
 /// Where an album of Library's Albums comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]

@@ -460,6 +460,7 @@ pub fn run() {
             commands::playlist_restore_entry,
             commands::playlist_move_entry,
             commands::playlist_set_order,
+            commands::smart_lists_get,
             commands::history_get,
             commands::history_clear,
             commands::library_refresh_covers,

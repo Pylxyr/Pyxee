@@ -133,4 +133,34 @@ describe('MockLibrary follows the Rust library rules', () => {
     expect(h.recent.map((x) => x.key)).toEqual(['yt:once', 'yt:often']);
     expect(h.likedCount).toBe(1);
   });
+
+  it('makes the lists from listening by the Rust rules: counts, six months, newest first', async () => {
+    const day = 86_400_000;
+    const l = new MockLibrary();
+    vi.useFakeTimers();
+    try {
+      const play = (n: string, at: number) => {
+        vi.setSystemTime(at);
+        l.recordPlay(t(n));
+      };
+      for (const at of [1, 2, 3]) play('a', at * day);
+      play('b', 398 * day);
+      play('b', 399 * day);
+      play('c', 399 * day);
+      vi.setSystemTime(10 * day);
+      await l.setLiked(t('a'), true);
+      vi.setSystemTime(20 * day);
+      await l.setLiked(t('d'), true);
+      vi.setSystemTime(400 * day);
+      const lists = Object.fromEntries((await l.smartListsGet()).map((x) => [x.id, x.tracks.map((tr) => tr.title)]));
+      expect(lists).toEqual({
+        mostPlayed: ['Title a', 'Title b'],
+        recentlyAdded: ['Title d', 'Title a'],
+        likedUnplayed: ['Title d'],
+        forgotten: ['Title a'],
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

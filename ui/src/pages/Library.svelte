@@ -14,6 +14,8 @@
   import { reveal } from '$lib/motion';
   import { withKeys } from '$lib/keys';
   import type { HistoryItemDto } from '$lib/bindings/HistoryItemDto';
+  import type { SmartListDto } from '$lib/bindings/SmartListDto';
+  import { SMART_LISTS } from '$lib/smartlists';
   import type { TrackDto } from '$lib/bindings/TrackDto';
   import Button from '../components/Button.svelte';
   import EmptyState from '../components/EmptyState.svelte';
@@ -46,6 +48,9 @@
   // newer one. A failed read keeps what the tab already shows.
   const likedSource = new Loaded<TrackDto[]>();
   const historySource = new Loaded<HistoryItemDto[]>();
+  const smartSource = new Loaded<SmartListDto[]>();
+  // The lists made from listening that have songs in them (an empty one has nothing to open).
+  const smartLists = $derived((smartSource.data ?? []).filter((l) => l.tracks.length > 0));
   const liked = $derived(likedSource.data ?? []);
   const history = $derived(historySource.data ?? []);
 
@@ -56,6 +61,7 @@
     if (!b) return;
     if (nav.libraryTab === 'liked') void likedSource.load(() => b.likedGet());
     if (nav.libraryTab === 'history') void historySource.load(() => b.historyGet(300));
+    if (nav.libraryTab === 'playlists') void smartSource.load(() => b.smartListsGet());
   });
 
   const days = $derived(groupByDay(history, (h) => h.playedAt, Date.now()));
@@ -156,6 +162,21 @@
     </div>
     <LinkImportSheet open={linkOpen} onclose={() => (linkOpen = false)} onspotify={() => (spotifyOpen = true)} />
     <SpotifyImportSheet open={spotifyOpen} onclose={() => (spotifyOpen = false)} />
+    {#if smartLists.length > 0}
+      <SectionHead>Made from your listening</SectionHead>
+      <ul class="cover-grid" aria-label="Made from your listening">
+        {#each smartLists as l (l.id)}
+          <li use:reveal>
+            <button class="cover-tile" onclick={() => nav.openSmartList(l.id)}>
+              <span class="cover-art block"><Thumb src={l.tracks[0]?.thumbnail ?? null} seed={`smart:${l.id}`} size={160} fill rounded="r-sm" /></span>
+              <span class="trow-title mt-2 block">{SMART_LISTS[l.id].title}</span>
+              <span class="trow-artist block">{songs(l.tracks.length)}</span>
+            </button>
+          </li>
+        {/each}
+      </ul>
+      {#if library.playlists.length > 0}<SectionHead>Your playlists</SectionHead>{/if}
+    {/if}
     {#if library.playlists.length === 0}
       <EmptyState icon="library" title="No playlists yet" text="Create one here, or choose Add to playlist on any song. You can also save your queue." />
     {:else}

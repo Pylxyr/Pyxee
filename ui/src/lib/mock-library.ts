@@ -8,6 +8,7 @@ import type { GenreDto } from './bindings/GenreDto';
 import type { AddResultDto } from './bindings/AddResultDto';
 import type { HistoryItemDto } from './bindings/HistoryItemDto';
 import type { HomeDto } from './bindings/HomeDto';
+import type { SmartListDto } from './bindings/SmartListDto';
 import type { LibrarySnapshotDto } from './bindings/LibrarySnapshotDto';
 import type { AudioCacheDto } from './bindings/AudioCacheDto';
 import type { LocalLibraryDto } from './bindings/LocalLibraryDto';
@@ -346,6 +347,26 @@ export class MockLibrary implements LibraryBackend {
   async stationGet(_id: string, _count: number): Promise<TrackDto[]> { return []; }
   async artistGet(_id: string): Promise<ArtistDto> { throw { kind: 'other', message: 'No artist pages here' }; }
   async artistFind(_name: string): Promise<string | null> { return null; }
+  /** The lists made from listening, by the rules of `Library::smart_list` (the same counts, ages and orders). */
+  async smartListsGet(): Promise<SmartListDto[]> {
+    const now = this.#now();
+    const plays = new Map<string, { track: TrackDto; n: number; last: number }>();
+    for (const h of this.#history) {
+      const p = plays.get(h.track.key) ?? { track: h.track, n: 0, last: -Infinity };
+      p.n++;
+      p.last = Math.max(p.last, h.playedAt);
+      plays.set(h.track.key, p);
+    }
+    const byPlays = (keep: (p: { n: number; last: number }) => boolean) =>
+      [...plays.values()].filter(keep).sort((a, b) => b.n - a.n || b.last - a.last).map((p) => p.track);
+    const lists: SmartListDto[] = [
+      { id: 'mostPlayed', tracks: byPlays((p) => p.n >= 2) },
+      { id: 'recentlyAdded', tracks: this.#saved() },
+      { id: 'likedUnplayed', tracks: this.#liked.filter((t) => !plays.has(t.key)) },
+      { id: 'forgotten', tracks: byPlays((p) => p.n >= 3 && p.last < now - 182 * 86_400_000) },
+    ];
+    return clone(lists.map((l) => ({ ...l, tracks: l.tracks.slice(0, 100) })));
+  }
   async homeGet(): Promise<HomeDto> {
     const counts = new Map<string, { track: TrackDto; plays: number }>();
     for (const h of this.#history) {

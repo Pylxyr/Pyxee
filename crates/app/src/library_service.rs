@@ -3,7 +3,8 @@
 
 use crate::dto::{
     AddResultDto, HistoryItemDto, HomeDto, LibrarySnapshotDto, PlaylistDto, PlaylistEntryDto,
-    PlaylistSnapshotDto, PlaylistSummaryDto, RemovedEntryDto, TrackDto,
+    PlaylistSnapshotDto, PlaylistSummaryDto, RemovedEntryDto, SmartListDto, SmartListIdDto,
+    TrackDto,
 };
 use pyxee_core::Track;
 use pyxee_library::{HistoryItem, Library, PlaylistEntry, PlaylistSnapshot, RemovedEntry};
@@ -319,6 +320,31 @@ impl LibraryService {
         self.changed(r)
     }
 
+    /// Every list made from the listener's own listening, in the order Library shows them.
+    pub fn smart_lists(&self, now: i64) -> Res<Vec<SmartListDto>> {
+        use pyxee_library::SmartList;
+        [
+            (SmartListIdDto::MostPlayed, SmartList::MostPlayed),
+            (SmartListIdDto::RecentlyAdded, SmartList::RecentlyAdded),
+            (SmartListIdDto::LikedUnplayed, SmartList::LikedUnplayed),
+            (SmartListIdDto::Forgotten, SmartList::Forgotten),
+        ]
+        .into_iter()
+        .map(|(id, which)| {
+            Ok(SmartListDto {
+                id,
+                tracks: self
+                    .lib
+                    .smart_list(which, now)
+                    .map_err(err)?
+                    .iter()
+                    .map(track)
+                    .collect(),
+            })
+        })
+        .collect()
+    }
+
     pub fn home(&self, now: i64) -> Res<HomeDto> {
         let h = self.lib.home(now, HOME_ITEMS).map_err(err)?;
         Ok(HomeDto {
@@ -413,6 +439,24 @@ mod tests {
             .map(|e| e.track.key)
             .collect();
         assert_eq!(keys, ["yt:a", "yt:b", "yt:c"]);
+    }
+
+    #[test]
+    fn the_smart_lists_come_in_library_order() {
+        let mut s = svc();
+        s.set_liked(&t("a"), true, 1).unwrap();
+        let lists = s.smart_lists(2).unwrap();
+        let ids: Vec<_> = lists.iter().map(|l| l.id).collect();
+        assert_eq!(
+            ids,
+            [
+                SmartListIdDto::MostPlayed,
+                SmartListIdDto::RecentlyAdded,
+                SmartListIdDto::LikedUnplayed,
+                SmartListIdDto::Forgotten
+            ]
+        );
+        assert_eq!(lists[2].tracks.len(), 1);
     }
 
     #[test]

@@ -1,5 +1,5 @@
 use pyxee_core::{Album, Track};
-use pyxee_library::{HistoryItem, Library, LibraryError, MAX_NAME_LEN};
+use pyxee_library::{HistoryItem, Library, LibraryError, MAX_NAME_LEN, SmartList};
 
 const DAY: i64 = 24 * 60 * 60 * 1000;
 
@@ -471,6 +471,37 @@ fn removing_one_song_from_history_forgets_all_its_plays_and_can_be_undone() {
 }
 
 // ----------------------------------------------------------------- home
+// ---------------------------------------------------------------- made from your listening
+#[test]
+fn smart_lists_come_from_the_library_and_the_history() {
+    let mut l = lib();
+    let now = 400 * DAY;
+    // a: played 3 times long ago; b: played twice lately; c: once; d: liked, never played; e: in a playlist.
+    for at in [1, 2, 3] {
+        l.record_play(&t("a"), at * DAY).unwrap();
+    }
+    l.record_play(&t("b"), now - DAY).unwrap();
+    l.record_play(&t("b"), now - 2 * DAY).unwrap();
+    l.record_play(&t("c"), now - DAY).unwrap();
+    l.like(&t("a"), 10 * DAY).unwrap();
+    l.like(&t("d"), 20 * DAY).unwrap();
+    l.create_playlist("P", &[t("e")], 30 * DAY).unwrap();
+    let list = |l: &Library, which| names(&l.smart_list(which, now).unwrap());
+    assert_eq!(list(&l, SmartList::MostPlayed), ["Title a", "Title b"]);
+    assert_eq!(list(&l, SmartList::Forgotten), ["Title a"]);
+    assert_eq!(list(&l, SmartList::LikedUnplayed), ["Title d"]);
+    assert_eq!(
+        list(&l, SmartList::RecentlyAdded),
+        ["Title e", "Title d", "Title a"]
+    );
+    // Played again: no longer forgotten, and no longer unplayed.
+    l.record_play(&t("a"), now).unwrap();
+    l.record_play(&t("d"), now).unwrap();
+    assert_eq!(list(&l, SmartList::Forgotten), Vec::<String>::new());
+    assert_eq!(list(&l, SmartList::LikedUnplayed), Vec::<String>::new());
+    assert_eq!(list(&l, SmartList::MostPlayed)[0], "Title a");
+}
+
 #[test]
 fn quick_picks_favour_often_played_and_liked_songs_and_ignore_the_rest() {
     let mut l = lib();

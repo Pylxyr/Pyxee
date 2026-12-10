@@ -5,7 +5,8 @@ use crate::dto::{
     AddResultDto, ArtistDto, ChartsDto, CommandDto, ExploreShelfDto, FilterInfoDto, GenreDto,
     HistoryItemDto, HomeDto, LibrarySnapshotDto, LogInfoDto, PerfReportDto, PlayerStateDto,
     PlaylistDto, PlaylistSnapshotDto, RemovedEntryDto, SearchErrorDto, SearchFilterDto,
-    SearchItemDto, SearchResponseDto, TrackDto, VideoStreamDto, WindowInfoDto, state_dto,
+    SearchItemDto, SearchResponseDto, SmartListDto, TrackDto, VideoStreamDto, WindowInfoDto,
+    state_dto,
 };
 use crate::sim::catalog;
 use crate::state::{AppState, now_ms, publish, with_library};
@@ -548,6 +549,12 @@ pub fn history_remove(app: AppHandle, key: String) -> Result<Vec<HistoryItemDto>
 #[tauri::command(async)]
 pub fn history_restore(app: AppHandle, items: Vec<HistoryItemDto>) -> Result<(), String> {
     with_library(&app, |l| l.restore_history(&items))
+}
+
+/// Library's lists made from the listener's own listening (most played, recently added, ...).
+#[tauri::command(async)]
+pub fn smart_lists_get(state: State<AppState>) -> Result<Vec<SmartListDto>, String> {
+    read_library(&state, |l| l.smart_lists(now_ms()))
 }
 
 #[tauri::command(async)]

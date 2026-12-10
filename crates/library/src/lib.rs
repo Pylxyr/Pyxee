@@ -108,6 +108,28 @@ pub struct HomeData {
     pub liked_count: usize,
 }
 
+/// A list made from the listener's own library and history, on this device (Library -> Playlists, "Made from your
+/// listening"). Nothing is stored for them: they are read again whenever they are shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SmartList {
+    /// The songs played most, at least [`MOST_PLAYED_MIN`] times each; the most played first.
+    MostPlayed,
+    /// The songs saved most recently (liked or put in a playlist).
+    RecentlyAdded,
+    /// Liked songs never played (since the history was last cleared); the newest like first.
+    LikedUnplayed,
+    /// Songs played at least [`FORGOTTEN_MIN`] times but not in the last [`FORGOTTEN_DAYS`] days; the most played first.
+    Forgotten,
+}
+
+/// How many songs a [`SmartList`] holds at most.
+pub const SMART_LIST_MAX: usize = 100;
+/// Plays that make a song one of the most played: a song heard once is not a favourite yet.
+pub const MOST_PLAYED_MIN: i64 = 2;
+/// Plays that make a song worth bringing back, and how long it must have gone unplayed (about six months).
+pub const FORGOTTEN_MIN: i64 = 3;
+pub const FORGOTTEN_DAYS: i64 = 182;
+
 pub struct Library {
     conn: Connection,
 }
@@ -812,6 +834,43 @@ impl Library {
         );
         let mut st = self.conn.prepare(&sql)?;
         let rows = st.query_map([limit as i64], |r| track_from_row(r, 0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The songs of a [`SmartList`] as of `now` (ms since 1970), at most [`SMART_LIST_MAX`].
+    pub fn smart_list(&self, which: SmartList, now: i64) -> Result<Vec<Track>> {
+        // Plays per song and the last of them, for the two lists read from the history.
+        let by_plays = |having: &str| {
+            format!(
+                "SELECT {TRACK_COLS} FROM tracks t JOIN
+                    (SELECT track_key, COUNT(*) AS n, MAX(played_at) AS last, MAX(id) AS lastid
+                     FROM history GROUP BY track_key HAVING {having}) h ON h.track_key = t.key
+                 ORDER BY h.n DESC, h.last DESC, h.lastid DESC LIMIT ?1"
+            )
+        };
+        let limit = SMART_LIST_MAX as i64;
+        let (sql, params): (String, Vec<i64>) = match which {
+            SmartList::RecentlyAdded => {
+                let mut songs = self.saved_songs()?;
+                songs.truncate(SMART_LIST_MAX);
+                return Ok(songs.into_iter().map(|s| s.track).collect());
+            }
+            SmartList::MostPlayed => (by_plays("n >= ?2"), vec![limit, MOST_PLAYED_MIN]),
+            SmartList::Forgotten => (
+                by_plays("n >= ?2 AND last < ?3"),
+                vec![limit, FORGOTTEN_MIN, now - FORGOTTEN_DAYS * DAY_MS],
+            ),
+            SmartList::LikedUnplayed => (
+                format!(
+                    "SELECT {TRACK_COLS} FROM likes l JOIN tracks t ON t.key = l.track_key
+                     WHERE NOT EXISTS (SELECT 1 FROM history h WHERE h.track_key = l.track_key)
+                     ORDER BY l.liked_at DESC, t.key LIMIT ?1"
+                ),
+                vec![limit],
+            ),
+        };
+        let mut st = self.conn.prepare(&sql)?;
+        let rows = st.query_map(rusqlite::params_from_iter(params), |r| track_from_row(r, 0))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
