@@ -14,6 +14,7 @@ import androidx.media3.session.MediaSessionService
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
+import dev.pyxee.app.settings.Settings
 import dev.pyxee.app.MainActivity
 import dev.pyxee.app.R
 import dev.pyxee.engine.Engine
@@ -46,7 +47,7 @@ class PlaybackService : MediaSessionService() {
 
   override fun onCreate() {
     super.onCreate()
-    engine = scope.async(Dispatchers.IO) { Engine.get(applicationContext) }
+    engine = scope.async(Dispatchers.IO) { Engine.get(applicationContext).also { Settings.get(applicationContext).apply(it) } }
     scope.launch { started = engine.await() }
     player = PyxeePlayer(engine)
     focus = PlaybackFocus(this, player)

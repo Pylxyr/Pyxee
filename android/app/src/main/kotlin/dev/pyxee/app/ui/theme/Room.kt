@@ -1,6 +1,8 @@
 package dev.pyxee.app.ui.theme
 
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.staticCompositionLocalOf
+import dev.pyxee.app.settings.Colouring
 import androidx.compose.ui.graphics.Color
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -39,20 +41,22 @@ data class Room(
      * stays within bounds (a neon cover gives a rich room, not a garish one; a grey cover a nearly neutral one). Text
      * and accent are then pushed in lightness until they reach their contrast against what they sit on.
      */
-    fun from(seed: Oklch): Room {
+    fun from(seed: Oklch, black: Boolean = false): Room {
       val h = seed.h
       val c = seed.c
-      val tint = (c * 0.45f).coerceIn(0.008f, 0.05f)
-      val background = Oklch(0.16f, tint * 0.8f, h).toColor()
-      val surface = Oklch(0.215f, tint, h).toColor()
-      val raised = Oklch(0.27f, tint * 1.1f, h).toColor()
-      val accentChroma = if (c < 0.03f) 0.03f else c.coerceIn(0.09f, 0.16f)
+      // A seed with no colour at all (greyscale) gives a room with none: no tint at the seed's arbitrary hue.
+      val tint = if (c < 0.005f) 0f else (c * 0.45f).coerceIn(0.008f, 0.05f)
+      // True black: the background is off on an OLED screen; surfaces stay just above it, so cards still read.
+      val background = if (black) Color.Black else Oklch(0.16f, tint * 0.8f, h).toColor()
+      val surface = Oklch(if (black) 0.19f else 0.215f, tint, h).toColor()
+      val raised = Oklch(if (black) 0.25f else 0.27f, tint * 1.1f, h).toColor()
+      val accentChroma = if (c < 0.005f) 0f else if (c < 0.03f) 0.03f else c.coerceIn(0.09f, 0.16f)
       val accent = lighten(Oklch(0.74f, accentChroma, h), against = surface, ratio = 4.5f)
       val onAccent = Oklch(0.17f, tint, h).toColor()
       val text = lighten(Oklch(0.95f, tint * 0.25f, h), against = raised, ratio = 7f)
       val textDim = lighten(Oklch(0.74f, tint * 0.6f, h), against = surface, ratio = 4.5f)
       val line = Oklch(0.36f, tint * 1.2f, h).toColor()
-      val glow = Oklch(0.42f, (c * 0.9f).coerceIn(0.02f, 0.14f), h).toColor()
+      val glow = Oklch(0.42f, if (c < 0.005f) 0f else (c * 0.9f).coerceIn(0.02f, 0.14f), h).toColor()
       return Room(background, surface, raised, accent, onAccent, text, textDim, line, glow)
     }
 
@@ -124,3 +128,24 @@ data class Room(
     }
   }
 }
+
+/**
+ * How the listener wants rooms coloured (Settings): from each cover, from one hue whatever plays, or in greys; on
+ * black or on the room's own darkest tone. Every room is made through [room].
+ */
+@Immutable
+data class RoomStyle(val colouring: Colouring = Colouring.Cover, val hue: Float = 280f, val black: Boolean = false) {
+  /** The room for a cover's [seed] (null: nothing plays, or the cover is not in yet). */
+  fun room(seed: Oklch?): Room =
+    when (colouring) {
+      Colouring.Cover -> if (seed == null && !black) Room.Default else Room.from(seed ?: DefaultSeed, black)
+      Colouring.Hue -> Room.from(Oklch(0.68f, 0.13f, hue), black)
+      Colouring.Mono -> Room.from(Oklch(0.6f, 0f, 0f), black)
+    }
+
+  companion object {
+    val DefaultSeed = Oklch(0.62f, 0.035f, 55f)
+  }
+}
+
+val LocalRoomStyle = staticCompositionLocalOf { RoomStyle() }

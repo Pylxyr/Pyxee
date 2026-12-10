@@ -4,6 +4,11 @@ import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
 import android.graphics.Shader
 import android.os.Build
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.unit.dp
+import dev.pyxee.app.settings.Look
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
@@ -68,6 +73,8 @@ fun Glass(
   opacity: () -> Float = { 0f },
 ) {
   val density = LocalDensity.current
+  val ink = LocalLook.current == Look.Ink
+  val line = Pyxee.room.line
   val lens = remember { if (Build.VERSION.SDK_INT >= 33) Lens() else null }
   val blur = with(density) { 22f * this.density }
   val self = remember { arrayOfNulls<LayoutCoordinates>(1) }
@@ -95,7 +102,12 @@ fun Glass(
           // Below Android 13 the tint is laid over here; the lens mixes it in itself.
           if (lens == null) drawRect(tint.copy(alpha = 0.62f + 0.38f * solid))
         } else {
-          drawRect(tint.copy(alpha = 1f))
+          if (ink) {
+            // Ink: black, and a hairline where the pane ends.
+            drawRect(Color.Black)
+            val w = 1.dp.toPx()
+            drawRoundRect(line, topLeft = Offset(w / 2f, w / 2f), size = Size(size.width - w, size.height - w), cornerRadius = CornerRadius(corner()), style = Stroke(w))
+          } else drawRect(tint.copy(alpha = 1f))
         }
       }
   )
@@ -160,3 +172,15 @@ private class Lens {
       """
   }
 }
+
+/**
+ * Whether glass is in use (the Liquid Glass look, without light effects). When it is not, nothing is recorded for it:
+ * the screens are drawn once, not twice, and every pane is a plain surface of its tint.
+ */
+val LocalGlassOn = staticCompositionLocalOf { true }
+
+/** [backdropSource] while [on]; otherwise nothing is recorded. */
+fun Modifier.backdropSource(backdrop: Backdrop, on: Boolean): Modifier = if (on) backdropSource(backdrop) else this
+
+/** The look in use (Settings), for the surfaces that draw differently in each. */
+val LocalLook = staticCompositionLocalOf { Look.Glass }

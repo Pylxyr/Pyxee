@@ -69,6 +69,7 @@ object Icons {
       fills = listOf("M12 7.2a1.6 1.6 0 1 0 0-3.2 1.6 1.6 0 0 0 0 3.2Z", "M12 13.6a1.6 1.6 0 1 0 0-3.2 1.6 1.6 0 0 0 0 3.2Z", "M12 20a1.6 1.6 0 1 0 0-3.2 1.6 1.6 0 0 0 0 3.2Z"),
     )
   val Back = icon("back", "M14.5 5 7.5 12l7 7")
+  val Settings = icon("settings", "M4 7.5h8.5", "M17.5 7.5H20", "M15 5v5", "M4 16.5h2.5", "M11.5 16.5H20", "M9 14v5")
   val Down = icon("collapse", "M6 9.5l6 6 6-6")
   val Close = icon("close", "M6.5 6.5l11 11", "M17.5 6.5l-11 11")
   val Plus = icon("add", "M12 5v14", "M5 12h14")

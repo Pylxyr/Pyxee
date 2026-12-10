@@ -1,6 +1,11 @@
 package dev.pyxee.app.ui.player
 
 import android.os.Build
+import androidx.compose.animation.core.spring
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import dev.pyxee.app.settings.LocalSettings
+import dev.pyxee.app.settings.Look
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
@@ -98,12 +103,15 @@ import kotlinx.coroutines.launch
  * the controls. The cover itself is [HeroCover], drawn over this.
  */
 @Composable
-fun NowPlayingStage(track: TrackDto, progress: () -> Float) {
+fun NowPlayingStage(track: TrackDto, progress: () -> Float, look: Look = Look.Glass, calm: Boolean = false) {
   val room = Pyxee.room
   Box(Modifier.fillMaxSize().graphicsLayer { alpha = (progress() * 1.6f).coerceIn(0f, 1f) }) {
     Box(Modifier.fillMaxSize().background(room.background))
     val cover = track.thumbnail
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && cover != null) {
+    // The cover blurred into light for Glass and Vinyl; Bloom stands on its own tones, Ink on black. Light effects: none.
+    val blurred = (look == Look.Glass || look == Look.Vinyl) && !calm
+    if (look == Look.Bloom) Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to room.raised, 0.55f to room.surface, 1f to room.background)))
+    if (blurred && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && cover != null) {
       AsyncImage(
         model = Thumb.candidates(cover, 256).last(),
         contentDescription = null,
@@ -160,12 +168,39 @@ private fun sungFraction(line: LyricLineDto, next: LyricLineDto?, at: Long): Flo
  * next or previous song.
  */
 @Composable
-fun HeroCover(track: TrackDto, rect: () -> Rect, progress: () -> Float, swipeable: Boolean, onNext: () -> Unit, onPrevious: () -> Unit) {
+fun HeroCover(
+  track: TrackDto,
+  rect: () -> Rect,
+  progress: () -> Float,
+  swipeable: Boolean,
+  onNext: () -> Unit,
+  onPrevious: () -> Unit,
+  look: Look = Look.Glass,
+  playing: Boolean = false,
+  calm: Boolean = false,
+) {
+  val room = Pyxee.room
+  // Vinyl's record turns while the song plays (12 rpm: a record's feel without a blur); Bloom's outline drifts round
+  // once in 40 s. Both stop where they are when the music does.
+  val turn = rememberTurning(running = playing && (look == Look.Vinyl || (look == Look.Bloom && !calm)), degreesPerSecond = if (look == Look.Vinyl) 72f else 9f)
+  val morphs = remember { BloomMorphs() }
+  val shapeNow = bloomShapeOf(track.key)
+  var shapeBefore by remember { mutableStateOf(shapeNow) }
+  val change = remember { Animatable(1f) }
+  LaunchedEffect(shapeNow, look) {
+    if (look == Look.Bloom && shapeBefore !== shapeNow) {
+      change.snapTo(0f)
+      // A little past the new shape and back: the cover blooms into it.
+      change.animateTo(1f, spring(dampingRatio = 0.55f, stiffness = 160f))
+    }
+    shapeBefore = shapeNow
+  }
   val haptics = LocalHapticFeedback.current
   val scope = rememberCoroutineScope()
   val density = LocalDensity.current
   val shift = remember { Animatable(0f) }
   val small = with(density) { 14.dp.toPx() }
+  val hair = with(density) { 1.dp.toPx() }
   Box(
     Modifier
       .layout { m, c ->
@@ -175,7 +210,16 @@ fun HeroCover(track: TrackDto, rect: () -> Rect, progress: () -> Float, swipeabl
       }
       .graphicsLayer {
         val p = progress()
-        shape = RoundedCornerShape(lerp(small, 0f, (p * 1.4f).coerceIn(0f, 1f)))
+        shape =
+          when (look) {
+            Look.Glass -> RoundedCornerShape(lerp(small, 0f, (p * 1.4f).coerceIn(0f, 1f)))
+            Look.Ink -> RoundedCornerShape(lerp(small, hair * 4f, p))
+            Look.Vinyl -> RoundedCornerShape(lerp(small, size.minDimension / 2f, p))
+            Look.Bloom ->
+              if (p < 0.999f) MorphShape(morphs.grow(shapeNow), p, turn.floatValue * p)
+              else MorphShape(morphs.between(shapeBefore, shapeNow), change.value, turn.floatValue)
+          }
+        if (look == Look.Vinyl) rotationZ = turn.floatValue * p
         clip = true
         compositingStrategy = CompositingStrategy.Offscreen
         translationX = shift.value
@@ -184,7 +228,16 @@ fun HeroCover(track: TrackDto, rect: () -> Rect, progress: () -> Float, swipeabl
       .drawWithContent {
         drawContent()
         val p = progress()
-        if (p > 0f) {
+        if (p > 0f && look == Look.Vinyl) {
+          // The grooves catch the light in faint rings, and the label's hole sits in the middle.
+          val r = size.minDimension / 2f
+          for (k in 1..7) drawCircle(Color.Black.copy(alpha = 0.10f * p), radius = r * (0.34f + k * 0.09f), style = Stroke(hair))
+          drawCircle(Brush.radialGradient(0.0f to Color.Transparent, 0.3f to Color.Transparent, 0.33f to Color.Black.copy(alpha = 0.35f * p), 1f to Color.Transparent, radius = r))
+          drawCircle(room.background.copy(alpha = p), radius = r * 0.045f)
+          drawCircle(room.line.copy(alpha = p), radius = r * 0.045f, style = Stroke(hair))
+        }
+        if (p > 0f && look == Look.Ink) drawRect(room.line.copy(alpha = p), topLeft = Offset(hair / 2f, hair / 2f), size = Size(size.width - hair, size.height - hair), style = Stroke(hair))
+        if (p > 0f && look == Look.Glass) {
           // The foot of the art fades out, so the cover melts into its own blurred light instead of ending on a line.
           drawRect(
             Brush.verticalGradient(0f to Color.Black, (1f - 0.42f * p) to Color.Black, 1f to Color.Black.copy(alpha = 1f - p)),
@@ -235,8 +288,9 @@ fun NowPlaying(
   playing: Boolean,
   loading: Boolean,
   progress: () -> Float,
-  artHeight: Dp,
-  glass: Backdrop,
+  /** Where the title starts: over the melting foot of the art (Glass), or under the framed cover. */
+  contentTop: Dp,
+  glass: Backdrop?,
   onCollapse: () -> Unit,
 ) {
   val room = Pyxee.room
@@ -259,7 +313,7 @@ fun NowPlaying(
       Spacer(Modifier.weight(1f))
       GlassButton(glass, Icons.More, "More for ${track.title}") { menu = true }
     }
-    Column(Modifier.fillMaxSize().navigationBarsPadding().padding(top = artHeight - 76.dp).padding(horizontal = 22.dp)) {
+    Column(Modifier.fillMaxSize().navigationBarsPadding().padding(top = contentTop).padding(horizontal = 22.dp)) {
       Row(verticalAlignment = Alignment.Bottom) {
         Column(Modifier.weight(1f)) {
           AnimatedContent(track.title, transitionSpec = { fadeIn(Pyxee.Motion.fade()) togetherWith fadeOut(Pyxee.Motion.fade()) }, label = "title") { t ->
@@ -289,7 +343,8 @@ fun NowPlaying(
         LikeButton(liked) { player.setLiked(track, !liked) }
       }
       statusLine(state)?.let { line -> Text(line, style = Pyxee.Type.body, color = room.accent, modifier = Modifier.padding(top = 6.dp)) }
-      LyricLines(track, position = rememberSmoothPosition(position, playing), modifier = Modifier.weight(2f).fillMaxWidth())
+      if (LocalSettings.current.lyrics) LyricLines(track, position = rememberSmoothPosition(position, playing), modifier = Modifier.weight(2f).fillMaxWidth())
+      else Spacer(Modifier.weight(2f))
       WavySeek(position = { position }, durationMs = track.durationMs ?: 0L, moving = playing && settled, onSeek = player::seek, modifier = Modifier.fillMaxWidth())
       Spacer(Modifier.weight(1f))
       Controls(glass, state, playing, loading)
@@ -362,7 +417,7 @@ private fun LyricLines(track: TrackDto, position: () -> Long, modifier: Modifier
 
 /** Shuffle, previous, play, next and repeat on one slab of glass: the cover's light shows through it, bent at the rim. */
 @Composable
-private fun Controls(glass: Backdrop, state: PlayerStateDto, playing: Boolean, loading: Boolean) {
+private fun Controls(glass: Backdrop?, state: PlayerStateDto, playing: Boolean, loading: Boolean) {
   val room = Pyxee.room
   val player = LocalPlayer.current
   val corner = with(LocalDensity.current) { 34.dp.toPx() }
@@ -392,7 +447,7 @@ private fun Transport(icon: androidx.compose.ui.graphics.vector.ImageVector, lab
 
 /** A round button of glass, for the controls that float over the art. */
 @Composable
-private fun GlassButton(glass: Backdrop, icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+private fun GlassButton(glass: Backdrop?, icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
   val corner = with(LocalDensity.current) { 22.dp.toPx() }
   Box(Modifier.size(44.dp).clip(CircleShape).press(pressed = 0.88f, label = label, onClick = onClick), contentAlignment = Alignment.Center) {
     Glass(glass, corner = { corner }, tint = Pyxee.room.surface, modifier = Modifier.matchParentSize())

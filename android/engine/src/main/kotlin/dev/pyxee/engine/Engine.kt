@@ -31,10 +31,26 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+
+/** The equalizer's bands, in Hz (the engine's `pyxee_audio::eq::BAND_HZ`). */
+val EQ_BANDS_HZ: List<Double> = listOf(31.25, 62.5, 125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0, 16000.0)
+
+/** Equalizer gains and the preamp stay within this many tenths of a dB either way (12 dB). */
+const val EQ_LIMIT_TENTHS = 120
+
+/** Speed, in thousandths of normal (`pyxee_audio::tune`). */
+const val TEMPO_MIN = 500
+const val TEMPO_NORMAL = 1000
+const val TEMPO_MAX = 2000
+
+/** Pitch, in cents either way. */
+const val PITCH_LIMIT = 1200
 
 /** A call the engine refused or could not do. [kind]: `offline`, `rateLimited`, `library`, `arguments`... */
 class EngineException(val kind: String, message: String) : Exception(message)
@@ -204,6 +220,55 @@ class Engine(
 
   /** Tells the engine whether the connection is metered (mobile data, a hotspot): see [NetworkWatch]. */
   suspend fun setMetered(metered: Boolean) = run("setMetered", buildJsonObject { put("metered", metered) })
+
+  // ---------------------------------------------------------------- how it sounds (the app's settings apply these)
+
+  /** Volume levelling on or off; what is playing follows at once. */
+  suspend fun setLeveling(on: Boolean) = run("setLeveling", buildJsonObject { put("on", on) })
+
+  /** The loudness, in LUFS, levelling brings songs to. */
+  suspend fun setLevelTarget(lufs: Double) = run("setLevelTarget", buildJsonObject { put("lufs", lufs) })
+
+  /** Seconds one song fades into the next, 0 (off) to 12; from the next song change. */
+  suspend fun setCrossfade(seconds: Int) = run("setCrossfade", buildJsonObject { put("seconds", seconds.coerceIn(0, 12)) })
+
+  /** Whether automix chooses how measured songs go into each other (a gapless join, a beat-matched mix, an outro mix). */
+  suspend fun setAutomix(on: Boolean) = run("setAutomix", buildJsonObject { put("on", on) })
+
+  /**
+   * The equalizer: on or off, a preamp, and one gain per band ([EQ_BANDS_HZ]), all in tenths of a dB within
+   * ±[EQ_LIMIT_TENTHS].
+   */
+  suspend fun setEq(enabled: Boolean, preamp: Int, gains: List<Int>) =
+    run(
+      "setEq",
+      buildJsonObject {
+        put("enabled", enabled)
+        put("preamp", preamp)
+        put("gains", buildJsonArray { gains.forEach { add(it) } })
+      },
+    )
+
+  /** Speed in thousandths of normal ([TEMPO_MIN]..[TEMPO_MAX]) and pitch in cents (±[PITCH_LIMIT]). */
+  suspend fun setTune(tempo: Int, pitch: Int) =
+    run("setTune", buildJsonObject {
+      put("tempo", tempo.coerceIn(TEMPO_MIN, TEMPO_MAX))
+      put("pitch", pitch.coerceIn(-PITCH_LIMIT, PITCH_LIMIT))
+    })
+
+  /** Whether the next song is fetched ahead on mobile data too (off by default). */
+  suspend fun setFetchAheadOnMetered(on: Boolean) = run("setFetchAheadOnMetered", buildJsonObject { put("on", on) })
+
+  // ---------------------------------------------------------------- songs kept on the phone
+
+  suspend fun audioCache(): AudioCacheDto = call("audioCache", null, AudioCacheDto.serializer())
+
+  /** 0 turns keeping songs off and empties it. */
+  suspend fun audioCacheSetLimit(limitMb: Long): AudioCacheDto =
+    call("audioCacheSetLimit", buildJsonObject { put("limitMb", limitMb) }, AudioCacheDto.serializer())
+
+  /** Removes the songs kept because they played (lists kept offline keep theirs). */
+  suspend fun audioCacheClear(): AudioCacheDto = call("audioCacheClear", null, AudioCacheDto.serializer())
 
   // ---------------------------------------------------------------- the music source
 

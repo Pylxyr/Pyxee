@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.pyxee.app.ui.common.RoundIcon
 import dev.pyxee.app.ui.common.Cover
 import dev.pyxee.app.ui.common.CoverCard
 import dev.pyxee.app.ui.common.LocalEngine
@@ -44,6 +45,7 @@ import dev.pyxee.app.ui.common.Pill
 import dev.pyxee.app.ui.common.SectionTitle
 import dev.pyxee.app.ui.common.press
 import dev.pyxee.app.ui.common.screenPadding
+import dev.pyxee.app.ui.shell.SettingsRoute
 import dev.pyxee.app.ui.shell.HistoryRoute
 import dev.pyxee.app.ui.shell.LibraryRoute
 import dev.pyxee.app.ui.shell.LikedRoute
@@ -71,7 +73,12 @@ fun LibraryScreen() {
   val snapshot = library
 
   LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = screenPadding(top = 12.dp)) {
-    item(key = "title") { Text("Library", style = Pyxee.Type.screen, color = room.text, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) }
+    item(key = "title") {
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Library", style = Pyxee.Type.screen, color = room.text, modifier = Modifier.weight(1f).padding(horizontal = 20.dp, vertical = 8.dp))
+        RoundIcon(Icons.Settings, "Settings", onClick = { navigation.open(SettingsRoute) }, modifier = Modifier.padding(end = 8.dp))
+      }
+    }
     item(key = "tiles") {
       Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Tile(Icons.HeartFilled, "Liked songs", "${snapshot?.likedKeys?.size ?: 0} songs", strong = true, modifier = Modifier.weight(1f)) { navigation.open(LikedRoute) }

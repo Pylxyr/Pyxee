@@ -197,6 +197,21 @@ struct LimitMb {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+struct Eq {
+    enabled: bool,
+    preamp: i32,
+    gains: Vec<i32>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Tune {
+    tempo: u32,
+    pitch: i32,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Country {
     country: Option<String>,
 }
@@ -338,6 +353,8 @@ pub const METHODS: &[&str] = &[
     "setLevelTarget",
     "setCrossfade",
     "setAutomix",
+    "setEq",
+    "setTune",
     "audioCache",
     "audioCacheSetLimit",
     "audioCacheClear",
@@ -446,6 +463,16 @@ pub fn call(engine: &Engine, method: &str, arguments: Value) -> Result<Value, Ca
         }
         "setAutomix" => {
             api::set_automix(state, args::<On>(method, a)?.on);
+            ok(())
+        }
+        "setEq" => {
+            let eq = args::<Eq>(method, a)?;
+            api::set_eq(state, eq.enabled, eq.preamp, &eq.gains);
+            ok(())
+        }
+        "setTune" => {
+            let t = args::<Tune>(method, a)?;
+            api::set_tune(state, t.tempo, t.pitch);
             ok(())
         }
         "audioCache" => ok(api::audio_cache(state)),

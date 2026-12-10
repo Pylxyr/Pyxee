@@ -89,6 +89,18 @@ pub fn set_automix(state: &AppState, on: bool) {
     state.crossfade.set_automix(on);
 }
 
+/// The equalizer: on or off, a preamp, and one gain per band (`pyxee_audio::eq::BAND_HZ`), all in tenths of a dB.
+/// Values past ±12 dB are clamped, a missing gain is 0 and an extra one is ignored. What is playing follows at once.
+pub fn set_eq(state: &AppState, enabled: bool, preamp: i32, gains: &[i32]) {
+    state.eq.set(enabled, preamp, gains);
+}
+
+/// Speed in thousandths of normal (500 to 2000) and pitch in cents (±1200), each kept within its limits. What is
+/// playing follows at once.
+pub fn set_tune(state: &AppState, tempo: u32, pitch: i32) {
+    state.tune.set(tempo, pitch);
+}
+
 /// Lets Pyxee run a yt-dlp that is found (on) or never starts one (off, the default). Read before every run.
 pub fn set_ytdlp(state: &AppState, on: bool) {
     state.ytdlp.set(on);

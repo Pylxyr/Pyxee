@@ -1,6 +1,8 @@
 package dev.pyxee.app.ui.home
 
+import dev.pyxee.app.ui.shell.SettingsRoute
 import dev.pyxee.app.ui.shell.LocalNotices
+import dev.pyxee.app.ui.common.RoundIcon
 import dev.pyxee.app.ui.common.MenuAction
 import androidx.compose.foundation.gestures.snapping.SnapPosition
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
@@ -100,7 +102,10 @@ fun HomeScreen(onDrawn: () -> Unit) {
 
   LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = screenPadding(top = 12.dp)) {
     item(key = "title", contentType = "title") {
-      Text(partOfDay(), style = Pyxee.Type.screen, color = Pyxee.room.text, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(partOfDay(), style = Pyxee.Type.screen, color = Pyxee.room.text, modifier = Modifier.weight(1f).padding(horizontal = 20.dp, vertical = 8.dp))
+        RoundIcon(Icons.Settings, "Settings", onClick = { navigation.open(SettingsRoute) }, modifier = Modifier.padding(end = 8.dp))
+      }
     }
     (home as? Loadable.Ready)?.value?.let { h ->
       val artists = yourArtists(h.recent + h.quickPicks)

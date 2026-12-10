@@ -45,6 +45,7 @@ import dev.pyxee.app.ui.detail.LikedScreen
 import dev.pyxee.app.ui.detail.PlaylistScreen
 import dev.pyxee.app.ui.detail.ReleaseScreen
 import dev.pyxee.app.ui.home.HomeScreen
+import dev.pyxee.app.ui.settings.SettingsScreen
 import dev.pyxee.app.ui.library.LibraryScreen
 import dev.pyxee.app.ui.player.PlayerLayer
 import dev.pyxee.app.ui.search.SearchScreen
@@ -53,6 +54,14 @@ import dev.pyxee.app.ui.theme.PyxeeTheme
 import dev.pyxee.app.ui.theme.LocalBackdrop
 import dev.pyxee.app.ui.theme.backdropSource
 import dev.pyxee.app.ui.theme.rememberBackdrop
+import androidx.compose.ui.platform.LocalContext
+import dev.pyxee.app.settings.LocalSettings
+import dev.pyxee.app.settings.Look
+import dev.pyxee.app.settings.Settings
+import dev.pyxee.app.ui.theme.LocalGlassOn
+import dev.pyxee.app.ui.theme.LocalLook
+import dev.pyxee.app.ui.theme.LocalRoomStyle
+import dev.pyxee.app.ui.theme.RoomStyle
 import dev.pyxee.app.ui.theme.rememberCoverRoom
 import dev.pyxee.engine.Engine
 
@@ -75,7 +84,11 @@ object Dock {
 fun PyxeeApp(engine: Engine, start: NavKey = HomeRoute, openPlayer: Boolean = false, onDrawn: () -> Unit = {}) {
   val state by engine.state.collectAsStateWithLifecycle()
   val current = state?.let { s -> s.queue.firstOrNull { it.id == s.current }?.track }
-  val room = rememberCoverRoom(current?.thumbnail)
+  val settings = Settings.get(LocalContext.current)
+  val style = RoomStyle(settings.colouring, settings.hue, black = settings.trueBlack || settings.look == Look.Ink)
+  val room = rememberCoverRoom(current?.thumbnail, style = style)
+  // Glass only in its own look, and not when the phone needs lighter effects: then nothing is recorded for it.
+  val glassOn = settings.look == Look.Glass && !settings.lightEffects
   val navigation = rememberNavigation(start)
   val player = rememberPlayerActions(engine)
   LaunchedEffect(engine) {
@@ -83,20 +96,29 @@ fun PyxeeApp(engine: Engine, start: NavKey = HomeRoute, openPlayer: Boolean = fa
     quietly("library") { engine.librarySnapshot() }
   }
   PyxeeTheme(room) {
-    CompositionLocalProvider(LocalEngine provides engine, LocalPlayer provides player, LocalNavigation provides navigation, LocalNotices provides remember { NoticeBoard() }) {
+    CompositionLocalProvider(
+      LocalEngine provides engine,
+      LocalPlayer provides player,
+      LocalNavigation provides navigation,
+      LocalNotices provides remember { NoticeBoard() },
+      LocalSettings provides settings,
+      LocalRoomStyle provides style,
+      LocalGlassOn provides glassOn,
+      LocalLook provides settings.look,
+    ) {
       val density = LocalDensity.current
       val bottomInset = with(density) { WindowInsets.navigationBars.getBottom(this).toDp() }
       val clearance: Dp = bottomInset + Dock.margin + Dock.nav + (if (current != null) Dock.mini else 0.dp) + 16.dp
       val backdrop = rememberBackdrop()
       Box(Modifier.fillMaxSize().background(Pyxee.room.background)) {
         // Everything the dock floats over is the backdrop its glass shows.
-        Box(Modifier.fillMaxSize().backdropSource(backdrop)) {
+        Box(Modifier.fillMaxSize().backdropSource(backdrop, glassOn)) {
           Glow()
           CompositionLocalProvider(LocalDockClearance provides clearance) { Screens(navigation, onDrawn) }
           StatusScrim()
           DockScrim(height = clearance - 16.dp - (if (current != null) Dock.mini / 2 else Dock.nav / 2))
         }
-        CompositionLocalProvider(LocalBackdrop provides backdrop) { PlayerLayer(state, navigation, openAtStart = openPlayer) }
+        CompositionLocalProvider(LocalBackdrop provides backdrop.takeIf { glassOn }) { PlayerLayer(state, navigation, openAtStart = openPlayer) }
         Notices(clearance)
       }
     }
@@ -133,6 +155,7 @@ private fun Screens(navigation: Navigation, onDrawn: () -> Unit) {
       entry<PlaylistRoute> { PlaylistScreen(it) }
       entry<LikedRoute> { LikedScreen() }
       entry<HistoryRoute> { HistoryScreen() }
+      entry<SettingsRoute> { SettingsScreen() }
     }
   // Each stack keeps its screens' state (scroll, loaded answers) while another destination is in front.
   val decorated =

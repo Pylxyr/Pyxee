@@ -71,6 +71,10 @@ import dev.pyxee.app.ui.theme.Glass
 import dev.pyxee.app.ui.theme.Icons
 import dev.pyxee.app.ui.theme.LocalBackdrop
 import dev.pyxee.app.ui.theme.backdropSource
+import androidx.compose.foundation.layout.statusBars
+import dev.pyxee.app.settings.LocalSettings
+import dev.pyxee.app.settings.Look
+import dev.pyxee.app.ui.theme.LocalGlassOn
 import dev.pyxee.app.ui.theme.rememberBackdrop
 import dev.pyxee.app.ui.theme.Pyxee
 import dev.pyxee.engine.PlayerStateDto
@@ -101,18 +105,24 @@ fun PlayerLayer(state: PlayerStateDto?, navigation: Navigation, openAtStart: Boo
   val back = rememberNavigationEventState(NavigationEventInfo.None)
   val backdrop = LocalBackdrop.current
   val light = rememberBackdrop()
+  val glassOn = LocalGlassOn.current
   val player = LocalPlayer.current
   val backProgress by remember {
     derivedStateOf { (back.transitionState as? NavigationEventTransitionState.InProgress)?.latestEvent?.progress ?: 0f }
   }
   SideEffect { navigation.beforeOpen = { scope.launch { sheet.animateTo(Sheet.Collapsed) } } }
 
-  val pulse = rememberPulse(active = state?.transport is TransportDto.Playing)
+  val settings = LocalSettings.current
+  val look = settings.look
+  // Light effects: no blur, no drifting outline, a still seek line.
+  val calm = settings.lightEffects
+  val pulse = rememberPulse(active = state?.transport is TransportDto.Playing && settings.reactiveSeek && !calm)
   CompositionLocalProvider(LocalPulse provides pulse) {
   BoxWithConstraints(Modifier.fillMaxSize()) {
     val full = constraints.maxHeight.toFloat()
     val width = constraints.maxWidth.toFloat()
     val bottomInset = WindowInsets.navigationBars.getBottom(density).toFloat()
+    val statusTop = WindowInsets.statusBars.getTop(density).toFloat()
     val margin = with(density) { Dock.margin.toPx() }
     val navH = with(density) { Dock.nav.toPx() }
     val miniH = with(density) { Dock.mini.toPx() }
@@ -159,6 +169,7 @@ fun PlayerLayer(state: PlayerStateDto?, navigation: Navigation, openAtStart: Boo
       val thumb = with(density) { 48.dp.toPx() }
       val thumbLeft = with(density) { 10.dp.toPx() }
       val thumbTop = (miniH - thumb) / 2
+      val frame = remember(look, width, statusTop, density) { artFrame(look, width, statusTop, density) }
       Box(
         Modifier.layout { m, c ->
             val p = progress()
@@ -209,19 +220,30 @@ fun PlayerLayer(state: PlayerStateDto?, navigation: Navigation, openAtStart: Boo
           modifier = Modifier.matchParentSize(),
         )
         // The light behind Now Playing and the cover, recorded so the glass over them can bend them.
-        Box(Modifier.matchParentSize().backdropSource(light)) {
-          if (open) NowPlayingStage(entry.track, progress)
+        Box(Modifier.matchParentSize().backdropSource(light, glassOn)) {
+          if (open) NowPlayingStage(entry.track, progress, look, calm)
           HeroCover(
             entry.track,
             rect = {
               val p = progress()
-              Rect(lerp(thumbLeft, 0f, p), lerp(thumbTop, 0f, p), lerp(thumbLeft + thumb, width, p), lerp(thumbTop + thumb, width, p))
+              val to = frame.rect
+              Rect(lerp(thumbLeft, to.left, p), lerp(thumbTop, to.top, p), lerp(thumbLeft + thumb, to.right, p), lerp(thumbTop + thumb, to.bottom, p))
             },
             progress = progress,
             swipeable = expanded,
             onNext = player::next,
             onPrevious = player::previous,
+            look = look,
+            playing = playing,
+            calm = calm,
           )
+          if (look == Look.Vinyl && open)
+            VinylRing(
+              rect = { frame.rect },
+              alpha = { ((progress() - 0.6f) / 0.4f).coerceIn(0f, 1f) },
+              durationMs = entry.track.durationMs ?: 0L,
+              modifier = Modifier.matchParentSize(),
+            )
         }
         Mini(
           entry.track,
@@ -240,8 +262,8 @@ fun PlayerLayer(state: PlayerStateDto?, navigation: Navigation, openAtStart: Boo
             playing,
             loading,
             progress,
-            artHeight = with(density) { width.toDp() },
-            glass = light,
+            contentTop = with(density) { frame.contentTop.toDp() },
+            glass = if (glassOn) light else null,
             onCollapse = { scope.launch { sheet.animateTo(Sheet.Collapsed) } },
           )
       }

@@ -26,6 +26,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
+import dev.pyxee.app.settings.Settings
 import dev.pyxee.app.playback.PlaybackService
 import dev.pyxee.app.ui.shell.HomeRoute
 import dev.pyxee.app.ui.shell.LibraryRoute
@@ -59,7 +60,7 @@ class MainActivity : ComponentActivity() {
     // The engine opens its library and session from disk: never on the main thread. The UI draws at once and fills
     // in when it is ready.
     lifecycleScope.launch {
-      val e = withContext(Dispatchers.Default) { Engine.get(applicationContext) }
+      val e = withContext(Dispatchers.Default) { Engine.get(applicationContext).also { Settings.get(applicationContext).apply(it) } }
       engine = e
       askForNotificationsOnFirstPlay(e)
       playTestSongs(e)

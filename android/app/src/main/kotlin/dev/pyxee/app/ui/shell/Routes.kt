@@ -48,6 +48,8 @@ data class ReleaseRoute(
 
 @Serializable data object HistoryRoute : NavKey
 
+@Serializable data object SettingsRoute : NavKey
+
 val Destinations: List<NavKey> = listOf(HomeRoute, SearchRoute, LibraryRoute)
 
 /**
