@@ -615,6 +615,28 @@ fn every_queue_edit_asks_to_persist() {
     }
 }
 
+#[test]
+fn a_pause_saves_where_the_song_is() {
+    let (mut p, ids, _) = started(2);
+    p.engine(E::Audible { id: ids[0] });
+    p.engine(E::Position {
+        id: ids[0],
+        ms: 50_000,
+    });
+    assert!(has(&p.command(Command::Pause), |e| *e == Effect::Persist));
+    assert_eq!(p.persisted().position_ms, 50_000);
+    // Restored after the process is gone, playing starts there.
+    let mut back = Player::restore(p.persisted());
+    let fx = back.command(Command::Resume);
+    assert!(has(&fx, |e| matches!(
+        e,
+        Effect::StartTrack {
+            start_ms: 50_000,
+            ..
+        }
+    )));
+}
+
 fn details(artist: Option<&str>, ms: Option<u64>, thumb: Option<&str>) -> TrackDetails {
     TrackDetails {
         artist: artist.map(str::to_string),

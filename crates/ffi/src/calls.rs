@@ -309,6 +309,12 @@ struct Keep {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+struct Metered {
+    metered: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Text {
     text: String,
 }
@@ -374,6 +380,8 @@ pub const METHODS: &[&str] = &[
     "offline",
     "offlineKeep",
     "setFetchAheadOnMetered",
+    "setMetered",
+    "saveSession",
     "backupMake",
     "restoreRead",
     "restoreCancel",
@@ -574,6 +582,14 @@ pub fn call(engine: &Engine, method: &str, arguments: Value) -> Result<Value, Ca
         "offlineKeep" => {
             let k: Keep = args(method, a)?;
             ok(api::offline_keep(state, &k.list, k.keep).map_err(library_error)?)
+        }
+        "saveSession" => {
+            api::save_session(state);
+            ok(())
+        }
+        "setMetered" => {
+            api::set_metered(state, args::<Metered>(method, a)?.metered);
+            ok(())
         }
         "setFetchAheadOnMetered" => {
             api::set_fetch_ahead_on_metered(state, args::<On>(method, a)?.on);

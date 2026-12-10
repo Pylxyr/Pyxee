@@ -2,6 +2,7 @@ package dev.pyxee.app
 
 import android.Manifest
 import android.content.ComponentName
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -23,6 +24,8 @@ import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import dev.pyxee.app.playback.PlaybackService
 import dev.pyxee.app.proto.ProtoApp
+import dev.pyxee.app.proto.TestQueue
+import dev.pyxee.engine.CommandDto
 import dev.pyxee.engine.Engine
 import dev.pyxee.engine.TransportDto
 import kotlinx.coroutines.Dispatchers
@@ -52,6 +55,7 @@ class MainActivity : ComponentActivity() {
       val e = withContext(Dispatchers.Default) { Engine.get(applicationContext) }
       engine = e
       askForNotificationsOnFirstPlay(e)
+      playTestSongs(e)
     }
     val startTab = intent.getStringExtra("tab")
     setContent { ProtoApp(engine, onDrawn = { reportFullyDrawn() }, startTab = startTab) }
@@ -67,7 +71,23 @@ class MainActivity : ComponentActivity() {
   override fun onStop() {
     session?.let(MediaController::releaseFuture)
     session = null
+    // Off the screen the process may be ended without warning: where the song is goes to disk now.
+    engine?.saveSessionSoon()
     super.onStop()
+  }
+
+  /**
+   * Debug builds: `-e play default` (or `-e play "Artist A,Artist B"`) queues the test songs (TestQueue) and plays
+   * them, so a test on the phone never depends on what the home screen offers.
+   */
+  private fun playTestSongs(engine: Engine) {
+    if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) return
+    if (!intent.hasExtra("play")) return
+    val artists = TestQueue.artists(intent.getStringExtra("play"))
+    lifecycleScope.launch {
+      val tracks = TestQueue.tracks(engine, artists)
+      if (tracks.isNotEmpty()) engine.dispatch(CommandDto.PlayTracks(tracks, 0))
+    }
   }
 
   /**

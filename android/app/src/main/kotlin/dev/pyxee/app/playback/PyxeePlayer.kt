@@ -4,6 +4,8 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import androidx.core.net.toUri
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
@@ -107,6 +109,7 @@ class PyxeePlayer(private val engine: Deferred<Engine>) : SimpleBasePlayer(Loope
     val moving = v.advancing
     return State.Builder()
       .setAvailableCommands(COMMANDS)
+      .setAudioAttributes(MUSIC)
       .setPlaylist(v.items.map { it.toItemData() })
       .setCurrentMediaItemIndex(v.currentIndex)
       .setPlaybackState(if (v.items.isEmpty()) Player.STATE_IDLE else v.playbackState)
@@ -217,6 +220,9 @@ class PyxeePlayer(private val engine: Deferred<Engine>) : SimpleBasePlayer(Loope
 
   private fun done(): ListenableFuture<*> = SettableFuture.create<Any?>().also { it.set(null) }
 
+  /** What the session tells the system it plays: music, for the lock screen, Bluetooth and OEM sound profiles. */
+  private val MUSIC = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build()
+
   private companion object {
     const val TAG = "pyxee"
 
@@ -245,6 +251,8 @@ class PyxeePlayer(private val engine: Deferred<Engine>) : SimpleBasePlayer(Loope
           Player.COMMAND_GET_CURRENT_MEDIA_ITEM,
           Player.COMMAND_GET_TIMELINE,
           Player.COMMAND_GET_METADATA,
+          // So the session passes on that this is music (setAudioAttributes in getState).
+          Player.COMMAND_GET_AUDIO_ATTRIBUTES,
           Player.COMMAND_RELEASE,
         )
         .build()

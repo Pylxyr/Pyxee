@@ -27,6 +27,12 @@ fn other(message: &str) -> SearchErrorDto {
 
 // ---------------------------------------------------------------- playback
 
+/// Writes the session (queue, song, position) to disk now. For a platform that may end the process without a quit:
+/// the phone calls it when the app leaves the screen and when its playback service stops.
+pub fn save_session(state: &AppState) {
+    state.save_session();
+}
+
 /// Hands a listener's command to the player.
 pub fn dispatch(state: &AppState, command: CommandDto) {
     publish(state, |p| p.command(command.into()));
@@ -90,6 +96,14 @@ pub fn audio_cache_set_limit(state: &AppState, limit_mb: u32) -> crate::dto::Aud
 pub fn audio_cache_clear(state: &AppState) -> crate::dto::AudioCacheDto {
     state.audio_cache.clear_played();
     state.audio_cache.usage().into()
+}
+
+/// The connection changed: whether it is metered (mobile data, a hotspot). The phone says so whenever it changes; the
+/// desktop never does, so there it stays unmetered.
+pub fn set_metered(state: &AppState, metered: bool) {
+    state.fetch_ahead.set_metered(metered);
+    // The lists kept offline may download now, or must wait.
+    state.offline.poke();
 }
 
 /// Whether the next song is downloaded and songs are measured ahead of time on a metered connection too (off by

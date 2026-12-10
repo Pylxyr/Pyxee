@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- The engine reaches YouTube and YouTube Music. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Whether the connection is metered (NetworkWatch), so downloading ahead can wait on mobile data. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+</manifest>

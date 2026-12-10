@@ -102,7 +102,7 @@ class Engine(
   /** Every event, for what wants more than the snapshots (notices, quality, the song's shape). */
   val events: SharedFlow<EngineEvent> = _events.asSharedFlow()
 
-  private val scope = CoroutineScope(SupervisorJob() + io)
+  internal val scope = CoroutineScope(SupervisorJob() + io)
 
   init {
     scope.launch { followPositionCollectors() }
@@ -185,6 +185,17 @@ class Engine(
 
   suspend fun setVolume(percent: Int) = run("setVolume", buildJsonObject { put("percent", percent) })
 
+  /** Writes the queue, the song and where it is to disk now: the process may be ended without warning. */
+  suspend fun saveSession() = run("saveSession")
+
+  /** [saveSession] without waiting, for a caller that is going away (a service's `onDestroy`). */
+  fun saveSessionSoon() {
+    scope.launch { runCatching { saveSession() } }
+  }
+
+  /** Tells the engine whether the connection is metered (mobile data, a hotspot): see [NetworkWatch]. */
+  suspend fun setMetered(metered: Boolean) = run("setMetered", buildJsonObject { put("metered", metered) })
+
   // ---------------------------------------------------------------- the music source
 
   suspend fun search(query: String, filter: SearchFilterDto = SearchFilterDto.All): SearchResponseDto =
@@ -257,6 +268,7 @@ class Engine(
               prepare(context)
               Engine(NativeBridge).also {
                 it.startReading()
+                NetworkWatch.start(context.applicationContext, it, it.scope)
                 instance = it
               }
             }

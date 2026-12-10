@@ -136,12 +136,12 @@ private fun Shell(engine: Engine, onDrawn: () -> Unit, startTab: String?) {
         }
       )
     }
-    // `-e tab nowplaying`: plays the first song shelf and opens Now Playing (the idle-cost benchmark).
+    // `-e tab nowplaying`: plays the test songs (TestQueue) and opens Now Playing (the idle-cost benchmark).
     if (startTab == "nowplaying") {
       LaunchedEffect(Unit) {
-        val songs = runCatching { engine.explore() }.getOrNull()?.firstNotNullOfOrNull { it as? ExploreShelfDto.Songs }
-        if (songs != null) {
-          play(songs.tracks, 0)
+        val songs = TestQueue.tracks(engine, TestQueue.ARTISTS)
+        if (songs.isNotEmpty()) {
+          play(songs, 0)
           sheet.animateTo(Sheet.Expanded)
         }
       }

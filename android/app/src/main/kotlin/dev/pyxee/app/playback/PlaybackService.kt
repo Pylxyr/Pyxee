@@ -38,6 +38,8 @@ import kotlinx.coroutines.launch
 class PlaybackService : MediaSessionService() {
   private val scope = MainScope()
   private lateinit var engine: Deferred<Engine>
+  /** The engine once it is there, for [onDestroy], which cannot wait for it. */
+  private var started: Engine? = null
   private lateinit var player: PyxeePlayer
   private lateinit var focus: PlaybackFocus
   private var session: MediaSession? = null
@@ -45,6 +47,7 @@ class PlaybackService : MediaSessionService() {
   override fun onCreate() {
     super.onCreate()
     engine = scope.async(Dispatchers.IO) { Engine.get(applicationContext) }
+    scope.launch { started = engine.await() }
     player = PyxeePlayer(engine)
     focus = PlaybackFocus(this, player)
     // The status bar shows the logo, not Media3's generic play glyph.
@@ -71,6 +74,8 @@ class PlaybackService : MediaSessionService() {
   }
 
   override fun onDestroy() {
+    // The service ends (playback stopped, the app swiped away): where the song is goes to disk.
+    started?.saveSessionSoon()
     focus.release()
     session?.run {
       player.release()
