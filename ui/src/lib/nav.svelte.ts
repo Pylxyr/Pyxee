@@ -4,7 +4,7 @@ import type { TrackDto } from './bindings/TrackDto';
 import { withViewTransition } from './motion';
 import { takeCoverOrigin } from './coverorigin';
 
-export type Route = 'home' | 'explore' | 'library' | 'playlist' | 'smart' | 'artist' | 'release' | 'album' | 'queue' | 'search';
+export type Route = 'home' | 'explore' | 'library' | 'playlist' | 'smart' | 'year' | 'artist' | 'release' | 'album' | 'queue' | 'search';
 export type LibraryTab = 'liked' | 'playlists' | 'albums' | 'history' | 'device' | 'downloads';
 
 /** An in-page prompt for a name (new playlist, rename, save queue). Never a native dialog. */
@@ -34,7 +34,7 @@ export interface MenuPoint {
 }
 
 /** Pages in the order they sit in: a page after the current one slides in from the right, before it from the left. */
-const ORDER: Route[] = ['home', 'explore', 'library', 'playlist', 'smart', 'artist', 'release', 'album', 'queue', 'search'];
+const ORDER: Route[] = ['home', 'explore', 'library', 'playlist', 'smart', 'year', 'artist', 'release', 'album', 'queue', 'search'];
 
 /** The pages the bottom bar (or the sidebar) goes to: moving between them is a change of place, not a step deeper. */
 export const PLACES: readonly Route[] = ['home', 'explore', 'library', 'queue'];
@@ -55,6 +55,7 @@ interface Visit {
   libraryTab: LibraryTab;
   playlistId: number | null;
   smartList: SmartListIdDto | null;
+  year: number | null;
   artist: { name: string; id: string | null } | null;
   release: { id: string; title: string; subtitle: string; thumbnail: string | null; artist: string } | null;
   albumKey: string | null;
@@ -100,6 +101,8 @@ class NavStore {
   playlistId = $state<number | null>(null);
   /** The list made from listening that the `smart` page shows. */
   smartList = $state<SmartListIdDto | null>(null);
+  /** The year "Your year in music" shows. */
+  year = $state<number | null>(null);
   /** The release (album, single, EP) page: what the artist page's tile knew about it; its songs are asked for by `id`. */
   release = $state.raw<{ id: string; title: string; subtitle: string; thumbnail: string | null; artist: string } | null>(null);
   /** The page of one of Library's albums (`AlbumSummaryDto.key`). */
@@ -117,12 +120,13 @@ class NavStore {
     return this.#forward.length > 0;
   }
   #visit(): Visit {
-    return { route: this.route, libraryTab: this.libraryTab, playlistId: this.playlistId, smartList: this.smartList, artist: this.artist, release: this.release, albumKey: this.albumKey };
+    return { route: this.route, libraryTab: this.libraryTab, playlistId: this.playlistId, smartList: this.smartList, year: this.year, artist: this.artist, release: this.release, albumKey: this.albumKey };
   }
   #restore(v: Visit) {
     this.libraryTab = v.libraryTab;
     this.playlistId = v.playlistId;
     this.smartList = v.smartList;
+    this.year = v.year;
     this.artist = v.artist;
     this.release = v.release;
     this.albumKey = v.albumKey;
@@ -261,6 +265,10 @@ class NavStore {
   /** Opens one of the lists made from listening (Library -> Playlists). */
   openSmartList(id: SmartListIdDto) {
     this.#show('smart', () => (this.smartList = id), this.#sleeveFrom());
+  }
+  /** Opens "Your year in music" on a year. */
+  openYear(year: number) {
+    this.#show('year', () => (this.year = year));
   }
   /** Opens one of Library's albums. */
   openAlbum(key: string) {

@@ -63,6 +63,52 @@ impl From<AlbumRefDto> for pyxee_core::Album {
     }
 }
 
+/// A song, artist or album of a review and how often it was played; `track` is the song, or the artist's or album's
+/// most played song (its cover, and the way to find it).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct RankedDto {
+    pub name: String,
+    pub track: TrackDto,
+    #[ts(type = "number")]
+    pub plays: usize,
+}
+
+/// Plays and listening time in one stretch of a review (a month).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct StretchDto {
+    #[ts(type = "number")]
+    pub plays: usize,
+    /// Each play counted as the whole song.
+    #[ts(type = "number")]
+    pub listened_ms: u64,
+}
+
+/// "Your year in music": what the history says about a span of time, worked out on this device.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ReviewDto {
+    #[ts(type = "number")]
+    pub plays: usize,
+    #[ts(type = "number")]
+    pub listened_ms: u64,
+    /// Different songs played.
+    #[ts(type = "number")]
+    pub songs: usize,
+    pub top_songs: Vec<RankedDto>,
+    pub top_artists: Vec<RankedDto>,
+    pub top_albums: Vec<RankedDto>,
+    /// One per stretch between two of the bounds asked for.
+    pub stretches: Vec<StretchDto>,
+    /// The first play the history holds at all (ms since 1970).
+    #[ts(type = "number | null")]
+    pub first_play: Option<i64>,
+}
+
 /// One of the lists made from the listener's own listening (Library -> Playlists).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]

@@ -33,6 +33,7 @@ import type { NoticeDto } from './bindings/NoticeDto';
 import type { QualityDto } from './bindings/QualityDto';
 import type { ShapeDto } from './bindings/ShapeDto';
 import type { SmartListDto } from './bindings/SmartListDto';
+import type { ReviewDto } from './bindings/ReviewDto';
 import type { HomeDto } from './bindings/HomeDto';
 import type { LibrarySnapshotDto } from './bindings/LibrarySnapshotDto';
 import type { PlaylistDto } from './bindings/PlaylistDto';
@@ -88,6 +89,8 @@ export interface LibraryBackend {
   homeGet(): Promise<HomeDto>;
   /** Library's lists made from the listener's own listening, worked out on this device (most played, recently added, ...). */
   smartListsGet(): Promise<SmartListDto[]>;
+  /** "Your year in music": the history between the first and last of `bounds` (ascending ms), with each stretch's plays. */
+  reviewGet(bounds: number[]): Promise<ReviewDto>;
   /** Songs similar to `key` (for Explore). Rejects with a `SearchErrorDto` like `search` does. */
   relatedGet(key: string, count: number): Promise<TrackDto[]>;
   /** The genres and moods of YouTube Music's "Moods & genres" page. Rejects with a `SearchErrorDto`. */
@@ -389,6 +392,7 @@ export async function tauriBackend(): Promise<Backend> {
     historyRestore: (items) => invoke<void>('history_restore', { items }),
     homeGet: () => invoke<HomeDto>('home_get'),
     smartListsGet: () => invoke<SmartListDto[]>('smart_lists_get'),
+    reviewGet: (bounds) => invoke<ReviewDto>('review_get', { bounds }),
     relatedGet: (key, count) => invoke<TrackDto[]>('related_get', { key, count }),
     genresGet: () => invoke<GenreDto[]>('genres_get'),
     genreGet: (params) => invoke<ExploreShelfDto[]>('genre_get', { params }),

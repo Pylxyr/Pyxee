@@ -3,13 +3,15 @@
 
 use crate::dto::{
     AddResultDto, HistoryItemDto, HomeDto, LibrarySnapshotDto, PlaylistDto, PlaylistEntryDto,
-    PlaylistSnapshotDto, PlaylistSummaryDto, RemovedEntryDto, SmartListDto, SmartListIdDto,
-    TrackDto,
+    PlaylistSnapshotDto, PlaylistSummaryDto, RankedDto, RemovedEntryDto, ReviewDto, SmartListDto,
+    SmartListIdDto, StretchDto, TrackDto,
 };
 use pyxee_core::Track;
 use pyxee_library::{HistoryItem, Library, PlaylistEntry, PlaylistSnapshot, RemovedEntry};
 
 const HOME_ITEMS: usize = 12;
+/// The most bounds a review takes (a year by weeks is 53 stretches).
+const REVIEW_BOUNDS_MAX: usize = 400;
 
 pub struct LibraryService {
     lib: Library,
@@ -320,6 +322,40 @@ impl LibraryService {
         self.changed(r)
     }
 
+    /// The history between the first and last of `bounds` (ascending, at most [`REVIEW_BOUNDS_MAX`]), by stretch.
+    pub fn review(&self, bounds: &[i64]) -> Res<ReviewDto> {
+        if bounds.len() > REVIEW_BOUNDS_MAX || bounds.windows(2).any(|w| w[0] >= w[1]) {
+            return Err("A review needs its dates in order.".into());
+        }
+        let r = self.lib.review(bounds).map_err(err)?;
+        let ranked = |v: &[pyxee_library::Ranked]| {
+            v.iter()
+                .map(|x| RankedDto {
+                    name: x.name.clone(),
+                    track: track(&x.track),
+                    plays: x.plays,
+                })
+                .collect()
+        };
+        Ok(ReviewDto {
+            plays: r.plays,
+            listened_ms: r.listened_ms,
+            songs: r.songs,
+            top_songs: ranked(&r.top_songs),
+            top_artists: ranked(&r.top_artists),
+            top_albums: ranked(&r.top_albums),
+            stretches: r
+                .stretches
+                .iter()
+                .map(|s| StretchDto {
+                    plays: s.plays,
+                    listened_ms: s.listened_ms,
+                })
+                .collect(),
+            first_play: r.first_play,
+        })
+    }
+
     /// Every list made from the listener's own listening, in the order Library shows them.
     pub fn smart_lists(&self, now: i64) -> Res<Vec<SmartListDto>> {
         use pyxee_library::SmartList;
@@ -439,6 +475,16 @@ mod tests {
             .map(|e| e.track.key)
             .collect();
         assert_eq!(keys, ["yt:a", "yt:b", "yt:c"]);
+    }
+
+    #[test]
+    fn a_review_wants_its_dates_in_order() {
+        let s = svc();
+        assert!(s.review(&[3, 2]).is_err());
+        assert!(s.review(&[1, 1]).is_err());
+        assert!(s.review(&vec![0; 401]).is_err());
+        let r = s.review(&[1, 2, 3]).unwrap();
+        assert_eq!((r.plays, r.stretches.len(), r.first_play), (0, 2, None));
     }
 
     #[test]

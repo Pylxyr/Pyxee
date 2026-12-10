@@ -4,7 +4,7 @@
 
 use pyxee_core::{Album, Track};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use thiserror::Error;
 
@@ -107,6 +107,42 @@ pub struct HomeData {
     pub recent: Vec<Track>,
     pub liked_count: usize,
 }
+
+/// A song, artist or album of a [`Review`] and how often it was played; `track` is the song itself, or for an artist or
+/// an album its most played song (its cover, and a way to find it).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ranked {
+    pub name: String,
+    pub track: Track,
+    pub plays: usize,
+}
+
+/// Plays and listening time in one stretch of a [`Review`] (a month).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Stretch {
+    pub plays: usize,
+    /// The plays' lengths added up: each play counts as the whole song (the history keeps no more than that it was played).
+    pub listened_ms: u64,
+}
+
+/// What the history says about a span of time ("Your year in music"), worked out on this device.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Review {
+    pub plays: usize,
+    pub listened_ms: u64,
+    /// Different songs played.
+    pub songs: usize,
+    pub top_songs: Vec<Ranked>,
+    pub top_artists: Vec<Ranked>,
+    pub top_albums: Vec<Ranked>,
+    /// One entry per stretch between two of the bounds asked for.
+    pub stretches: Vec<Stretch>,
+    /// The first play the history holds at all (ms since 1970), so the years before it are not offered.
+    pub first_play: Option<i64>,
+}
+
+/// How many songs, artists and albums a [`Review`] ranks.
+pub const REVIEW_TOP: usize = 10;
 
 /// A list made from the listener's own library and history, on this device (Library -> Playlists, "Made from your
 /// listening"). Nothing is stored for them: they are read again whenever they are shown.
@@ -267,6 +303,42 @@ fn playlist_len(tx: &Transaction<'_>, id: i64) -> rusqlite::Result<usize> {
         |r| r.get::<_, i64>(0),
     )
     .map(|n| n as usize)
+}
+
+/// The [`REVIEW_TOP`] most played of whatever `group` puts songs under (a key and the name shown), each with its most
+/// played song. Ties keep the order the groups were first heard in.
+fn rank(
+    songs: &[(Track, usize)],
+    group: impl Fn(&Track) -> Option<(String, String)>,
+) -> Vec<Ranked> {
+    // Each group, and how often its most played song was played.
+    let mut groups: Vec<(Ranked, usize)> = Vec::new();
+    let mut at: HashMap<String, usize> = HashMap::new();
+    for (track, plays) in songs {
+        let Some((key, name)) = group(track) else {
+            continue;
+        };
+        if let Some(&i) = at.get(&key) {
+            let (r, best) = &mut groups[i];
+            r.plays += plays;
+            if plays > best {
+                *best = *plays;
+                r.track = track.clone();
+            }
+        } else {
+            at.insert(key, groups.len());
+            let r = Ranked {
+                name,
+                track: track.clone(),
+                plays: *plays,
+            };
+            groups.push((r, *plays));
+        }
+    }
+    let mut ranked: Vec<Ranked> = groups.into_iter().map(|(r, _)| r).collect();
+    ranked.sort_by_key(|r| std::cmp::Reverse(r.plays));
+    ranked.truncate(REVIEW_TOP);
+    ranked
 }
 
 /// Inserts an entry at `position` (the caller makes room) and returns its id: `entry_id` when one is asked for and free
@@ -835,6 +907,73 @@ impl Library {
         let mut st = self.conn.prepare(&sql)?;
         let rows = st.query_map([limit as i64], |r| track_from_row(r, 0))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The history between the first and the last of `bounds` (ms since 1970, ascending; the caller picks them, so a year
+    /// and its months are the listener's own, in their time zone), with plays and time for each stretch between two
+    /// bounds. Artists are told apart without regard to case; songs without a known artist rank no artist, and songs
+    /// without an album no album.
+    pub fn review(&self, bounds: &[i64]) -> Result<Review> {
+        let (Some(&from), Some(&to)) = (bounds.first(), bounds.last()) else {
+            return Ok(Review::default());
+        };
+        let first_play = self
+            .conn
+            .query_row("SELECT MIN(played_at) FROM history", [], |r| r.get(0))?;
+        let sql = format!(
+            "SELECT {TRACK_COLS}, h.played_at FROM history h JOIN tracks t ON t.key = h.track_key
+             WHERE h.played_at >= ?1 AND h.played_at < ?2 ORDER BY h.played_at"
+        );
+        let mut st = self.conn.prepare(&sql)?;
+        let rows = st.query_map([from, to], |r| {
+            Ok((track_from_row(r, 0)?, r.get::<_, i64>(TRACK_COL_COUNT)?))
+        })?;
+        let mut review = Review {
+            first_play,
+            stretches: vec![Stretch::default(); bounds.len().saturating_sub(1)],
+            ..Review::default()
+        };
+        // Per song: the song and its plays, in the order first heard (so ties rank the earlier one first).
+        let mut songs: Vec<(Track, usize)> = Vec::new();
+        let mut at: HashMap<String, usize> = HashMap::new();
+        for row in rows {
+            let (track, played_at) = row?;
+            let length = track.duration_ms.unwrap_or(0);
+            review.plays += 1;
+            review.listened_ms += length;
+            // The stretch this play falls in: the last bound at or before it.
+            let i = bounds
+                .partition_point(|b| *b <= played_at)
+                .saturating_sub(1);
+            if let Some(s) = review.stretches.get_mut(i) {
+                s.plays += 1;
+                s.listened_ms += length;
+            }
+            if let Some(&i) = at.get(&track.key) {
+                songs[i].1 += 1;
+            } else {
+                at.insert(track.key.clone(), songs.len());
+                songs.push((track, 1));
+            }
+        }
+        review.songs = songs.len();
+        review.top_artists = rank(&songs, |t| {
+            let a = t.artist.trim();
+            (t.artist_known() && !a.is_empty()).then(|| (a.to_lowercase(), a.to_string()))
+        });
+        review.top_albums = rank(&songs, |t| {
+            let album = t.album.as_ref().filter(|a| !a.title.trim().is_empty())?;
+            let key = album.id.clone().unwrap_or_else(|| {
+                format!(
+                    "{}\u{1f}{}",
+                    album.title.trim().to_lowercase(),
+                    t.artist.trim().to_lowercase()
+                )
+            });
+            Some((key, album.title.trim().to_string()))
+        });
+        review.top_songs = rank(&songs, |t| Some((t.key.clone(), t.title.clone())));
+        Ok(review)
     }
 
     /// The songs of a [`SmartList`] as of `now` (ms since 1970), at most [`SMART_LIST_MAX`].

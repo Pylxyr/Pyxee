@@ -9,6 +9,8 @@ import type { AddResultDto } from './bindings/AddResultDto';
 import type { HistoryItemDto } from './bindings/HistoryItemDto';
 import type { HomeDto } from './bindings/HomeDto';
 import type { SmartListDto } from './bindings/SmartListDto';
+import type { RankedDto } from './bindings/RankedDto';
+import type { ReviewDto } from './bindings/ReviewDto';
 import type { LibrarySnapshotDto } from './bindings/LibrarySnapshotDto';
 import type { AudioCacheDto } from './bindings/AudioCacheDto';
 import type { LocalLibraryDto } from './bindings/LocalLibraryDto';
@@ -366,6 +368,47 @@ export class MockLibrary implements LibraryBackend {
       { id: 'forgotten', tracks: byPlays((p) => p.n >= 3 && p.last < now - 182 * 86_400_000) },
     ];
     return clone(lists.map((l) => ({ ...l, tracks: l.tracks.slice(0, 100) })));
+  }
+  /** The review by the rules of `Library::review`: the same grouping, ranking and ties. */
+  async reviewGet(bounds: number[]): Promise<ReviewDto> {
+    const from = bounds[0] ?? 0, to = bounds.at(-1) ?? 0;
+    const inSpan = this.#history.filter((h) => h.playedAt >= from && h.playedAt < to).sort((a, b) => a.playedAt - b.playedAt);
+    const stretches = bounds.slice(1).map(() => ({ plays: 0, listenedMs: 0 }));
+    const songs = new Map<string, { track: TrackDto; plays: number }>();
+    let listenedMs = 0;
+    for (const h of inSpan) {
+      const ms = h.track.durationMs ?? 0;
+      listenedMs += ms;
+      const s = stretches[bounds.filter((b) => b <= h.playedAt).length - 1];
+      if (s) { s.plays++; s.listenedMs += ms; }
+      const song = songs.get(h.track.key) ?? songs.set(h.track.key, { track: h.track, plays: 0 }).get(h.track.key)!;
+      song.plays++;
+    }
+    const rank = (group: (t: TrackDto) => [string, string] | null): RankedDto[] => {
+      const groups = new Map<string, RankedDto & { best: number }>();
+      for (const { track, plays } of songs.values()) {
+        const g = group(track);
+        if (!g) continue;
+        const r = groups.get(g[0]);
+        if (!r) groups.set(g[0], { name: g[1], track, plays, best: plays });
+        else {
+          r.plays += plays;
+          if (plays > r.best) { r.best = plays; r.track = track; }
+        }
+      }
+      return [...groups.values()].sort((a, b) => b.plays - a.plays).slice(0, 10).map(({ best: _, ...r }) => r);
+    };
+    const known = (a: string) => a.trim() !== '' && a.trim().toLowerCase() !== 'unknown artist';
+    return clone({
+      plays: inSpan.length,
+      listenedMs,
+      songs: songs.size,
+      topSongs: rank((t) => [t.key, t.title]),
+      topArtists: rank((t) => (known(t.artist) ? [t.artist.trim().toLowerCase(), t.artist.trim()] : null)),
+      topAlbums: rank((t) => (t.album?.title.trim() ? [t.album.id ?? `${t.album.title.trim().toLowerCase()}\u001f${t.artist.trim().toLowerCase()}`, t.album.title.trim()] : null)),
+      stretches,
+      firstPlay: this.#history.length ? Math.min(...this.#history.map((h) => h.playedAt)) : null,
+    });
   }
   async homeGet(): Promise<HomeDto> {
     const counts = new Map<string, { track: TrackDto; plays: number }>();

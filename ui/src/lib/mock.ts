@@ -118,6 +118,19 @@ export class MockBackend extends MockLibrary implements Backend {
       // Liked but not played lately: these fill "Tune in", which leaves out what "Recently played" already shows.
       for (const t of DEMO_TRACKS.slice(4, 8)) void this.setLiked(t, true);
     }
+    // `?year` gives it a year of plays, month by month, so "Your year in music" can be seen with something in it.
+    if (typeof location !== 'undefined' && /[?&]year\b/.test(location.search)) {
+      const now = new Date();
+      const plays = [];
+      for (let m = 0; m <= now.getMonth(); m++) {
+        const n = 4 + ((m * 7) % 11);
+        for (let k = 0; k < n; k++) {
+          const at = new Date(now.getFullYear(), m, 1 + (k % 27), 12).getTime();
+          if (at < now.getTime()) plays.push({ track: DEMO_TRACKS[(k * k + m) % DEMO_TRACKS.length]!, playedAt: at });
+        }
+      }
+      void this.historyRestore(plays);
+    }
   }
 
   /** A new listen begins (also when a repeated song starts over). */

@@ -4,7 +4,7 @@
 use crate::dto::{
     AddResultDto, ArtistDto, ChartsDto, CommandDto, ExploreShelfDto, FilterInfoDto, GenreDto,
     HistoryItemDto, HomeDto, LibrarySnapshotDto, LogInfoDto, PerfReportDto, PlayerStateDto,
-    PlaylistDto, PlaylistSnapshotDto, RemovedEntryDto, SearchErrorDto, SearchFilterDto,
+    PlaylistDto, PlaylistSnapshotDto, RemovedEntryDto, ReviewDto, SearchErrorDto, SearchFilterDto,
     SearchItemDto, SearchResponseDto, SmartListDto, TrackDto, VideoStreamDto, WindowInfoDto,
     state_dto,
 };
@@ -549,6 +549,12 @@ pub fn history_remove(app: AppHandle, key: String) -> Result<Vec<HistoryItemDto>
 #[tauri::command(async)]
 pub fn history_restore(app: AppHandle, items: Vec<HistoryItemDto>) -> Result<(), String> {
     with_library(&app, |l| l.restore_history(&items))
+}
+
+/// "Your year in music": the history between the first and last of `bounds`, with plays and time per stretch.
+#[tauri::command(async)]
+pub fn review_get(state: State<AppState>, bounds: Vec<i64>) -> Result<ReviewDto, String> {
+    read_library(&state, |l| l.review(&bounds))
 }
 
 /// Library's lists made from the listener's own listening (most played, recently added, ...).

@@ -208,6 +208,28 @@ describe('playlists', () => {
     expect(await screen.findByText('Every song you liked has been played.')).toBeTruthy();
   });
 
+  it('Your year in music, from History: what was played this year, its top song and the months as a table', async () => {
+    mock.recordPlay(PAPER);
+    mock.recordPlay(PAPER);
+    mock.recordPlay(NEON);
+    await openApp();
+    await go(/Library/);
+    await fireEvent.click(await screen.findByRole('tab', { name: 'History' }));
+    await fireEvent.click(await screen.findByRole('button', { name: 'Your year in music' }));
+    const year = new Date().getFullYear();
+    expect(await screen.findByRole('heading', { name: `Your ${year} in music` })).toBeTruthy();
+    const page = within(await screen.findByTestId('year-review'));
+    expect(page.getByText('Plays', { selector: 'dt' }).nextElementSibling?.textContent).toBe('3');
+    const top = page.getByRole('list', { name: `Your top songs of ${year}` });
+    expect(within(top).getAllByText(/^\d+ plays?$/).map((x) => x.textContent)).toEqual(['2 plays', '1 play']);
+    const thisMonth = new Intl.DateTimeFormat(undefined, { month: 'long' }).format(new Date());
+    const row = page.getByRole('rowheader', { name: thisMonth }).closest('tr')!;
+    expect(row.lastElementChild?.textContent).toBe('3');
+    // No year after this one; none before the first play.
+    expect((screen.getByRole('button', { name: 'The year after' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'The year before' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it('creating from the Library opens the new, empty playlist', async () => {
     await openApp();
     await go(/Library/);

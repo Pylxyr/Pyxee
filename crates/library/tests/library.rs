@@ -503,6 +503,74 @@ fn smart_lists_come_from_the_library_and_the_history() {
 }
 
 #[test]
+fn a_review_ranks_songs_artists_and_albums_and_counts_each_month() {
+    let mut l = lib();
+    let song = |n: &str, artist: &str, album: Option<&str>| {
+        let mut x = t(n);
+        x.artist = artist.into();
+        x.album = album.map(|a| Album {
+            title: a.into(),
+            id: None,
+        });
+        x
+    };
+    let a1 = song("a1", "Ann", Some("Blue"));
+    let a2 = song("a2", "ann", Some("Blue"));
+    let b1 = song("b1", "Bob", None);
+    let u1 = song("u1", "Unknown artist", Some("Ghost"));
+    // Bounds: three "months" of 10 days each, from day 10 to day 40.
+    let bounds = [10 * DAY, 20 * DAY, 30 * DAY, 40 * DAY];
+    l.record_play(&a1, 5 * DAY).unwrap(); // before the span
+    for (track, day) in [
+        (&b1, 11),
+        (&a1, 12),
+        (&a2, 13),
+        (&a2, 21),
+        (&a2, 22),
+        (&u1, 35),
+    ] {
+        l.record_play(track, day * DAY).unwrap();
+    }
+    l.record_play(&b1, 40 * DAY).unwrap(); // the end is not in it
+    let r = l.review(&bounds).unwrap();
+    assert_eq!((r.plays, r.songs, r.listened_ms), (6, 4, 6 * 200_000));
+    assert_eq!(r.first_play, Some(5 * DAY));
+    let months: Vec<usize> = r.stretches.iter().map(|s| s.plays).collect();
+    assert_eq!(months, [3, 2, 1]);
+    let ranked = |v: &[pyxee_library::Ranked]| -> Vec<(String, usize, String)> {
+        v.iter()
+            .map(|x| (x.name.clone(), x.plays, x.track.key.clone()))
+            .collect()
+    };
+    assert_eq!(
+        ranked(&r.top_songs),
+        [
+            ("Title a2".into(), 3, "yt:a2".into()),
+            ("Title b1".into(), 1, "yt:b1".into()),
+            ("Title a1".into(), 1, "yt:a1".into()),
+            ("Title u1".into(), 1, "yt:u1".into()),
+        ]
+    );
+    // "Ann" and "ann" are one artist, shown as first heard, with her most played song; an unknown artist ranks nowhere.
+    assert_eq!(
+        ranked(&r.top_artists),
+        [
+            ("Ann".into(), 4, "yt:a2".into()),
+            ("Bob".into(), 1, "yt:b1".into())
+        ]
+    );
+    // An album is the same title by the same artist; a song with no album is in none.
+    assert_eq!(
+        ranked(&r.top_albums),
+        [
+            ("Blue".into(), 4, "yt:a2".into()),
+            ("Ghost".into(), 1, "yt:u1".into())
+        ]
+    );
+    assert_eq!(l.review(&[]).unwrap(), pyxee_library::Review::default());
+}
+
+#[test]
 fn quick_picks_favour_often_played_and_liked_songs_and_ignore_the_rest() {
     let mut l = lib();
     let now = 100 * DAY;

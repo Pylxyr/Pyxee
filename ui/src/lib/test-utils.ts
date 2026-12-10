@@ -26,6 +26,7 @@ export const noLibrary: LibraryBackend = {
   historyRestore: async () => {},
   homeGet: async () => ({ quickPicks: [], recent: [], likedCount: 0 }),
   smartListsGet: async () => [],
+  reviewGet: async () => ({ plays: 0, listenedMs: 0, songs: 0, topSongs: [], topArtists: [], topAlbums: [], stretches: [], firstPlay: null }),
   relatedGet: async () => [],
   genresGet: async () => [],
   genreGet: async () => [],

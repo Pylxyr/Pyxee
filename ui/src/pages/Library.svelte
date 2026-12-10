@@ -204,6 +204,7 @@
     {:else}
       <div class="toolbar">
         <span class="muted">{count(library.snapshot.historyCount, 'play')}</span>
+        <Button onclick={() => nav.openYear(new Date().getFullYear())}><Icon name="chart" size={16} />Your year in music</Button>
         <Button class="ml-auto" onclick={refreshCovers} disabled={refreshingCovers} aria-busy={refreshingCovers} title="Give every saved song the cover of the artist's own release, and find its album">{refreshingCovers ? 'Refreshing covers…' : 'Refresh covers'}</Button>
         <Button onclick={clearHistory}>Clear history</Button>
       </div>
