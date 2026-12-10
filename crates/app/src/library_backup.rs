@@ -190,7 +190,10 @@ fn read_backup(path: &Path) -> Result<Backup, String> {
     if text.len() as u64 > MAX_BACKUP_BYTES {
         return Err("That file is too big to be a backup of a Pyxee library.".into());
     }
-    Backup::from_json(&text).map_err(|e| e.to_string())
+    let mut backup = Backup::from_json(&text).map_err(|e| e.to_string())?;
+    // The file may come from anyone: only covers Pyxee would have fetched itself are kept.
+    backup.tidy(|url| pyxee_sources::is_cover_host(url) || pyxee_sources::local::is_cover_url(url));
+    Ok(backup)
 }
 
 #[cfg(test)]

@@ -88,7 +88,12 @@ impl Media {
             title: Some(&t.title),
             artist: Some(&t.artist),
             album: None,
-            cover_url: t.thumbnail.as_deref(),
+            // The system fetches this address itself (Windows would follow a `file://` or network path), so only a
+            // cover on `YouTube`'s or Google's image hosts goes out; a local cover is Pyxee's own address, useless there.
+            cover_url: t
+                .thumbnail
+                .as_deref()
+                .filter(|u| pyxee_sources::is_cover_host(u)),
             duration: self.duration,
         });
         if let Err(e) = r {

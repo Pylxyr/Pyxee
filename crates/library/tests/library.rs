@@ -1113,6 +1113,46 @@ fn a_backup_that_does_not_hold_together_changes_nothing() {
 }
 
 #[test]
+fn a_backup_from_a_file_keeps_only_what_can_be_trusted() {
+    let mut backup = filled().backup(1).unwrap();
+    let good = "https://i.ytimg.com/vi/a/hqdefault.jpg";
+    backup.tracks[0].thumbnail = Some(good.into());
+    backup.tracks[1].thumbnail = Some("file://evil-host/share/x.jpg".into());
+    backup.tracks[2].title = "x".repeat(5000);
+    if let Some(album) = backup.tracks.iter_mut().find_map(|t| t.album.as_mut()) {
+        album.id = Some("MPREb_ok\"/../x".into());
+    }
+    backup.saved_releases[0].thumbnail = Some("javascript:alert(1)".into());
+    let mut odd = backup.saved_releases[0].clone();
+    odd.id = "../../etc".into();
+    backup.saved_releases.push(odd);
+
+    backup.tidy(|u| u.starts_with("https://i.ytimg.com/"));
+
+    assert_eq!(backup.tracks[0].thumbnail.as_deref(), Some(good));
+    assert_eq!(backup.tracks[1].thumbnail, None);
+    assert_eq!(backup.tracks[2].title.chars().count(), 300);
+    let album = backup.tracks.iter().find_map(|t| t.album.as_ref()).unwrap();
+    assert_eq!(album.title, "OK Computer");
+    assert_eq!(album.id, None);
+    assert_eq!(backup.saved_releases.len(), 1);
+    assert_eq!(backup.saved_releases[0].thumbnail, None);
+}
+
+#[test]
+fn a_backup_with_a_key_too_long_to_be_one_changes_nothing() {
+    let mut l = filled();
+    let before = l.backup(1).unwrap();
+    let mut bad = before.clone();
+    bad.tracks[0].key = format!("file:/{}", "a".repeat(5000));
+    assert!(matches!(
+        l.restore(&bad),
+        Err(LibraryError::InvalidBackup(_))
+    ));
+    assert_eq!(l.backup(1).unwrap(), before);
+}
+
+#[test]
 fn only_a_backup_of_a_library_this_pyxee_can_read_is_read() {
     let words = |text: &str| {
         pyxee_library::Backup::from_json(text)

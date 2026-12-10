@@ -15,6 +15,19 @@ use rusqlite::params;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
+/// The longest song key a backup may hold: a `YouTube` key is a few bytes, a file key is a path.
+const MAX_KEY_BYTES: usize = 4096;
+
+/// Whether `id` is a plain `YouTube` id (a release `MPREb_...`, a playlist `PL...`, `OLAK5uy_...`): letters, digits,
+/// `-` and `_`, and not too long.
+fn plain_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 100
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
 /// What the file says it is.
 pub const BACKUP_KIND: &str = "pyxee-library";
 /// The version of the file's layout this build writes and reads (a later one is refused, never half read).
@@ -135,12 +148,47 @@ impl Backup {
         })
     }
 
+    /// Makes a backup read from a file safe to keep, whoever wrote the file: text is cut to the lengths the library
+    /// keeps, a picture address `is_cover` does not accept is dropped (the cover is filled in again when the song
+    /// plays), and so is an album or saved release whose id is not a plain `YouTube` id. What would not hold together is
+    /// left for `restore` to refuse.
+    pub fn tidy(&mut self, is_cover: impl Fn(&str) -> bool) {
+        let cut = |t: &mut String| {
+            if t.chars().count() > RELEASE_TEXT_MAX {
+                *t = t.chars().take(RELEASE_TEXT_MAX).collect();
+            }
+        };
+        let picture = |t: &mut Option<String>| {
+            if t.as_deref().is_some_and(|u| !is_cover(u)) {
+                *t = None;
+            }
+        };
+        for t in &mut self.tracks {
+            cut(&mut t.title);
+            cut(&mut t.artist);
+            picture(&mut t.thumbnail);
+            if let Some(album) = &mut t.album {
+                cut(&mut album.title);
+                if album.id.as_deref().is_some_and(|id| !plain_id(id)) {
+                    album.id = None;
+                }
+            }
+        }
+        self.saved_releases.retain(|r| plain_id(r.id.trim()));
+        for r in &mut self.saved_releases {
+            picture(&mut r.thumbnail);
+        }
+    }
+
     /// Whether every part holds together; the first thing wrong, said plainly.
     fn check(&self) -> std::result::Result<(), String> {
         let mut keys = HashSet::new();
         for t in &self.tracks {
             if t.key.trim().is_empty() || t.title.trim().is_empty() {
                 return Err("a song in it has no key or title".into());
+            }
+            if t.key.len() > MAX_KEY_BYTES {
+                return Err("a song in it has a key too long to be one".into());
             }
             keys.insert(t.key.as_str());
         }

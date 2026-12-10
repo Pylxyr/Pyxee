@@ -41,8 +41,14 @@ pub fn open_folder(dir: &std::path::Path) -> Result<(), String> {
 
 /// Opens the address in the default browser. On Windows that is the shell's own address handler, started directly
 /// (no `cmd`, so the `&` in the address is safe); `explorer <address>` can open a File Explorer window instead.
+///
+/// Only a plain `https://` address is opened: the handlers also run programs and open files and network paths, so
+/// nothing else may reach them, whoever made the address.
 #[cfg(desktop)]
 pub fn open_url(url: &str) -> Result<(), String> {
+    if !is_web_address(url) {
+        return Err("Pyxee only opens web addresses.".into());
+    }
     let mut command = if cfg!(windows) {
         let mut c = Command::new("rundll32");
         c.arg("url.dll,FileProtocolHandler");
@@ -57,5 +63,59 @@ pub fn open_url(url: &str) -> Result<(), String> {
 /// Opens the address in the browser the listener chose on the phone.
 #[cfg(mobile)]
 pub fn open_url(url: &str) -> Result<(), String> {
+    if !is_web_address(url) {
+        return Err("Pyxee only opens web addresses.".into());
+    }
     crate::shell::android::open_url(url)
+}
+
+/// Whether `url` is a plain `https://` address: a host made of letters, digits, `.` and `-`, and no spaces, quotes or
+/// control characters anywhere that a shell or handler could read as something more.
+fn is_web_address(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix("https://") else {
+        return false;
+    };
+    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+    url.len() <= 4096
+        && !host.is_empty()
+        && host
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
+        && url.chars().all(|c| {
+            c.is_ascii_graphic()
+                && !matches!(c, '"' | '\\' | '<' | '>' | '`' | '^' | '|' | '{' | '}')
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_web_address;
+
+    #[test]
+    fn only_plain_web_addresses_are_opened() {
+        assert!(is_web_address(
+            "https://github.com/Pylxyr/Pyxee/releases/latest"
+        ));
+        assert!(is_web_address(
+            "https://www.last.fm/api/auth/?api_key=abc&token=a%20b"
+        ));
+        assert!(is_web_address(
+            "https://accounts.spotify.com/authorize?client_id=x&redirect_uri=http%3A%2F%2F127.0.0.1%3A1%2Fcb"
+        ));
+        for bad in [
+            "http://example.com",
+            "file:///C:/Windows/System32/calc.exe",
+            "C:\\Windows\\System32\\calc.exe",
+            "\\\\host\\share\\x.exe",
+            "javascript:alert(1)",
+            "https://",
+            "https://user@host.com/",
+            "https://host.com/a b",
+            "https://host.com/\"x",
+            "https://host.com/\n",
+            "--help",
+        ] {
+            assert!(!is_web_address(bad), "{bad}");
+        }
+    }
 }
