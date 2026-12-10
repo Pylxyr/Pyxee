@@ -109,6 +109,8 @@ fun HomeScreen(onDrawn: () -> Unit) {
     }
     (home as? Loadable.Ready)?.value?.let { h ->
       val artists = yourArtists(h.recent + h.quickPicks)
+      // Artists of one song share its seed, and so its mix: show that mix once (and keep the list's keys unique).
+      val mixes = artists.distinctBy { it.seed.key }
       if (h.quickPicks.isNotEmpty()) {
         item(key = "picks:title", contentType = "section") { SectionTitle("Quick picks") }
         item(key = "picks", contentType = "picks") { QuickPicks(h.quickPicks, ::outOfPicks) }
@@ -117,7 +119,7 @@ fun HomeScreen(onDrawn: () -> Unit) {
         item(key = "artists:title", contentType = "section") { SectionTitle("Your artists") }
         item(key = "artists", contentType = "artists") { ArtistRow(artists) }
       }
-      artists.firstOrNull()?.let { a -> item(key = "mix:" + a.seed.key, contentType = "mix") { MixShelf(a) } }
+      mixes.firstOrNull()?.let { a -> item(key = "mix:" + a.seed.key, contentType = "mix") { MixShelf(a) } }
       if (h.recent.isNotEmpty()) {
         item(key = "recent:title", contentType = "section") { SectionTitle("Played lately") }
         item(key = "recent", contentType = "shelf") {
@@ -126,7 +128,7 @@ fun HomeScreen(onDrawn: () -> Unit) {
           }
         }
       }
-      artists.drop(1).take(2).forEach { a -> item(key = "mix:" + a.seed.key, contentType = "mix") { MixShelf(a) } }
+      mixes.drop(1).take(2).forEach { a -> item(key = "mix:" + a.seed.key, contentType = "mix") { MixShelf(a) } }
     }
   }
 }
