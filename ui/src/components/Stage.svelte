@@ -3,7 +3,6 @@
   import { veilOf } from '$lib/revealed.svelte';
   import { player, describeFailure } from '$lib/player.svelte';
   import { nav } from '$lib/nav.svelte';
-  import { thisDevice } from '$lib/platform.svelte';
   import { openByDrag } from '$lib/sheet';
   import { artistOf, formatTime, titleOf } from '$lib/format';
   import { flipList } from '$lib/flip';
@@ -25,11 +24,8 @@
   import PlayingMark from './PlayingMark.svelte';
   import LyricsPanel from './LyricsPanel.svelte';
   import { needle } from '$lib/needle';
-  import { library } from '$lib/library.svelte';
   import { shellSettings } from '$lib/shell.svelte';
-  import { about } from '$lib/about.svelte';
-  import { goToArtist } from '$lib/actions';
-  import { isLocalKey } from '$lib/keys';
+  import ArtistAbout from './ArtistAbout.svelte';
 
   // The player of a wide window, in two parts that the shell places on its grid: the deck along the bottom (what is
   // playing, the transport, and a seek line that runs the full width of the window), and from 1440 px the queue lane
@@ -53,7 +49,6 @@
   }
   const entry = $derived(player.shown);
 
-  // The panel's few lines about the artist: asked for while the panel shows a YouTube song (see about.svelte.ts).
   // The panel's tabs: the queue, the song's lyrics, and a few lines about the artist.
   type LaneTab = 'queue' | 'lyrics' | 'about';
   let laneTab = $state<LaneTab>('queue');
@@ -69,18 +64,6 @@
     e.preventDefault();
     laneTab = LANE_TABS[(i + step + LANE_TABS.length) % LANE_TABS.length]!.id;
     queueMicrotask(() => document.getElementById(`lane-tab-${laneTab}`)?.focus());
-  }
-  // The artist's About is asked for only while that tab shows (see about.svelte.ts).
-  $effect(() => {
-    const t = queueShown && laneTab === 'about' ? (entry?.track ?? null) : null;
-    about.follow(library.backend, t);
-  });
-  const aboutNow = $derived(entry && about.current?.name === entry.track.artist.trim() ? about.current : null);
-  function openArtist() {
-    if (!entry) return;
-    nav.queueDrawer = false;
-    if (aboutNow?.id) nav.openArtist(aboutNow.name, aboutNow.id);
-    else void goToArtist(entry.track.artist);
   }
 
   // The output devices, for the switch on the deck: asked for when the deck appears and again when the list is opened
@@ -185,18 +168,7 @@
           <div class="lane-lyrics face-in"><LyricsPanel active /></div>
         {:else}
           <div class="lane-about face-in" data-scroll>
-            <p class="lane-about-name" dir="auto">{artistOf(entry.track)}</p>
-            {#if isLocalKey(entry.track.key)}
-              <p class="lane-about-text">A song from {thisDevice()}: there is nothing to look up about it.</p>
-            {:else if aboutNow?.about}
-              <p class="lane-about-text" dir="auto">{aboutNow.about}</p>
-              <button class="btn-link" onclick={openArtist}>Go to {aboutNow.name}</button>
-            {:else if aboutNow}
-              <p class="lane-about-text">YouTube Music has nothing written about this artist.</p>
-              <button class="btn-link" onclick={openArtist}>Go to the artist</button>
-            {:else}
-              <p class="lane-about-text muted">Looking up the artist…</p>
-            {/if}
+            <ArtistAbout track={entry.track} onopen={() => (nav.queueDrawer = false)} />
           </div>
         {/if}
       {/key}

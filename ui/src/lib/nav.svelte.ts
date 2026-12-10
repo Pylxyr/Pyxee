@@ -15,7 +15,7 @@ export interface NamePrompt {
   /** Rejects with a sentence to show under the field; resolving closes the prompt. */
   run: (name: string) => Promise<void>;
 }
-export type NowPlayingTab = 'upnext' | 'lyrics' | 'related';
+export type NowPlayingTab = 'upnext' | 'lyrics' | 'about';
 /** The categories of the Settings panel, in the order the side list shows them. */
 export type SettingsTab = 'appearance' | 'layout' | 'playback' | 'system' | 'connections' | 'library' | 'updates' | 'diagnostics';
 

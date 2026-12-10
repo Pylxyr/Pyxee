@@ -27,7 +27,7 @@
   import VideoBackdrop from './VideoBackdrop.svelte';
   import LyricsPanel from './LyricsPanel.svelte';
   import PlayButton from './PlayButton.svelte';
-  import RelatedPanel from './RelatedPanel.svelte';
+  import ArtistAbout from './ArtistAbout.svelte';
   import Seek from './Seek.svelte';
   import Segmented from './Segmented.svelte';
   import Thumb from './Thumb.svelte';
@@ -48,7 +48,7 @@
   const tabs: { id: NowPlayingTab; label: string }[] = [
     { id: 'upnext', label: 'Up next' },
     { id: 'lyrics', label: 'Lyrics' },
-    { id: 'related', label: 'Related' },
+    { id: 'about', label: 'About' },
   ];
   let drag = $state<{ id: number; from: number; to: number } | null>(null);
   let upNextEl = $state<HTMLElement>();
@@ -192,7 +192,7 @@
           {:else if nav.tab === 'lyrics'}
             <LyricsPanel active={nav.tab === 'lyrics'} />
           {:else}
-            <RelatedPanel active={nav.tab === 'related'} />
+            <div class="px-3 py-2"><ArtistAbout track={entry.track} large /></div>
           {/if}
         </div>
       </section>

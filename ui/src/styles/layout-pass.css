@@ -247,8 +247,10 @@
   white-space: nowrap;
 }
 @media (min-width: 1100px) {
+  /* The card grows with the window (a third of the page on a big screen), and everything in it with the card. */
   .queue-split {
-    grid-template-columns: minmax(0, 1fr) clamp(280px, 28%, 440px);
+    grid-template-columns: minmax(0, 1fr) clamp(280px, 32%, 620px);
+    gap: clamp(28px, 2.4vw, 48px);
     align-items: start;
   }
   .queue-now {
@@ -257,8 +259,9 @@
     display: flex;
     flex-direction: column;
     align-items: stretch;
-    gap: 14px;
-    padding: 18px;
+    gap: clamp(12px, 1.1vw, 22px);
+    padding: clamp(18px, 1.5vw, 30px);
+    container: queue-now / inline-size;
     border: 1px solid var(--rule);
     border-radius: var(--r-xl);
     background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 16%, var(--surface)), var(--surface) 60%);
@@ -266,7 +269,7 @@
   }
 }
 .queue-now-art {
-  width: min(100%, 44vh);
+  width: min(100%, 56vh);
   margin-inline: auto;
   aspect-ratio: 1;
   overflow: hidden;
@@ -301,6 +304,28 @@
 .queue-stats dd {
   margin: 0;
   font-weight: 650;
+}
+/* A wide card: a bigger title, roomier controls, and the three figures in one row. */
+@container queue-now (min-width: 420px) {
+  .queue-now-text .t-lead {
+    font-size: clamp(20px, 6cqi, 32px);
+    line-height: 1.2;
+  }
+  .queue-now-text .muted {
+    font-size: clamp(14px, 3.4cqi, 18px);
+  }
+  .queue-now-controls {
+    gap: clamp(6px, 3cqi, 20px);
+  }
+  .queue-stats {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .queue-stats dt {
+    font-size: 13px;
+  }
+  .queue-stats dd {
+    font-size: clamp(15px, 3.6cqi, 19px);
+  }
 }
 /* A mouse shows a row's move buttons when the row is pointed at or focused; touch always shows them. */
 @media (hover: hover) and (pointer: fine) {

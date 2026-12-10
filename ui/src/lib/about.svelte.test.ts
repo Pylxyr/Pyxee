@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Backend } from './backend';
-import { about } from './about.svelte';
+import { about, SETTLE_MS } from './about.svelte';
 
 function fakeBackend() {
   const asked: string[] = [];
@@ -15,42 +15,42 @@ function fakeBackend() {
 }
 const song = (artist: string, key = `yt:${artist}`) => ({ key, artist });
 
-describe('the Now playing panel\'s About text', () => {
-  beforeEach(() => vi.useFakeTimers());
-  afterEach(() => {
-    about.follow(null, null);
-    vi.useRealTimers();
+describe('the About tabs', () => {
+  beforeEach(() => {
+    about.reset();
+    vi.useFakeTimers();
   });
+  afterEach(() => vi.useRealTimers());
 
   it('asks for the artist a moment after the song changes, and only for the one that stays', async () => {
     const { backend, asked } = fakeBackend();
-    about.follow(backend, song('Skipped'));
-    about.follow(backend, song('Alma Vey'));
-    await vi.advanceTimersByTimeAsync(1000);
+    const stop = about.want(backend, song('Skipped'));
+    await vi.advanceTimersByTimeAsync(SETTLE_MS / 2);
+    stop();
+    about.want(backend, song('Alma Vey'));
+    await vi.advanceTimersByTimeAsync(SETTLE_MS + 100);
     expect(asked).toEqual(['Alma Vey']);
-    expect(about.current).toEqual({ name: 'Alma Vey', id: 'id-Alma Vey', about: 'About id-Alma Vey.' });
+    expect(about.of('Alma Vey')).toEqual({ name: 'Alma Vey', id: 'id-Alma Vey', about: 'About id-Alma Vey.' });
+    expect(about.of('Skipped')).toBeNull();
   });
 
-  it('asks once per artist, and nothing for a song on this PC or with the panel hidden', async () => {
+  it('asks once per artist, however many tabs want it, and nothing for a song on this device or without a backend', async () => {
     const { backend, asked } = fakeBackend();
-    about.follow(backend, song('Marlow'));
-    await vi.advanceTimersByTimeAsync(1000);
-    about.follow(backend, song('Nova Fen'));
-    await vi.advanceTimersByTimeAsync(1000);
-    about.follow(backend, song('Marlow', 'yt:other'));
-    await vi.advanceTimersByTimeAsync(0);
-    expect(about.current?.name).toBe('Marlow');
-    about.follow(backend, song('Lowtide', 'file:C:/Music/a.flac'));
-    about.follow(null, song('Harbor Lines'));
-    await vi.advanceTimersByTimeAsync(1000);
-    expect(asked).toEqual(['Marlow', 'Nova Fen']);
-    expect(about.current).toBeNull();
+    about.want(backend, song('Marlow'));
+    about.want(backend, song('Marlow', 'yt:other'));
+    await vi.advanceTimersByTimeAsync(SETTLE_MS + 100);
+    about.want(backend, song('Marlow'));
+    about.want(backend, song('Lowtide', 'file:C:/Music/a.flac'));
+    about.want(null, song('Harbor Lines'));
+    await vi.advanceTimersByTimeAsync(SETTLE_MS + 100);
+    expect(asked).toEqual(['Marlow']);
+    expect(about.of('Lowtide')).toBeNull();
   });
 
-  it('shows nothing for a name YouTube Music has no artist for', async () => {
+  it('knows when YouTube Music has no artist by that name', async () => {
     const { backend } = fakeBackend();
-    about.follow(backend, song('Nobody'));
-    await vi.advanceTimersByTimeAsync(1000);
-    expect(about.current).toEqual({ name: 'Nobody', id: null, about: null });
+    about.want(backend, song('Nobody'));
+    await vi.advanceTimersByTimeAsync(SETTLE_MS + 100);
+    expect(about.of('Nobody')).toEqual({ name: 'Nobody', id: null, about: null });
   });
 });

@@ -10,6 +10,7 @@ import { snackbar } from '$lib/snackbar.svelte';
 import { search } from '$lib/search.svelte';
 import { library } from '$lib/library.svelte';
 import { explore } from '$lib/explore.svelte';
+import { about } from '$lib/about.svelte';
 import { theme } from '$lib/theme.svelte';
 import { BUILTIN_THEMES } from '$lib/themes';
 
@@ -504,6 +505,20 @@ describe('Now Playing', () => {
     expect(within(screen.getByRole('tabpanel')).getByRole('region', { name: 'Lyrics' })).toBeTruthy();
     await fireEvent.click(screen.getByRole('tab', { name: 'Up next' }));
     expect(screen.getByRole('tabpanel').textContent).toContain('Paper Planes');
+  });
+
+  it('About tells about the artist of the song, in place of Related, and goes to their page', async () => {
+    about.reset();
+    await playing();
+    await fireEvent.click(screen.getByRole('button', { name: 'Open Now Playing' }));
+    expect(screen.queryByRole('tab', { name: 'Related' })).toBeNull();
+    await fireEvent.click(await screen.findByRole('tab', { name: 'About' }));
+    const panel = screen.getByRole('tabpanel');
+    expect(within(panel).getByTestId('artist-about').textContent).toContain(player.shown!.track.artist);
+    expect(await within(panel).findByText('A demo artist.', { exact: false }, { timeout: 3000 })).toBeTruthy();
+    await fireEvent.click(within(panel).getByRole('button', { name: /^Go to / }));
+    await waitFor(() => expect(nav.route).toBe('artist'));
+    await waitFor(() => expect(nav.nowPlayingOpen).toBe(false));
   });
 
   it('shuffle and repeat buttons reflect and change state', async () => {

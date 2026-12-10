@@ -25,7 +25,7 @@
 
 <section class="seed-shelf min-w-0" style:--seed={tone} data-tinted={tone ? '' : undefined}>
   <button class="seed-cover" aria-label="Start a radio from {titleOf(shelf.seed)}" onclick={() => void playWithRelated(shelf.seed)}>
-    <Thumb src={shelf.seed.thumbnail} seed={shelf.seed.key} size={120} fill rounded="r-md" />
+    <Thumb src={shelf.seed.thumbnail} seed={shelf.seed.key} size={176} fill rounded="r-md" />
     <span class="seed-radio" aria-hidden="true"><Icon name="radio" size={16} /></span>
   </button>
   <div class="seed-body min-w-0">
@@ -53,13 +53,23 @@
 </section>
 
 <style>
+  /* Each shelf its own band, apart from the one before; the seed's cover grows with the window, and the heading starts
+     level with the cover's top (no section gap above it inside the band). */
   .seed-shelf {
+    --seed-size: clamp(120px, 9vw, 176px);
     display: grid;
-    grid-template-columns: 120px minmax(0, 1fr);
-    gap: 20px;
+    grid-template-columns: var(--seed-size) minmax(0, 1fr);
+    gap: clamp(20px, 2vw, 32px);
     align-items: start;
-    padding: 16px;
+    margin-top: 40px;
+    padding: clamp(16px, 1.6vw, 28px);
     border-radius: var(--r-lg);
+  }
+  .seed-shelf + :global(.seed-shelf) {
+    margin-top: 24px;
+  }
+  .seed-body :global(.section-head) {
+    margin-top: 0;
   }
   .seed-shelf[data-tinted] {
     background: linear-gradient(100deg, color-mix(in oklab, var(--seed) 24%, transparent), transparent 72%);
@@ -67,9 +77,8 @@
   .seed-cover {
     position: relative;
     display: block;
-    width: 120px;
+    width: var(--seed-size);
     aspect-ratio: 1;
-    margin-top: 8px;
     border-radius: var(--r-md);
     box-shadow: 0 10px 28px -12px color-mix(in oklab, var(--seed, #000) 70%, transparent);
     transition: transform var(--dur-fast) var(--ease);
@@ -109,12 +118,10 @@
   /* A narrow page keeps the cover small and beside the heading rather than in a column of its own. */
   @media (max-width: 699px) {
     .seed-shelf {
-      grid-template-columns: 64px minmax(0, 1fr);
+      --seed-size: 64px;
       gap: 12px;
+      margin-top: 28px;
       padding: 12px;
-    }
-    .seed-cover {
-      width: 64px;
     }
     .seed-radio {
       width: 22px;

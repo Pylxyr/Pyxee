@@ -192,6 +192,21 @@
   line-height: 18px;
 }
 
+/* A chart that fills a given height (beside an artist's picture): every row the same share of it, the cover and rank
+   sized to the row. */
+.chart[data-fit] .chart-row {
+  height: var(--row-h);
+  grid-template-columns: calc(var(--rank) * 1.15) var(--art) minmax(0, 1fr) auto;
+  padding-block: 0;
+}
+.chart[data-fit] .chart-art {
+  width: var(--art);
+  height: var(--art);
+}
+.chart[data-fit] .chart-rank {
+  font-size: var(--rank);
+}
+
 /* A narrow column (a window docked beside other work): the cover beside the words, and the songs as rows. */
 @container home (max-width: 460px) {
   .hero {

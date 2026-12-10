@@ -13,7 +13,6 @@
   import { actionForKey } from '$lib/shortcuts';
   import { showNotice } from '$lib/actions';
   import { lyricsStore } from '$lib/lyrics.svelte';
-  import { relatedStore } from '$lib/related.svelte';
   import { sleep } from '$lib/sleep.svelte';
   import { eq } from '$lib/eq.svelte';
   import { tune } from '$lib/tune.svelte';
@@ -93,7 +92,6 @@
       library.init(backend);
       void local.init(backend).catch(() => {});
       lyricsStore.init(backend);
-      relatedStore.init(backend);
       void sleep.init(backend);
       if (__DEV_TOOLS__) void startPerfIfEnabled(backend);
       void initSeekMode(backend);
