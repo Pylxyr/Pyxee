@@ -260,6 +260,17 @@ impl LibraryService {
         self.changed(res)
     }
 
+    /// The whole library, for a backup file.
+    pub fn backup(&self, now: i64) -> Res<pyxee_library::Backup> {
+        self.lib.backup(now).map_err(err)
+    }
+
+    /// Replaces the whole library with a backup (all or nothing).
+    pub fn restore(&mut self, backup: &pyxee_library::Backup) -> Res<()> {
+        let r = self.lib.restore(backup).map_err(err);
+        self.changed(r)
+    }
+
     pub fn move_entry(&mut self, entry_id: i64, to: usize, now: i64) -> Res<()> {
         let r = self.lib.move_entry(entry_id, to, now).map_err(err);
         self.changed(r)

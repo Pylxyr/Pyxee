@@ -22,6 +22,7 @@ import type { PlaylistEntryDto } from './bindings/PlaylistEntryDto';
 import type { PlaylistSnapshotDto } from './bindings/PlaylistSnapshotDto';
 import type { RemovedEntryDto } from './bindings/RemovedEntryDto';
 import type { TrackDto } from './bindings/TrackDto';
+import type { BackupSummaryDto } from './bindings/BackupSummaryDto';
 import type { LibraryBackend } from './backend';
 import { albumGroups, type DeviceSong, type SavedSong } from './album-groups';
 
@@ -48,6 +49,9 @@ const MOCK_DEVICE: DeviceSong[] = MOCK_LOCAL.map((track) => ({
 }));
 
 interface Pl { id: number; name: string; createdAt: number; updatedAt: number; entries: PlaylistEntryDto[] }
+
+/** A backup file of the demo: the whole library as it was, and when. */
+export interface MockBackup { name: string; madeAt: number; liked: TrackDto[]; playlists: Pl[]; history: HistoryItemDto[]; releases: SavedReleaseDto[] }
 
 /** A title or name as the mock compares songs (`pyxee_core::recording`, in short): lower case, words only, no brackets. */
 const plain = (text: string): string =>
@@ -112,6 +116,67 @@ export class MockLibrary implements LibraryBackend {
     const s = this.#local();
     for (const cb of this.#localListeners) cb(clone(s));
     return s;
+  }
+
+  // ------------------------------------------------ backup (Settings > Library), as `library_backup.rs`
+  /** The backups made (the demo has no dialogs: each is kept here, by the name it was given). */
+  backups: MockBackup[] = [];
+  /** The file the next restore "chooses": the last backup made unless set; null is a closed dialog. */
+  restoreFile: MockBackup | null | undefined = undefined;
+  #pendingRestore: MockBackup | null = null;
+  #beforeRestore: MockBackup | null = null;
+
+  #backupNow(name: string): MockBackup {
+    return clone({ name, madeAt: this.#now(), liked: this.#liked, playlists: this.#playlists, history: this.#history, releases: this.#releases });
+  }
+  #summary(b: MockBackup): BackupSummaryDto {
+    return {
+      madeAt: b.madeAt,
+      likes: b.liked.length,
+      playlists: b.playlists.length,
+      playlistSongs: b.playlists.reduce((n, p) => n + p.entries.length, 0),
+      plays: b.history.length,
+      savedReleases: b.releases.length,
+    };
+  }
+  async libraryBackup(fileName: string): Promise<string | null> {
+    const b = this.#backupNow(`${fileName}.json`);
+    this.backups.push(b);
+    const s = this.#summary(b);
+    const n = (v: number, one: string) => `${v} ${v === 1 ? one : `${one}s`}`;
+    return `Backed up ${n(s.likes, 'like')}, ${n(s.playlists, 'playlist')} and ${n(s.plays, 'play')} to ${b.name}.`;
+  }
+  async libraryRestorePick(): Promise<BackupSummaryDto | null> {
+    const file = this.restoreFile === undefined ? (this.backups.at(-1) ?? null) : this.restoreFile;
+    this.#pendingRestore = clone(file);
+    return file ? this.#summary(file) : null;
+  }
+  async libraryRestoreCancel(): Promise<void> {
+    this.#pendingRestore = null;
+  }
+  async libraryRestoreApply(): Promise<BackupSummaryDto> {
+    const b = this.#pendingRestore;
+    if (!b) throw 'Choose a backup to restore first.';
+    this.#pendingRestore = null;
+    this.#beforeRestore = this.#backupNow('library-before-restore.json');
+    this.#replace(b);
+    return this.#summary(b);
+  }
+  async libraryRestoreUndo(): Promise<void> {
+    const b = this.#beforeRestore;
+    if (!b) throw 'There is no restore to undo.';
+    this.#beforeRestore = null;
+    this.#replace(b);
+  }
+  #replace(b: MockBackup) {
+    const kept = clone(b);
+    this.#liked = kept.liked;
+    this.#playlists = kept.playlists;
+    this.#history = kept.history;
+    this.#releases = kept.releases;
+    this.#nextPlaylist = Math.max(this.#nextPlaylist, ...kept.playlists.map((p) => p.id + 1));
+    this.#nextEntry = Math.max(this.#nextEntry, ...kept.playlists.flatMap((p) => p.entries.map((e) => e.entryId + 1)));
+    this.#changed();
   }
 
   #changed() {

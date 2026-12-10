@@ -23,6 +23,7 @@
   import EqSection from './EqSection.svelte';
   import TuneSection from './TuneSection.svelte';
   import SponsorBlockSection from './SponsorBlockSection.svelte';
+  import LibraryBackupSection from './LibraryBackupSection.svelte';
   import SpotifySection from './SpotifySection.svelte';
   import OutputDevice from './OutputDevice.svelte';
   import LookSection from './LookSection.svelte';
@@ -67,6 +68,7 @@
       ? { id: 'system', label: 'Phone', icon: 'phone', blurb: 'Mobile data and sleep timer' }
       : { id: 'system', label: platform.os === 'windows' ? 'Windows' : 'System', icon: 'monitor', blurb: 'Tray, notifications and sleep timer' },
     { id: 'connections', label: 'Connections', icon: 'plug', blurb: phone ? 'Last.fm and Spotify import' : 'Discord, Last.fm and Spotify import' },
+    { id: 'library', label: 'Library', icon: 'library', blurb: 'Back up and restore' },
     { id: 'updates', label: 'Updates', icon: 'refresh', blurb: 'Pyxee and its tools' },
     { id: 'diagnostics', label: 'Diagnostics', icon: 'bug', blurb: 'The log file' },
   ]);
@@ -291,6 +293,8 @@
             {#if shellSettings.error}<p class="accent-text px-3" role="alert">Could not save that setting ({shellSettings.error}).</p>{/if}
           </section>
           <SpotifySection />
+        {:else if tab.id === 'library'}
+          <LibraryBackupSection />
         {:else if tab.id === 'updates'}
           {#if backend}<UpdatesSection {backend} />{/if}
         {:else if tab.id === 'diagnostics' && logInfo?.enabled}

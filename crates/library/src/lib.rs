@@ -2,6 +2,11 @@
 //! behind Home's quick picks. Every method takes the current time as an argument, so behaviour is
 //! deterministic and testable; nothing here reads a clock.
 
+mod backup;
+pub use backup::{
+    BACKUP_FORMAT, BACKUP_KIND, Backup, BackupEntry, BackupLike, BackupPlay, BackupPlaylist,
+    BackupRelease, BackupSummary,
+};
 use pyxee_core::{Album, Track};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use std::collections::{HashMap, HashSet};
@@ -25,6 +30,9 @@ pub enum LibraryError {
     InvalidName,
     #[error("That {0} no longer exists.")]
     NotFound(&'static str),
+    /// A backup file that is not one, is too new, or does not hold together (the text says which, for the listener).
+    #[error("{0}")]
+    InvalidBackup(String),
 }
 
 type Result<T> = std::result::Result<T, LibraryError>;

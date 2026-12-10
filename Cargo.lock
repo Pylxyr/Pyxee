@@ -3413,6 +3413,8 @@ version = "0.9.5"
 dependencies = [
  "pyxee-core",
  "rusqlite",
+ "serde",
+ "serde_json",
  "thiserror 2.0.21",
 ]
 

@@ -188,6 +188,22 @@ pub struct AlbumsDto {
     pub without_album: u32,
 }
 
+/// What a library backup holds (Settings > Library: restore), to say before it replaces the library.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct BackupSummaryDto {
+    /// When it was made (ms since 1970).
+    #[ts(type = "number")]
+    pub made_at: i64,
+    pub likes: u32,
+    pub playlists: u32,
+    /// Songs in all its playlists together.
+    pub playlist_songs: u32,
+    pub plays: u32,
+    pub saved_releases: u32,
+}
+
 /// One artist of Library's Artists (see `artists.rs`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]

@@ -160,7 +160,7 @@ fn import_text(text: &str) -> Result<Imported, String> {
 }
 
 /// The name a saved file is offered under: letters, digits, spaces, `-` and `_` only.
-fn file_stem(name: &str) -> String {
+pub(crate) fn file_stem(name: &str) -> String {
     let stem: String = name
         .chars()
         .map(|c| {
@@ -180,7 +180,7 @@ fn file_stem(name: &str) -> String {
 }
 
 /// A place on this computer: a network path would be contacted with the person's credentials just to look for it.
-fn is_local(path: &Path) -> bool {
+pub(crate) fn is_local(path: &Path) -> bool {
     key::parse(&key::file(path)).is_some()
 }
 

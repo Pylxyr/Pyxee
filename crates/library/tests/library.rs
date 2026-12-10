@@ -1027,3 +1027,109 @@ fn saved_songs_are_the_liked_and_playlisted_ones_newest_first() {
     // Liked: when it was liked. In playlists only: when the first playlist holding it was made. Only played: absent.
     assert_eq!(got, [("yt:liked", 300), ("yt:listed", 100)]);
 }
+
+// ---------------------------------------------------------------- backup
+
+fn filled() -> Library {
+    let mut l = lib();
+    let mut with_album = t("a");
+    with_album.album = Some(Album {
+        title: "OK Computer".into(),
+        id: Some("MPREb_ok".into()),
+    });
+    l.like(&with_album, 10).unwrap();
+    l.like(&t("b"), 20).unwrap();
+    let id = l.create_playlist("Road", &[t("c"), t("a")], 30).unwrap();
+    l.create_playlist("Empty", &[], 31).unwrap();
+    l.add_to_playlist(id, &[t("d")], 40).unwrap();
+    l.record_play(&t("b"), 50).unwrap();
+    l.record_play(&t("b"), 60).unwrap();
+    l.record_play(&t("e"), 70).unwrap();
+    l.save_release(&release("OLAK5uy_x", "Kid A", 80)).unwrap();
+    l
+}
+
+#[test]
+fn a_backup_restored_elsewhere_is_the_same_library() {
+    let from = filled();
+    let backup = from.backup(1_000).unwrap();
+    let s = backup.summary();
+    assert_eq!(
+        (
+            s.made_at,
+            s.likes,
+            s.playlists,
+            s.playlist_songs,
+            s.plays,
+            s.saved_releases
+        ),
+        (1_000, 2, 2, 3, 3, 1)
+    );
+    // Through its file, as it travels.
+    let read = pyxee_library::Backup::from_json(&backup.to_json()).unwrap();
+    assert_eq!(read, backup);
+
+    let mut to = lib();
+    to.like(&t("z"), 5).unwrap();
+    to.create_playlist("Old", &[t("z")], 6).unwrap();
+    to.restore(&read).unwrap();
+    let again = to.backup(1_000).unwrap();
+    assert_eq!(again, backup);
+    // What the pages read agrees: the likes, the playlists in order with their songs, the albums, the history.
+    assert_eq!(to.liked_keys().unwrap(), from.liked_keys().unwrap());
+    let names: Vec<String> = to
+        .playlists()
+        .unwrap()
+        .into_iter()
+        .map(|p| p.name)
+        .collect();
+    assert_eq!(names.len(), 2);
+    assert!(names.contains(&"Road".to_string()) && names.contains(&"Empty".to_string()));
+    assert_eq!(to.history(10).unwrap().len(), 3);
+    assert_eq!(to.saved_releases().unwrap()[0].title, "Kid A");
+}
+
+#[test]
+fn a_backup_that_does_not_hold_together_changes_nothing() {
+    let mut l = filled();
+    let before = l.backup(1).unwrap();
+    let mut bad = before.clone();
+    bad.likes.push(pyxee_library::BackupLike {
+        key: "yt:nowhere".into(),
+        liked_at: 1,
+    });
+    let e = l.restore(&bad).unwrap_err().to_string();
+    assert!(
+        e.contains("a like names a song it does not list (yt:nowhere)"),
+        "{e}"
+    );
+    let mut unnamed = before.clone();
+    unnamed.playlists[0].name = "  ".into();
+    assert!(matches!(
+        l.restore(&unnamed),
+        Err(LibraryError::InvalidBackup(_))
+    ));
+    assert_eq!(l.backup(1).unwrap(), before);
+}
+
+#[test]
+fn only_a_backup_of_a_library_this_pyxee_can_read_is_read() {
+    let words = |text: &str| {
+        pyxee_library::Backup::from_json(text)
+            .unwrap_err()
+            .to_string()
+    };
+    assert_eq!(
+        words("{\"name\": \"Road\", \"songs\": []}"),
+        "This file is not a backup of a Pyxee library."
+    );
+    assert_eq!(
+        words("not json"),
+        "This file is not a backup of a Pyxee library."
+    );
+    assert!(words("{\"kind\": \"pyxee-library\", \"format\": 2}").contains("newer Pyxee"));
+    assert!(
+        words("{\"kind\": \"pyxee-library\", \"format\": 1}")
+            .starts_with("This backup could not be read")
+    );
+}

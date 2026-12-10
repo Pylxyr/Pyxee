@@ -20,6 +20,7 @@ mod engine;
 #[cfg(test)]
 mod engine_tests;
 mod leveling;
+mod library_backup;
 mod library_service;
 mod link_import;
 mod list_import;
@@ -347,6 +348,7 @@ pub fn run() {
             );
             let scan_local = local_library::wants_scan(&local);
             app.manage(local);
+            app.manage(library_backup::BackupState::default());
             // Songs kept after they play. An installed copy keeps them in the system's cache folder (not the data
             // folder): they can take up to 4 GB. A portable copy keeps them in its own `data\audio`.
             // The lyrics of the songs looked up in the meantime are kept beside them, while songs are kept at all.
@@ -450,6 +452,11 @@ pub fn run() {
             commands::liked_get,
             commands::library_albums,
             commands::library_artists,
+            library_backup::library_backup,
+            library_backup::library_restore_pick,
+            library_backup::library_restore_cancel,
+            library_backup::library_restore_apply,
+            library_backup::library_restore_undo,
             commands::library_album,
             commands::album_playlist,
             commands::playlist_create,

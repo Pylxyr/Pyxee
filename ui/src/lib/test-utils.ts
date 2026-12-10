@@ -118,6 +118,13 @@ export const noShell = {
   },
   linkTrack: async (key: string) => ({ key, title: 'Song from a link', artist: 'Someone', durationMs: 1000, thumbnail: null }),
   playlistExport: async () => null,
+  libraryBackup: async () => null,
+  libraryRestorePick: async () => null,
+  libraryRestoreCancel: async () => {},
+  libraryRestoreApply: async (): Promise<never> => {
+    throw 'Choose a backup to restore first.';
+  },
+  libraryRestoreUndo: async () => {},
   playlistImport: async () => null,
   playlistImportLink: async (): Promise<never> => {
     throw 'Importing from a link is not available here.';

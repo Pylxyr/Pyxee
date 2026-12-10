@@ -43,6 +43,7 @@ import type { RemovedEntryDto } from './bindings/RemovedEntryDto';
 import type { AlbumPageDto } from './bindings/AlbumPageDto';
 import type { AlbumsDto } from './bindings/AlbumsDto';
 import type { ArtistsDto } from './bindings/ArtistsDto';
+import type { BackupSummaryDto } from './bindings/BackupSummaryDto';
 import type { SearchErrorDto } from './bindings/SearchErrorDto';
 import type { SearchFilterDto } from './bindings/SearchFilterDto';
 import type { SearchResponseDto } from './bindings/SearchResponseDto';
@@ -249,6 +250,19 @@ export interface Backend extends LibraryBackend {
   playlistExport(id: number): Promise<string | null>;
   /** Asks for a playlist file in the system's dialog and makes a new playlist of it. `null` when the dialog was closed. */
   playlistImport(): Promise<ImportedPlaylistDto | null>;
+  /**
+   * Settings > Library: saves the whole library (likes, playlists, saved albums, history) to a file chosen in the
+   * system's save dialog, suggested as `fileName`. Resolves to a note for the listener, or `null` when the dialog was closed.
+   */
+  libraryBackup(fileName: string): Promise<string | null>;
+  /** Asks for a backup file and says what it holds; nothing changes yet. `null` when the dialog was closed. */
+  libraryRestorePick(): Promise<BackupSummaryDto | null>;
+  /** Lets the chosen backup go. */
+  libraryRestoreCancel(): Promise<void>;
+  /** Replaces the library with the chosen backup (a copy of the library as it was is kept first). */
+  libraryRestoreApply(): Promise<BackupSummaryDto>;
+  /** Puts back the library the last restore replaced. */
+  libraryRestoreUndo(): Promise<void>;
   /** Makes a new playlist of the public YouTube, YouTube Music or Deezer playlist a pasted link names (a Deezer one is matched song by song on YouTube Music, reported like a song list's import). */
   playlistImportLink(link: string): Promise<ImportedPlaylistDto>;
   /** The video file chosen for behind Now Playing, if any (Settings > Layout). */
@@ -463,6 +477,11 @@ export async function tauriBackend(): Promise<Backend> {
     lastfmClear: () => invoke<ShellSettingsDto>('lastfm_clear'),
     linkTrack: (key) => invoke<TrackDto>('link_track', { key }),
     playlistExport: (id) => invoke<string | null>('playlist_export', { id }),
+    libraryBackup: (fileName) => invoke<string | null>('library_backup', { fileName }),
+    libraryRestorePick: () => invoke<BackupSummaryDto | null>('library_restore_pick'),
+    libraryRestoreCancel: () => invoke<void>('library_restore_cancel'),
+    libraryRestoreApply: () => invoke<BackupSummaryDto>('library_restore_apply'),
+    libraryRestoreUndo: () => invoke<void>('library_restore_undo'),
     playlistImport: () => invoke<ImportedPlaylistDto | null>('playlist_import'),
     playlistImportLink: (link) => invoke<ImportedPlaylistDto>('playlist_import_link', { link }),
     backdropVideoGet: () => invoke<BackdropVideoDto | null>('backdrop_video_get'),
