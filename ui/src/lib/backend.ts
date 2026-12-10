@@ -16,6 +16,7 @@ import type { SpotifyStatusDto } from './bindings/SpotifyStatusDto';
 import type { FilterInfoDto } from './bindings/FilterInfoDto';
 import type { HistoryItemDto } from './bindings/HistoryItemDto';
 import type { AudioCacheDto } from './bindings/AudioCacheDto';
+import type { OfflineDto } from './bindings/OfflineDto';
 import type { LocalLibraryDto } from './bindings/LocalLibraryDto';
 import type { LogInfoDto } from './bindings/LogInfoDto';
 import type { PerfReportDto } from './bindings/PerfReportDto';
@@ -150,7 +151,13 @@ export interface LibraryBackend {
   audioCacheGet(): Promise<AudioCacheDto>;
   /** 0 keeps nothing and empties the cache. */
   audioCacheSetLimit(limitMb: number): Promise<AudioCacheDto>;
+  /** Removes the songs kept because they played; the songs of the lists kept offline stay. */
   audioCacheClear(): Promise<AudioCacheDto>;
+  /** The lists kept offline (`liked`, `playlist:<id>`) and how far downloading their songs has got. */
+  offlineGet(): Promise<OfflineDto>;
+  /** Starts or stops keeping a list offline. A list let go keeps its songs until they make way like any played song. */
+  offlineKeep(list: string, keep: boolean): Promise<OfflineDto>;
+  onOffline(cb: (s: OfflineDto) => void): Promise<() => void>;
   /** Which of these songs (keys) have lost their file: moved, renamed, deleted, or on a drive that is not connected. */
   localMissing(keys: string[]): Promise<string[]>;
 }
@@ -333,6 +340,7 @@ export const UPDATE_PROGRESS_EVENT = 'update-progress';
 export const IMPORT_PROGRESS_EVENT = 'import-progress';
 export const COVER_PROGRESS_EVENT = 'cover-progress';
 export const SLEEP_EVENT = 'sleep-state';
+export const OFFLINE_EVENT = 'offline-changed';
 
 /** Error text from a rejected call: Rust sends plain strings; anything else gets a generic sentence. */
 /**
@@ -449,6 +457,9 @@ export async function tauriBackend(): Promise<Backend> {
     audioCacheGet: () => invoke<AudioCacheDto>('audio_cache_get'),
     audioCacheSetLimit: (limitMb) => invoke<AudioCacheDto>('audio_cache_set_limit', { limitMb }),
     audioCacheClear: () => invoke<AudioCacheDto>('audio_cache_clear'),
+    offlineGet: () => invoke<OfflineDto>('offline_get'),
+    offlineKeep: (list, keep) => invoke<OfflineDto>('offline_keep', { list, keep }),
+    onOffline: async (cb) => listen<OfflineDto>(OFFLINE_EVENT, (e) => cb(e.payload)),
     localMissing: (keys) => invoke<string[]>('local_missing', { keys }),
     devCatalog: () => invoke<TrackDto[]>('dev_catalog'),
     coverBytes: (url) => invoke<ArrayBuffer>('cover_bytes', { url }),

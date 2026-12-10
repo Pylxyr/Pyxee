@@ -27,6 +27,7 @@ mod list_import;
 mod local_cover;
 mod local_library;
 mod logging;
+mod offline;
 mod opener;
 mod picker;
 mod playlist_file;
@@ -362,6 +363,11 @@ pub fn run() {
                     system_cache.as_deref(),
                 )),
             ));
+            // The lists kept offline, whose songs are downloaded in the background into the cache above.
+            app.manage(std::sync::Arc::new(offline::Offline::load(
+                data_dir.as_ref().map(|d| d.join("offline-lists.json")),
+            )));
+            offline::spawn(app.handle().clone());
             // What was measured about songs (loudness, where they start and end), so each is measured once.
             app.manage(analyzer::Analyzer::new(pyxee_shell::datadir::analysis_dir(
                 portable_dir,
@@ -503,6 +509,8 @@ pub fn run() {
             commands::set_crossfade,
             commands::set_automix,
             commands::set_fetch_ahead_on_metered,
+            offline::offline_get,
+            offline::offline_keep,
             commands::set_leveling,
             commands::set_level_target,
             #[cfg(desktop)]

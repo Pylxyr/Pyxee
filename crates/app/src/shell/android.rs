@@ -182,6 +182,9 @@ fn on_event(app: &AppHandle, event: SystemEvent) {
             id,
         } => {
             app.state::<AppState>().fetch_ahead.set_metered(metered);
+            if let Some(offline) = app.try_state::<std::sync::Arc<crate::offline::Offline>>() {
+                offline.poke();
+            }
             let _ = app.emit(NETWORK_EVENT, NetworkDto { online, metered });
             super::power::on_network(
                 app,

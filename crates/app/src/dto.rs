@@ -939,6 +939,44 @@ pub struct AudioCacheDto {
     pub limit_mb: u32,
 }
 
+/// The lists kept offline (see `crate::offline`) and how far keeping them has got.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct OfflineDto {
+    pub lists: Vec<OfflineListDto>,
+    pub state: OfflineStateDto,
+    /// The title of the song being downloaded.
+    pub current: Option<String>,
+    /// Songs that could not be downloaded; they are tried again later.
+    pub failed: u32,
+}
+
+/// One list kept offline: `liked` or `playlist:<id>`, its songs that can be kept, and how many of them are.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct OfflineListDto {
+    pub list: String,
+    pub songs: u32,
+    pub kept: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum OfflineStateDto {
+    /// Every song that can be kept is (or no list is kept).
+    Ready,
+    Downloading,
+    /// Waiting for a connection that is not metered (or for the listener to allow downloading ahead on it).
+    Metered,
+    /// The offline cache's limit leaves no room for more.
+    Full,
+    /// Offline songs are turned off (their limit is 0).
+    CacheOff,
+}
+
 /// The folders the listener chose for the songs on this PC, and where the scan of them stands.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]

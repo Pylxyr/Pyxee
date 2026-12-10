@@ -675,8 +675,14 @@ pub fn set_automix(state: State<AppState>, on: bool) {
 /// Whether the next song is downloaded and songs are measured ahead of time on a metered connection too (Settings >
 /// Phone; off by default). Unmetered connections are not affected.
 #[tauri::command]
-pub fn set_fetch_ahead_on_metered(state: State<AppState>, on: bool) {
+pub fn set_fetch_ahead_on_metered(
+    state: State<AppState>,
+    offline: State<std::sync::Arc<crate::offline::Offline>>,
+    on: bool,
+) {
     state.fetch_ahead.set_on_metered(on);
+    // The lists kept offline may download now, or must wait.
+    offline.poke();
 }
 
 /// Whether the app was started with `PYXEE_PERF=1` (the window then reports what it does; see `perf_log`).

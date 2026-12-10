@@ -7,6 +7,7 @@ import { nav } from '$lib/nav.svelte';
 import { player, EMPTY_STATE } from '$lib/player.svelte';
 import { search } from '$lib/search.svelte';
 import { snackbar } from '$lib/snackbar.svelte';
+import { offlineLists } from '$lib/offline.svelte';
 import type { ImportedPlaylistDto } from '$lib/bindings/ImportedPlaylistDto';
 
 let mock: MockBackend;
@@ -37,6 +38,7 @@ beforeEach(() => {
   Object.assign(nav, { route: 'home', query: '', nowPlayingOpen: false, menuTrack: null, menuAt: null, menuExtras: [], menuQueue: false, laneHidden: false, queueDrawer: false, settingsTab: 'appearance', pickTrack: null, namePrompt: null, libraryTab: 'liked', playlistId: null, themeSheetOpen: false, tab: 'upnext' });
   search.query = ''; search.status = 'idle'; search.items = []; search.error = null; search.suggestions = []; search.listLink = false; search.reloading = false;
   for (const s of [...snackbar.items]) snackbar.dismiss(s.id);
+  offlineLists.reset();
   setWide(false);
 });
 
@@ -357,6 +359,50 @@ describe('playlists', () => {
     await waitFor(() => expect(player.state.queue.map((e) => e.track.title)).toEqual(['Neon Harbor', 'Paper Planes', 'Slow Orbit']));
     await fireEvent.click(screen.getByRole('button', { name: 'Shuffle' }));
     await waitFor(() => expect(player.state.shuffle).toBe(true));
+  });
+
+  it('Keep offline downloads a playlist, shows how far it is, and is let go from Library > Offline with Undo', async () => {
+    const id = await mock.playlistCreate('Mix', [NEON, PAPER, ORBIT]);
+    mock.offlinePending = new Set([PAPER.key, ORBIT.key]);
+    await openApp();
+    await openPlaylist('Mix');
+    const keep = screen.getByTestId('offline-keep');
+    expect(keep.getAttribute('aria-pressed')).toBe('false');
+    await fireEvent.click(keep);
+    await waitFor(() => expect(keep.getAttribute('aria-pressed')).toBe('true'));
+    expect(keep.textContent).toContain('Kept offline');
+    expect(snackbar.items.at(-1)?.message).toBe('Keeping Mix offline. Its songs download in the background.');
+    const bar = await screen.findByRole('progressbar', { name: 'Downloading for offline' });
+    expect(bar.getAttribute('aria-valuenow')).toBe('1');
+    expect(bar.getAttribute('aria-valuemax')).toBe('3');
+    mock.offlinePending = new Set();
+    mock.emitOffline();
+    expect((await screen.findByTestId('offline-status')).textContent).toBe('Kept offline: all 3 songs are on this device.');
+    expect(screen.queryByRole('progressbar', { name: 'Downloading for offline' })).toBeNull();
+
+    await go(/Library/);
+    await fireEvent.click(await screen.findByRole('tab', { name: 'Offline' }));
+    const kept = await screen.findByRole('region', { name: 'Kept offline' });
+    expect(within(kept).getByRole('button', { name: 'Mix' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Remove played songs' })).toBeTruthy();
+    await fireEvent.click(within(kept).getByRole('button', { name: 'Stop keeping Mix offline' }));
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Kept offline' })).toBeNull());
+    expect((await mock.offlineGet()).lists).toEqual([]);
+    const undo = snackbar.items.at(-1)!;
+    expect(undo.message).toBe('Mix is no longer kept offline. Its songs stay until they make room for others.');
+    undo.action!.run();
+    await waitFor(async () => expect((await mock.offlineGet()).lists.map((l) => l.list)).toEqual([`playlist:${id}`]));
+  });
+
+  it('keeping Liked songs offline while offline songs are off turns them on, and says so', async () => {
+    await mock.setLiked(NEON, true);
+    await mock.audioCacheSetLimit(0);
+    await openApp();
+    await go(/Library/);
+    await fireEvent.click(await screen.findByTestId('offline-keep'));
+    await waitFor(() => expect(snackbar.items.at(-1)?.message).toBe('Keeping Liked songs offline. Offline songs are turned on, up to 1 GB: change it in Library > Offline.'));
+    expect((await mock.audioCacheGet()).limitMb).toBe(1024);
+    expect((await screen.findByTestId('offline-status')).textContent).toBe('Kept offline: its song is on this device.');
   });
 
   it('a row plays the playlist from that song and leaves shuffle as it is', async () => {

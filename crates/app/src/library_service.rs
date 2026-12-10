@@ -158,6 +158,18 @@ impl LibraryService {
         Ok(self.lib.liked().map_err(err)?.iter().map(track).collect())
     }
 
+    /// The songs of a list kept offline (see `crate::offline`); `None` when it is a playlist that is gone.
+    pub fn offline_songs(&self, list: crate::offline::List) -> Res<Option<Vec<Track>>> {
+        match list {
+            crate::offline::List::Liked => self.lib.liked().map(Some).map_err(err),
+            crate::offline::List::Playlist(id) => match self.lib.playlist(id) {
+                Ok(p) => Ok(Some(p.entries.into_iter().map(|e| e.track).collect())),
+                Err(pyxee_library::LibraryError::NotFound(_)) => Ok(None),
+                Err(e) => Err(err(e)),
+            },
+        }
+    }
+
     pub fn create_playlist(&mut self, name: &str, list: &[TrackDto], now: i64) -> Res<i64> {
         let r = self
             .lib

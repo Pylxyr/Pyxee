@@ -53,6 +53,9 @@ export const noLibrary: LibraryBackend = {
   audioCacheGet: async () => ({ songs: 0, usedMb: 0, limitMb: 1024 }),
   audioCacheSetLimit: async (limitMb: number) => ({ songs: 0, usedMb: 0, limitMb }),
   audioCacheClear: async () => ({ songs: 0, usedMb: 0, limitMb: 1024 }),
+  offlineGet: async () => ({ lists: [], state: 'ready', current: null, failed: 0 }),
+  offlineKeep: async () => ({ lists: [], state: 'ready', current: null, failed: 0 }),
+  onOffline: async () => () => {},
   localMissing: async () => [],
 };
 

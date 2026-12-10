@@ -16,6 +16,7 @@ import type { RankedDto } from './bindings/RankedDto';
 import type { ReviewDto } from './bindings/ReviewDto';
 import type { LibrarySnapshotDto } from './bindings/LibrarySnapshotDto';
 import type { AudioCacheDto } from './bindings/AudioCacheDto';
+import type { OfflineDto } from './bindings/OfflineDto';
 import type { LocalLibraryDto } from './bindings/LocalLibraryDto';
 import type { PlaylistDto } from './bindings/PlaylistDto';
 import type { PlaylistEntryDto } from './bindings/PlaylistEntryDto';
@@ -183,6 +184,7 @@ export class MockLibrary implements LibraryBackend {
     this.#revision++;
     const s = this.#snapshot();
     for (const cb of this.#listeners) cb(clone(s));
+    if (this.#offline.length > 0) this.emitOffline();
   }
 
   #snapshot(): LibrarySnapshotDto {
@@ -267,11 +269,51 @@ export class MockLibrary implements LibraryBackend {
   async audioCacheGet() { return { ...this.#cache }; }
   async audioCacheSetLimit(limitMb: number) {
     this.#cache = limitMb === 0 ? { songs: 0, usedMb: 0, limitMb } : { ...this.#cache, limitMb, usedMb: Math.min(this.#cache.usedMb, limitMb) };
+    this.emitOffline();
     return { ...this.#cache };
   }
   async audioCacheClear() {
     this.#cache = { ...this.#cache, songs: 0, usedMb: 0 };
     return { ...this.#cache };
+  }
+
+  // Lists kept offline (every song but the files on this device, as the app keeps only streamed songs): the demo has
+  // no network to download from, so every song of a kept list counts as kept at once
+  // unless `offlinePending` holds it back (tests and screenshots set it to show a download under way).
+  #offline: string[] = [];
+  #offlineListeners = new Set<(s: OfflineDto) => void>();
+  /** Songs (keys) not downloaded yet; while there are any of a kept list, it reads as downloading. */
+  offlinePending = new Set<string>();
+  #offlineStatus(): OfflineDto {
+    const keyed = (list: string): TrackDto[] | null => {
+      if (list === 'liked') return this.#liked;
+      const p = this.#playlists.find((x) => `playlist:${x.id}` === list);
+      return p ? p.entries.map((e) => e.track) : null;
+    };
+    this.#offline = this.#offline.filter((l) => keyed(l) !== null);
+    const lists = this.#offline.map((list) => {
+      const keys = [...new Set(keyed(list)!.map((t) => t.key).filter((k) => !/^(file|content):/.test(k)))];
+      return { list, songs: keys.length, kept: keys.filter((k) => !this.offlinePending.has(k)).length };
+    });
+    const waiting = this.#cache.limitMb > 0 && lists.some((l) => l.kept < l.songs);
+    const current = waiting ? ([...this.#liked, ...this.#playlists.flatMap((p) => p.entries.map((e) => e.track))].find((t) => this.offlinePending.has(t.key))?.title ?? null) : null;
+    return { lists, state: this.#cache.limitMb === 0 && lists.length > 0 ? 'cacheOff' : waiting ? 'downloading' : 'ready', current, failed: 0 };
+  }
+  async offlineGet() { return this.#offlineStatus(); }
+  async offlineKeep(list: string, keep: boolean) {
+    if (!/^(liked|playlist:[1-9]\d*)$/.test(list)) throw 'That list cannot be kept offline.';
+    this.#offline = keep ? [...new Set([...this.#offline, list])] : this.#offline.filter((l) => l !== list);
+    this.emitOffline();
+    return this.#offlineStatus();
+  }
+  async onOffline(cb: (s: OfflineDto) => void) {
+    this.#offlineListeners.add(cb);
+    return () => void this.#offlineListeners.delete(cb);
+  }
+  /** Tells the window how far keeping the lists has got (after a change to `offlinePending`, say). */
+  emitOffline() {
+    const s = this.#offlineStatus();
+    for (const cb of this.#offlineListeners) cb(clone(s));
   }
   async localMissing(keys: string[]) { return keys.filter((k) => k.includes('missing')); }
 

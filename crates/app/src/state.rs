@@ -172,6 +172,10 @@ pub fn with_library<T>(
 }
 
 pub fn emit_library(app: &AppHandle) {
+    // The lists kept offline may have changed with it.
+    if let Some(offline) = app.try_state::<std::sync::Arc<crate::offline::Offline>>() {
+        offline.poke();
+    }
     let state = app.state::<AppState>();
     let snapshot = match state.library.lock() {
         Ok(lib) => lib.snapshot(),

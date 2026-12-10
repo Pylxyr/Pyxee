@@ -1,6 +1,9 @@
 <script lang="ts">
   import { songs, titleOf } from '$lib/format';
   import { deletePlaylist } from '$lib/actions';
+  import { playlistList } from '$lib/offline.svelte';
+  import OfflineKeep from '../components/OfflineKeep.svelte';
+  import OfflineStatus from '../components/OfflineStatus.svelte';
   import { library } from '$lib/library.svelte';
   import { nav } from '$lib/nav.svelte';
   import { player } from '$lib/player.svelte';
@@ -168,6 +171,7 @@
           <Button variant="primary" disabled={tracks.length === 0} onclick={() => play(false)}>Play</Button>
           <Button disabled={tracks.length === 0} onclick={() => play(true)}>Shuffle</Button>
           <Button disabled={tracks.length < 2} aria-haspopup="menu" aria-expanded={sortMenu !== null} onclick={openSort} data-testid="playlist-sort">Sort</Button>
+          <OfflineKeep list={playlistList(pl.id)} name={pl.name} />
           <Button onclick={rename}>Rename</Button>
           <Button disabled={tracks.length === 0} onclick={exportFile}>Export</Button>
           <Button onclick={remove}>Delete</Button>
@@ -190,6 +194,7 @@
     <Skeleton rows={8} />
   {:else}
     {#if source.error}<p class="accent-text mb-3" role="alert">Couldn't refresh this playlist: {source.error}</p>{/if}
+    <OfflineStatus class="mb-3" list={playlistList(pl.id)} />
     {#if pl.entries.length === 0}
       <EmptyState icon="music" title="This playlist is empty" text="Choose Add to playlist on any song to put it here." />
     {:else}

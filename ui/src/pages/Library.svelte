@@ -34,6 +34,9 @@
   import SavedReleases from '../components/SavedReleases.svelte';
   import TaskProgress from '../components/TaskProgress.svelte';
   import OfflineCache from '../components/OfflineCache.svelte';
+  import OfflineKeep from '../components/OfflineKeep.svelte';
+  import OfflineStatus from '../components/OfflineStatus.svelte';
+  import { LIKED_LIST } from '$lib/offline.svelte';
   import SpotifyImportSheet from '../components/SpotifyImportSheet.svelte';
   import LinkImportSheet from '../components/LinkImportSheet.svelte';
 
@@ -150,10 +153,12 @@
           <div class="toolbar">
             <Button variant="primary" onclick={() => playAll(false)}><Icon name="play" size={16} fill />Play all</Button>
             <Button onclick={() => playAll(true)}><Icon name="shuffle" size={16} />Shuffle</Button>
+            <OfflineKeep list={LIKED_LIST} name="Liked songs" />
             <Button class="ml-auto" onclick={refreshCovers} disabled={refreshingCovers} aria-busy={refreshingCovers} title="Give every saved song the cover of the artist's own release, and find its album">{refreshingCovers ? 'Refreshing covers…' : 'Refresh covers'}</Button>
           </div>
         </div>
       </div>
+      <OfflineStatus class="mb-3" list={LIKED_LIST} />
       <TrackList label="Liked songs" tracks={liked} onplay={(i) => player.playTracks(liked, i)} />
     {/if}
   {:else if nav.libraryTab === 'playlists'}
