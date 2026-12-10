@@ -48,7 +48,7 @@ fun Cover(
       val context = LocalContext.current
       val address = candidates[index]
       AsyncImage(
-        model = remember(address) { ImageRequest.Builder(context).data(address).crossfade(160).build() },
+        model = remember(address) { ImageRequest.Builder(context).data(address).size(px).crossfade(160).build() },
         contentDescription = null,
         contentScale = ContentScale.Crop,
         modifier = Modifier.matchParentSize(),

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -38,6 +39,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.layout
@@ -54,7 +56,6 @@ import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.NavigationEventTransitionState
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
-import dev.pyxee.app.ui.common.Cover
 import dev.pyxee.app.ui.common.LocalEngine
 import dev.pyxee.app.ui.common.LocalPlayer
 import dev.pyxee.app.ui.common.RoundIcon
@@ -65,7 +66,11 @@ import dev.pyxee.app.ui.shell.HomeRoute
 import dev.pyxee.app.ui.shell.LibraryRoute
 import dev.pyxee.app.ui.shell.Navigation
 import dev.pyxee.app.ui.shell.SearchRoute
+import dev.pyxee.app.ui.theme.Glass
 import dev.pyxee.app.ui.theme.Icons
+import dev.pyxee.app.ui.theme.LocalBackdrop
+import dev.pyxee.app.ui.theme.backdropSource
+import dev.pyxee.app.ui.theme.rememberBackdrop
 import dev.pyxee.app.ui.theme.Pyxee
 import dev.pyxee.engine.PlayerStateDto
 import dev.pyxee.engine.TransportDto
@@ -93,6 +98,9 @@ fun PlayerLayer(state: PlayerStateDto?, navigation: Navigation, openAtStart: Boo
   val entry = state?.let { s -> s.queue.firstOrNull { it.id == s.current } }
   val sheet = remember { AnchoredDraggableState(Sheet.Collapsed) }
   val back = rememberNavigationEventState(NavigationEventInfo.None)
+  val backdrop = LocalBackdrop.current
+  val light = rememberBackdrop()
+  val player = LocalPlayer.current
   val backProgress by remember {
     derivedStateOf { (back.transitionState as? NavigationEventTransitionState.InProgress)?.latestEvent?.progress ?: 0f }
   }
@@ -145,6 +153,9 @@ fun PlayerLayer(state: PlayerStateDto?, navigation: Navigation, openAtStart: Boo
 
     if (entry != null) {
       val corner = with(density) { 26.dp.toPx() }
+      val thumb = with(density) { 48.dp.toPx() }
+      val thumbLeft = with(density) { 10.dp.toPx() }
+      val thumbTop = (miniH - thumb) / 2
       Box(
         Modifier.layout { m, c ->
             val p = progress()
@@ -167,12 +178,11 @@ fun PlayerLayer(state: PlayerStateDto?, navigation: Navigation, openAtStart: Boo
           }
           .drawWithContent {
             val p = progress()
-            drawRect(lerp(room.surface, room.background, p))
             drawContent()
             if (p < 1f) {
               val r = lerp(corner, 0f, p)
               drawRoundRect(
-                room.line.copy(alpha = 0.35f * (1f - p)),
+                room.line.copy(alpha = 0.18f * (1f - p)),
                 cornerRadius = androidx.compose.ui.geometry.CornerRadius(r),
                 style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()),
               )
@@ -188,7 +198,28 @@ fun PlayerLayer(state: PlayerStateDto?, navigation: Navigation, openAtStart: Boo
         val playing = transport is TransportDto.Playing
         val loading = isWaiting(transport)
         val status = statusLine(state)
-        if (open) NowPlaying(state, entry, playing, loading, progress, onCollapse = { scope.launch { sheet.animateTo(Sheet.Collapsed) } })
+        Glass(
+          backdrop,
+          corner = { lerp(corner, 0f, progress()) },
+          tint = room.surface,
+          opacity = { (progress() * 2.2f).coerceIn(0f, 1f) },
+          modifier = Modifier.matchParentSize(),
+        )
+        // The light behind Now Playing and the cover, recorded so the glass over them can bend them.
+        Box(Modifier.matchParentSize().backdropSource(light)) {
+          if (open) NowPlayingStage(entry.track, progress)
+          HeroCover(
+            entry.track,
+            rect = {
+              val p = progress()
+              Rect(lerp(thumbLeft, 0f, p), lerp(thumbTop, 0f, p), lerp(thumbLeft + thumb, width, p), lerp(thumbTop + thumb, width, p))
+            },
+            progress = progress,
+            swipeable = expanded,
+            onNext = player::next,
+            onPrevious = player::previous,
+          )
+        }
         Mini(
           entry.track,
           status = status,
@@ -199,6 +230,17 @@ fun PlayerLayer(state: PlayerStateDto?, navigation: Navigation, openAtStart: Boo
           enabled = !expanded,
           onOpen = { scope.launch { sheet.animateTo(Sheet.Expanded) } },
         )
+        if (open)
+          NowPlaying(
+            state,
+            entry,
+            playing,
+            loading,
+            progress,
+            artHeight = with(density) { width.toDp() },
+            glass = light,
+            onCollapse = { scope.launch { sheet.animateTo(Sheet.Collapsed) } },
+          )
       }
       // The destinations, over the surface: one capsule with the song while collapsed, sinking away as it opens.
       NavCapsule(
@@ -249,7 +291,8 @@ private fun Mini(
       .padding(start = 10.dp, end = 6.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    Cover(track.thumbnail, 48.dp, Modifier.size(48.dp), shape = RoundedCornerShape(14.dp))
+    // The cover itself is the hero drawn under this row, so it can fly into Now Playing.
+    Spacer(Modifier.size(48.dp))
     Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
       Text(track.title, style = Pyxee.Type.title, color = room.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
       Text(status ?: track.artist, style = Pyxee.Type.small, color = if (status != null) room.accent else room.textDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -263,12 +306,19 @@ private fun Mini(
 @Composable
 private fun NavCapsule(navigation: Navigation, alone: Boolean, modifier: Modifier) {
   val room = Pyxee.room
+  val backdrop = LocalBackdrop.current
+  val corner = with(LocalDensity.current) { 26.dp.toPx() }
+  Box(modifier) {
+    if (alone) Glass(backdrop, corner = { corner }, tint = room.surface, modifier = Modifier.matchParentSize())
+    NavRow(navigation)
+  }
+}
+
+@Composable
+private fun NavRow(navigation: Navigation) {
+  val room = Pyxee.room
   Row(
-    modifier
-      .then(
-        if (alone) Modifier.clip(RoundedCornerShape(26.dp)).background(room.surface).border(1.dp, room.line.copy(alpha = 0.35f), RoundedCornerShape(26.dp))
-        else Modifier
-      )
+    Modifier.fillMaxSize()
       .padding(horizontal = 8.dp),
     horizontalArrangement = Arrangement.SpaceEvenly,
     verticalAlignment = Alignment.CenterVertically,

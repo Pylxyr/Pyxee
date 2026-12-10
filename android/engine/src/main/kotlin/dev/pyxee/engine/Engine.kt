@@ -284,6 +284,22 @@ class Engine(
   suspend fun smartLists(): List<SmartListDto> = call("smartLists", null, ListSerializer(SmartListDto.serializer()))
 
   /** The id of an artist's page, found by name (a song knows its artist's name only). */
+  /**
+   * A song's lyrics: its own .lrc for a local file, else what LRCLIB has (kept for the session, and in the audio
+   * cache's sidecar when the song is cached).
+   */
+  suspend fun lyrics(key: String, title: String, artist: String, durationMs: Long?): LyricsDto =
+    call(
+      "lyrics",
+      buildJsonObject {
+        put("key", key)
+        put("title", title)
+        put("artist", artist)
+        put("durationMs", durationMs)
+      },
+      LyricsDto.serializer(),
+    )
+
   suspend fun artistFind(name: String): String? =
     call("artistFind", buildJsonObject { put("name", name) }, String.serializer().nullable)
 

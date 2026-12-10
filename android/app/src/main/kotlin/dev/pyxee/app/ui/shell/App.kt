@@ -49,6 +49,9 @@ import dev.pyxee.app.ui.player.PlayerLayer
 import dev.pyxee.app.ui.search.SearchScreen
 import dev.pyxee.app.ui.theme.Pyxee
 import dev.pyxee.app.ui.theme.PyxeeTheme
+import dev.pyxee.app.ui.theme.LocalBackdrop
+import dev.pyxee.app.ui.theme.backdropSource
+import dev.pyxee.app.ui.theme.rememberBackdrop
 import dev.pyxee.app.ui.theme.rememberCoverRoom
 import dev.pyxee.engine.Engine
 
@@ -83,12 +86,16 @@ fun PyxeeApp(engine: Engine, start: NavKey = HomeRoute, openPlayer: Boolean = fa
       val density = LocalDensity.current
       val bottomInset = with(density) { WindowInsets.navigationBars.getBottom(this).toDp() }
       val clearance: Dp = bottomInset + Dock.margin + Dock.nav + (if (current != null) Dock.mini else 0.dp) + 16.dp
+      val backdrop = rememberBackdrop()
       Box(Modifier.fillMaxSize().background(Pyxee.room.background)) {
-        Glow()
-        CompositionLocalProvider(LocalDockClearance provides clearance) { Screens(navigation, onDrawn) }
-        StatusScrim()
-        DockScrim(height = clearance - 16.dp - (if (current != null) Dock.mini / 2 else Dock.nav / 2))
-        PlayerLayer(state, navigation, openAtStart = openPlayer)
+        // Everything the dock floats over is the backdrop its glass shows.
+        Box(Modifier.fillMaxSize().backdropSource(backdrop)) {
+          Glow()
+          CompositionLocalProvider(LocalDockClearance provides clearance) { Screens(navigation, onDrawn) }
+          StatusScrim()
+          DockScrim(height = clearance - 16.dp - (if (current != null) Dock.mini / 2 else Dock.nav / 2))
+        }
+        CompositionLocalProvider(LocalBackdrop provides backdrop) { PlayerLayer(state, navigation, openAtStart = openPlayer) }
         Notices(clearance)
       }
     }
