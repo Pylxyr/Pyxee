@@ -20,8 +20,11 @@ describe('MockLibrary follows the Rust library rules', () => {
   it('saves an album or playlist once, newest first; saving again keeps its time; forget gives it back for Undo', async () => {
     const l = new MockLibrary();
     const r = (id: string, title: string) => ({ id, title, artist: 'A', subtitle: 'Album', thumbnail: null });
+    vi.useFakeTimers({ now: 1000 });
     expect(await l.releaseSave(r('OLAK5uy_a', ' First '))).toBe(true);
+    vi.setSystemTime(2000);
     expect(await l.releaseSave(r('PLb', 'Second'))).toBe(true);
+    vi.useRealTimers();
     expect(await l.releaseSave({ ...r('OLAK5uy_a', 'First, renamed'), thumbnail: null })).toBe(false);
     const saved = (await l.getLibrary()).savedReleases;
     expect(saved.map((x) => [x.id, x.title])).toEqual([['PLb', 'Second'], ['OLAK5uy_a', 'First, renamed']]);
