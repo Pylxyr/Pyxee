@@ -271,6 +271,19 @@ export class MockLibrary implements LibraryBackend {
     this.#changed();
     return entryId;
   }
+  /** As `remove_entries`: all or none, each saying the place it had when it went. */
+  async playlistRemoveEntries(entryIds: number[]): Promise<RemovedEntryDto[]> {
+    if (!entryIds.every((id) => this.#playlists.some((x) => x.entries.some((e) => e.entryId === id)))) throw 'That playlist entry no longer exists.';
+    const out: RemovedEntryDto[] = [];
+    for (const id of entryIds) out.push(await this.playlistRemoveEntry(id));
+    return out;
+  }
+  /** Puts them back the last first, so each lands in its old place. */
+  async playlistRestoreEntries(removed: RemovedEntryDto[]): Promise<number[]> {
+    const ids: number[] = [];
+    for (const r of [...removed].reverse()) ids.unshift(await this.playlistRestoreEntry(r));
+    return ids;
+  }
   async playlistMoveEntry(entryId: number, to: number) {
     const p = this.#playlists.find((x) => x.entries.some((e) => e.entryId === entryId));
     if (!p) throw 'That playlist entry no longer exists.';

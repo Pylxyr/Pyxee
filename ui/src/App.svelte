@@ -39,6 +39,7 @@
   import { initHaptics } from '$lib/haptics';
   import { network } from '$lib/network.svelte';
   import Snackbar from './components/Snackbar.svelte';
+  import SelectionBar from './components/SelectionBar.svelte';
   import TrackMenu from './components/TrackMenu.svelte';
   import PlaylistMenu from './components/PlaylistMenu.svelte';
   import SettingsSheet from './components/SettingsSheet.svelte';
@@ -311,6 +312,7 @@
         {/key}
       </div>
       {#if !wide.current}<Island host={pageEl} />{/if}
+      <SelectionBar />
     </main>
     {#if !wide.current}
       <Dock />

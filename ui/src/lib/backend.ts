@@ -65,6 +65,10 @@ export interface LibraryBackend {
   playlistGet(id: number): Promise<PlaylistDto>;
   playlistRemoveEntry(entryId: number): Promise<RemovedEntryDto>;
   playlistRestoreEntry(removed: RemovedEntryDto): Promise<number>;
+  /** Removes several entries together, in this order: all, or none when one is gone. */
+  playlistRemoveEntries(entryIds: number[]): Promise<RemovedEntryDto[]>;
+  /** Puts back what `playlistRemoveEntries` took away, each in its old place. */
+  playlistRestoreEntries(removed: RemovedEntryDto[]): Promise<number[]>;
   playlistMoveEntry(entryId: number, to: number): Promise<void>;
   /** Puts a playlist in the order given (a sort, or its Undo); resolves to the order it had. */
   playlistSetOrder(id: number, entryIds: number[]): Promise<number[]>;
@@ -392,6 +396,8 @@ export async function tauriBackend(): Promise<Backend> {
     playlistGet: (id) => invoke<PlaylistDto>('playlist_get', { id }),
     playlistRemoveEntry: (entryId) => invoke<RemovedEntryDto>('playlist_remove_entry', { entryId }),
     playlistRestoreEntry: (removed) => invoke<number>('playlist_restore_entry', { removed }),
+    playlistRemoveEntries: (entryIds) => invoke<RemovedEntryDto[]>('playlist_remove_entries', { entryIds }),
+    playlistRestoreEntries: (removed) => invoke<number[]>('playlist_restore_entries', { removed }),
     playlistMoveEntry: (entryId, to) => invoke<void>('playlist_move_entry', { entryId, to }),
     playlistSetOrder: (id, entryIds) => invoke<number[]>('playlist_set_order', { id, entryIds }),
     historyGet: (limit) => invoke<HistoryItemDto[]>('history_get', { limit }),

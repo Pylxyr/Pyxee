@@ -831,6 +831,8 @@ export class MockBackend extends MockLibrary implements Backend {
       case 'setAutoplay': s.autoplay = c.on; break;
       case 'addToQueue': s.queue.push({ id: this.#next++, track: c.track, origin: 'user' }); break;
       case 'playNext': s.queue.splice(this.#index(s.current) + 1, 0, { id: this.#next++, track: c.track, origin: 'user' }); break;
+      case 'addAllToQueue': for (const track of c.tracks) s.queue.push({ id: this.#next++, track, origin: 'user' }); break;
+      case 'playAllNext': s.queue.splice(this.#index(s.current) + 1, 0, ...c.tracks.map((track) => ({ id: this.#next++, track, origin: 'user' as const }))); break;
       case 'remove': {
         const i = this.#index(c.id);
         if (i < 0) break;

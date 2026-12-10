@@ -177,13 +177,13 @@
             {/each}
           </ul>
         {:else}
-        <TrackList label="Results" head={false}>
+        <TrackList label="Results" head={false} select={rows.flatMap((r) => (r.item.type === 'track' ? [{ key: r.key, track: r.item.track }] : []))}>
           {#each rows as r (r.key)}
             {@const item = r.item}
             {@const i = r.index}
             {#if item.type === 'track'}
               {@const t = item.track}
-              <TrackRow track={t} index={i} {mark} onplay={() => (search.listLink ? player.playTracks(listTracks, i) : player.playTracks([t]))} />
+              <TrackRow track={t} selectKey={r.key} index={i} {mark} onplay={() => (search.listLink ? player.playTracks(listTracks, i) : player.playTracks([t]))} />
             {:else if item.type === 'artist'}
               <li class="trow" use:reveal>
                 <button class="trow-main" aria-label="Open {item.name}" onclick={() => openArtistResult(item)}>

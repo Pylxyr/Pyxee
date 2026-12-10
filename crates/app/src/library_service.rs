@@ -234,26 +234,29 @@ impl LibraryService {
         let r = self
             .lib
             .remove_entry(entry_id, now)
-            .map(|r| RemovedEntryDto {
-                playlist_id: r.playlist_id,
-                entry_id: r.entry_id,
-                position: r.position,
-                track: track(&r.track),
-                added_at: r.added_at,
-            })
+            .map(|r| removed_dto(&r))
             .map_err(err);
         self.changed(r)
     }
 
     pub fn restore_entry(&mut self, r: &RemovedEntryDto, now: i64) -> Res<i64> {
-        let removed = RemovedEntry {
-            playlist_id: r.playlist_id,
-            entry_id: r.entry_id,
-            position: r.position,
-            track: r.track.clone().into(),
-            added_at: r.added_at,
-        };
-        let res = self.lib.restore_entry(&removed, now).map_err(err);
+        let res = self.lib.restore_entry(&removed_entry(r), now).map_err(err);
+        self.changed(res)
+    }
+
+    /// Removes the selected entries of a playlist together (one Undo puts them all back).
+    pub fn remove_entries(&mut self, entry_ids: &[i64], now: i64) -> Res<Vec<RemovedEntryDto>> {
+        let r = self
+            .lib
+            .remove_entries(entry_ids, now)
+            .map(|all| all.iter().map(removed_dto).collect())
+            .map_err(err);
+        self.changed(r)
+    }
+
+    pub fn restore_entries(&mut self, removed: &[RemovedEntryDto], now: i64) -> Res<Vec<i64>> {
+        let all: Vec<RemovedEntry> = removed.iter().map(removed_entry).collect();
+        let res = self.lib.restore_entries(&all, now).map_err(err);
         self.changed(res)
     }
 
@@ -433,6 +436,26 @@ impl LibraryService {
             recent: h.recent.iter().map(track).collect(),
             liked_count: h.liked_count,
         })
+    }
+}
+
+fn removed_dto(r: &RemovedEntry) -> RemovedEntryDto {
+    RemovedEntryDto {
+        playlist_id: r.playlist_id,
+        entry_id: r.entry_id,
+        position: r.position,
+        track: track(&r.track),
+        added_at: r.added_at,
+    }
+}
+
+fn removed_entry(r: &RemovedEntryDto) -> RemovedEntry {
+    RemovedEntry {
+        playlist_id: r.playlist_id,
+        entry_id: r.entry_id,
+        position: r.position,
+        track: r.track.clone().into(),
+        added_at: r.added_at,
     }
 }
 

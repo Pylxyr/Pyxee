@@ -464,6 +464,14 @@ pub enum CommandDto {
     PlayNext {
         track: TrackDto,
     },
+    /// Several songs at the end of the queue, in this order.
+    AddAllToQueue {
+        tracks: Vec<TrackDto>,
+    },
+    /// Several songs right after the current one, playing in this order.
+    PlayAllNext {
+        tracks: Vec<TrackDto>,
+    },
     Remove {
         #[ts(type = "number")]
         id: u64,
@@ -1140,6 +1148,12 @@ impl From<CommandDto> for Command {
             CommandDto::SetAutoplay { on } => Command::SetAutoplay(on),
             CommandDto::AddToQueue { track } => Command::AddToQueue(track.into()),
             CommandDto::PlayNext { track } => Command::PlayNext(track.into()),
+            CommandDto::AddAllToQueue { tracks } => {
+                Command::AddAllToQueue(tracks.into_iter().map(Into::into).collect())
+            }
+            CommandDto::PlayAllNext { tracks } => {
+                Command::PlayAllNext(tracks.into_iter().map(Into::into).collect())
+            }
             CommandDto::Remove { id } => Command::Remove(EntryId(id)),
             CommandDto::Move { id, to } => Command::Move {
                 id: EntryId(id),

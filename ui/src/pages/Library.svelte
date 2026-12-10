@@ -219,9 +219,10 @@
       <div class="diary">
         {#each days as g, gi (g.label)}
           <SectionHead count={count(g.items.length, 'play')}>{g.label}</SectionHead>
-          <TrackList label="Played {g.label}" head={gi === 0}>
-            {#each withKeys(g.items, (h) => `${h.playedAt}-${h.track.key}`) as r (r.key)}
-              <TrackRow track={r.item.track} stamp={clock.format(r.item.playedAt)} onplay={() => player.playTracks([r.item.track])} />
+          {@const dayRows = withKeys(g.items, (h) => `${h.playedAt}-${h.track.key}`)}
+          <TrackList label="Played {g.label}" head={gi === 0} select={dayRows.map((r) => ({ key: r.key, track: r.item.track }))}>
+            {#each dayRows as r (r.key)}
+              <TrackRow track={r.item.track} selectKey={r.key} stamp={clock.format(r.item.playedAt)} onplay={() => player.playTracks([r.item.track])} />
             {/each}
           </TrackList>
         {/each}

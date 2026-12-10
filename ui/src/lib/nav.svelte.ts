@@ -94,8 +94,15 @@ class NavStore {
   themeEditorOpen = $state(false);
   /** The playlist whose menu is open (Library's tiles, the sidebar), and where: a pop-up at `at`, or a sheet when null. */
   playlistMenu = $state.raw<{ id: number; name: string; thumbnail: string | null; trackCount: number; at: MenuPoint | null; opener: HTMLElement | null } | null>(null);
-  /** Song being added to a playlist (opens the playlist picker). */
-  pickTrack = $state<TrackDto | null>(null);
+  /** The songs the playlist picker adds (Add to playlist: one song from its menu, or a selection). */
+  pickTracks = $state<TrackDto[] | null>(null);
+  /** One song for the playlist picker (its menu's Add to playlist). */
+  get pickTrack(): TrackDto | null {
+    return this.pickTracks?.length === 1 ? this.pickTracks[0]! : null;
+  }
+  set pickTrack(t: TrackDto | null) {
+    this.pickTracks = t ? [t] : null;
+  }
   namePrompt = $state<NamePrompt | null>(null);
   libraryTab = $state<LibraryTab>('liked');
   playlistId = $state<number | null>(null);

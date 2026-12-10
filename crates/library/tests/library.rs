@@ -252,6 +252,35 @@ fn removing_an_entry_closes_the_gap_and_undo_puts_it_back_in_place() {
 }
 
 #[test]
+fn several_entries_go_together_all_or_none_and_undo_puts_each_back_in_place() {
+    let mut l = lib();
+    let id = l
+        .create_playlist("P", &[t("a"), t("b"), t("c"), t("d"), t("e")], 1)
+        .unwrap();
+    let ids: Vec<i64> = l
+        .playlist(id)
+        .unwrap()
+        .entries
+        .iter()
+        .map(|e| e.entry_id)
+        .collect();
+    let removed = l.remove_entries(&[ids[3], ids[1], ids[4]], 2).unwrap();
+    assert_eq!(titles(&l, id), ["Title a", "Title c"]);
+    let back = l.restore_entries(&removed, 3).unwrap();
+    assert_eq!(back, [ids[3], ids[1], ids[4]]);
+    assert_eq!(
+        titles(&l, id),
+        ["Title a", "Title b", "Title c", "Title d", "Title e"]
+    );
+    // One that is gone fails them all: nothing is removed.
+    assert!(matches!(
+        l.remove_entries(&[ids[0], 123_456], 4),
+        Err(LibraryError::NotFound(_))
+    ));
+    assert_eq!(titles(&l, id).len(), 5);
+}
+
+#[test]
 fn restoring_an_entry_clamps_if_the_playlist_shrank_meanwhile() {
     let mut l = lib();
     let id = l

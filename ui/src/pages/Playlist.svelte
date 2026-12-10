@@ -15,6 +15,8 @@
   import type { PopupPoint } from '$lib/popup';
   import { SORTS, sortedEntryIds, type PlaylistSort } from '$lib/playlist-sort';
   import type { PlaylistDto } from '$lib/bindings/PlaylistDto';
+  import { setContext } from 'svelte';
+  import { SELECT_LIST, newListId, type SelectList, type SelectRow } from '$lib/selection.svelte';
   import Button from '../components/Button.svelte';
   import ContextMenu from '../components/ContextMenu.svelte';
   import MenuItem from '../components/MenuItem.svelte';
@@ -100,6 +102,27 @@
     }
   }
 
+  /** Takes the selected songs out of the playlist together; one Undo puts them all back in their places. */
+  async function removeSelected(rows: SelectRow[]) {
+    const ids = rows.flatMap((r) => (r.entryId === undefined ? [] : [r.entryId]));
+    if (ids.length === 0) return;
+    markListChange();
+    const b = library.backend!;
+    const removed = await b.playlistRemoveEntries(ids);
+    snackbar.push(`Removed ${songs(removed.length)}`, { action: { label: 'Undo', run: () => void b.playlistRestoreEntries(removed).catch((e) => snackbar.push(messageOf(e))) } });
+  }
+
+  // The songs can be selected together: the bar then offers to remove them too.
+  const selectable: SelectList = {
+    id: newListId(),
+    get label() {
+      return pl ? `Songs in ${pl.name}` : 'Songs';
+    },
+    rows: () => (pl?.entries ?? []).map((e) => ({ key: String(e.entryId), track: e.track, entryId: e.entryId })),
+    actions: [{ label: 'Remove from playlist', icon: 'trash', danger: true, run: removeSelected }],
+  };
+  setContext(SELECT_LIST, selectable);
+
   function move(entryId: number, to: number) {
     if (!pl || to < 0 || to >= pl.entries.length) return;
     library.backend!.playlistMoveEntry(entryId, to).catch((e) => snackbar.push(messageOf(e)));
@@ -177,6 +200,7 @@
           <EditableRow
             data-row
             track={e.track}
+            selectKey={String(e.entryId)}
             index={i}
             over={overOf(e.entryId, i)}
             dragging={drag?.id === e.entryId}

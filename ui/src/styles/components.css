@@ -995,6 +995,24 @@
     background: var(--selected);
     box-shadow: inset 3px 0 0 var(--accent);
   }
+  /* A row picked for the selection bar: an accent wash, and a ticked box in place of its number. */
+  .trow[data-selected],
+  .row-edit[data-selected] {
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
+  }
+  .sel-box {
+    display: inline-grid;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    border: 2px solid var(--muted);
+    border-radius: 5px;
+    color: var(--on-accent);
+  }
+  .sel-box[data-on] {
+    border-color: var(--accent);
+    background: var(--accent);
+  }
   .trow-main {
     display: grid;
     grid-template-columns: var(--trow-idx, 32px) 40px minmax(0, 1fr) 48px;

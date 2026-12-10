@@ -134,6 +134,10 @@ pub enum Command {
     SetAutoplay(bool),
     AddToQueue(Track),
     PlayNext(Track),
+    /// Several songs at the end of the queue, in this order (a selection): one change, not one per song.
+    AddAllToQueue(Vec<Track>),
+    /// Several songs right after the current one, playing in this order.
+    PlayAllNext(Vec<Track>),
     Remove(EntryId),
     Move {
         id: EntryId,
@@ -721,6 +725,25 @@ impl Player {
                 self.queue.play_next(t);
                 self.radio_dry = false;
                 self.dirty = true;
+            }
+            Command::AddAllToQueue(tracks) => {
+                if !tracks.is_empty() {
+                    for t in tracks {
+                        self.queue.add(t, Origin::User);
+                    }
+                    self.radio_dry = false;
+                    self.dirty = true;
+                }
+            }
+            Command::PlayAllNext(tracks) => {
+                if !tracks.is_empty() {
+                    // Each goes in right after the current song, ahead of the one before: the last first.
+                    for t in tracks.into_iter().rev() {
+                        self.queue.play_next(t);
+                    }
+                    self.radio_dry = false;
+                    self.dirty = true;
+                }
             }
             Command::Remove(id) => self.remove(id),
             Command::Move { id, to } => {

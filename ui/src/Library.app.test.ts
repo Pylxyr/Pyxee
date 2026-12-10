@@ -1236,3 +1236,88 @@ describe('albums', () => {
     localStorage.removeItem('pyxee.albumSort');
   });
 });
+
+describe('selecting several songs', () => {
+  const bar = () => screen.findByRole('toolbar', { name: 'Selected songs' });
+  const rowIn = (list: HTMLElement, title: string) => within(list).getByRole('button', { name: new RegExp(`^${title}`) });
+
+  it('Ctrl and a click picks songs of Liked songs, Shift takes in a run, and the bar queues them in the order of the list', async () => {
+    for (const t of [ORBIT, PAPER, NEON]) await mock.setLiked(t, true);
+    await openApp();
+    await go(/Library/);
+    const liked = await screen.findByRole('list', { name: 'Liked songs' });
+    // Newest like first: Neon Harbor, Paper Planes, Slow Orbit.
+    await fireEvent.click(rowIn(liked, 'Slow Orbit'), { ctrlKey: true });
+    expect(within(await bar()).getByRole('status').textContent).toBe('1 selected');
+    expect(rowIn(liked, 'Slow Orbit').getAttribute('aria-pressed')).toBe('true');
+    // While a selection is going, a plain click picks instead of playing.
+    await fireEvent.click(rowIn(liked, 'Neon Harbor'));
+    expect(player.state.current).toBeNull();
+    expect(within(await bar()).getByRole('status').textContent).toBe('2 selected');
+    // Shift takes in the run from the last one picked (Neon Harbor) to Paper Planes.
+    await fireEvent.click(rowIn(liked, 'Paper Planes'), { shiftKey: true });
+    expect(within(await bar()).getByRole('status').textContent).toBe('3 selected');
+    expect(within(await bar()).queryByRole('button', { name: 'Select all' })).toBeNull();
+    await fireEvent.click(within(await bar()).getByRole('button', { name: 'Add to queue' }));
+    await waitFor(() => expect(player.state.queue.map((e) => e.track.title)).toEqual(['Neon Harbor', 'Paper Planes', 'Slow Orbit']));
+    expect(snackbar.items.at(-1)?.message).toBe('Added 3 songs to the queue');
+    // Done: the selection is over and a click plays again.
+    await waitFor(() => expect(screen.queryByRole('toolbar', { name: 'Selected songs' })).toBeNull());
+    expect(rowIn(liked, 'Slow Orbit').getAttribute('aria-pressed')).toBeNull();
+  });
+
+  it('Select in the song menu starts one, Select all takes the list, Add to playlist adds them all, and Escape ends it', async () => {
+    for (const t of [ORBIT, PAPER, NEON]) await mock.setLiked(t, true);
+    const id = await mock.playlistCreate('Keep', []);
+    await openApp();
+    await go(/Library/);
+    const liked = await screen.findByRole('list', { name: 'Liked songs' });
+    await fireEvent.click(within(liked).getByRole('button', { name: 'More options for Paper Planes' }));
+    await fireEvent.click(await screen.findByRole('button', { name: 'Select' }));
+    await fireEvent.click(within(await bar()).getByRole('button', { name: 'Select all' }));
+    expect(within(await bar()).getByRole('status').textContent).toBe('3 selected');
+    await fireEvent.click(within(await bar()).getByRole('button', { name: 'Add to playlist' }));
+    const picker = await screen.findByRole('dialog', { name: 'Add 3 songs to a playlist' });
+    await fireEvent.click(within(picker).getByRole('button', { name: /^Keep/ }));
+    await waitFor(async () => expect((await mock.playlistGet(id)).entries.map((e) => e.track.title)).toEqual(['Neon Harbor', 'Paper Planes', 'Slow Orbit']));
+    expect(snackbar.items.at(-1)?.message).toBe('Added 3 songs to Keep');
+    await waitFor(() => expect(screen.queryByRole('toolbar', { name: 'Selected songs' })).toBeNull());
+
+    await fireEvent.click(rowIn(liked, 'Neon Harbor'), { metaKey: true });
+    await bar();
+    await fireEvent.keyDown(window, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('toolbar', { name: 'Selected songs' })).toBeNull());
+  });
+
+  it('in a playlist the picked songs are removed together, and one Undo puts each back in its place', async () => {
+    const id = await mock.playlistCreate('Mix', [NEON, PAPER, ORBIT, DEMO_TRACKS[3]!]);
+    await openApp();
+    nav.openPlaylist(id);
+    const songsIn = await screen.findByRole('list', { name: 'Songs in Mix' });
+    const titles = async () => (await mock.playlistGet(id)).entries.map((e) => e.track.title);
+    await fireEvent.click(rowIn(songsIn, 'Neon Harbor'), { ctrlKey: true });
+    await fireEvent.click(rowIn(songsIn, 'Slow Orbit'));
+    await fireEvent.click(within(await bar()).getByRole('button', { name: 'Remove from playlist' }));
+    await waitFor(async () => expect(await titles()).toEqual(['Paper Planes', 'Golden Hour Static']));
+    expect(snackbar.items.at(-1)?.message).toBe('Removed 2 songs');
+    snackbar.act(snackbar.items.at(-1)!.id);
+    await waitFor(async () => expect(await titles()).toEqual(['Neon Harbor', 'Paper Planes', 'Slow Orbit', 'Golden Hour Static']));
+  });
+
+  it('Like likes every picked song, and Undo unlikes only those it liked', async () => {
+    await mock.setLiked(PAPER, true);
+    await openApp();
+    nav.openRelease({ id: 'OLAK5uy_demo0', title: 'Harbor Nights', subtitle: 'Album', thumbnail: null, artist: 'Lowtide' });
+    const songsOn = await screen.findByRole('list', { name: /^Songs on/ });
+    const first = within(songsOn).getAllByRole('button').find((b) => b.classList.contains('trow-main'))!;
+    await fireEvent.click(first, { ctrlKey: true });
+    await fireEvent.click(within(await bar()).getByRole('button', { name: 'Select all' }));
+    const n = within(songsOn).getAllByRole('listitem').length;
+    await fireEvent.click(within(await bar()).getByRole('button', { name: 'Like' }));
+    await waitFor(() => expect(library.snapshot.likedKeys.length).toBeGreaterThanOrEqual(n));
+    const message = snackbar.items.at(-1)!.message;
+    expect(message).toMatch(/^Liked \d+ songs?$/);
+    snackbar.act(snackbar.items.at(-1)!.id);
+    await waitFor(() => expect(library.snapshot.likedKeys).toEqual([PAPER.key]));
+  });
+});

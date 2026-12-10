@@ -310,6 +310,61 @@ fn clean_name(name: &str) -> Result<String> {
     Ok(n.to_string())
 }
 
+fn remove_entry_in(tx: &Transaction<'_>, entry_id: i64, now: i64) -> Result<RemovedEntry> {
+    let (pid, position, added_at, track) = tx
+        .query_row(
+            &format!(
+                "SELECT e.playlist_id, e.position, e.added_at, {TRACK_COLS} FROM playlist_entries e
+                 JOIN tracks t ON t.key = e.track_key WHERE e.entry_id = ?1"
+            ),
+            [entry_id],
+            |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, i64>(1)? as usize,
+                    r.get::<_, Option<i64>>(2)?,
+                    track_from_row(r, 3)?,
+                ))
+            },
+        )
+        .optional()?
+        .ok_or(LibraryError::NotFound("playlist entry"))?;
+    tx.execute(
+        "DELETE FROM playlist_entries WHERE entry_id = ?1",
+        [entry_id],
+    )?;
+    tx.execute(
+        "UPDATE playlist_entries SET position = position - 1 WHERE playlist_id = ?1 AND position > ?2",
+        params![pid, position as i64],
+    )?;
+    touch(tx, pid, now)?;
+    Ok(RemovedEntry {
+        playlist_id: pid,
+        entry_id,
+        position,
+        track,
+        added_at,
+    })
+}
+
+fn restore_entry_in(tx: &Transaction<'_>, r: &RemovedEntry, now: i64) -> Result<i64> {
+    touch(tx, r.playlist_id, now)?;
+    let pos = r.position.min(playlist_len(tx, r.playlist_id)?);
+    upsert_track(tx, &r.track)?;
+    tx.execute(
+        "UPDATE playlist_entries SET position = position + 1 WHERE playlist_id = ?1 AND position >= ?2",
+        params![r.playlist_id, pos as i64],
+    )?;
+    insert_entry(
+        tx,
+        Some(r.entry_id),
+        r.playlist_id,
+        &r.track.key,
+        pos,
+        r.added_at,
+    )
+}
+
 fn touch(tx: &Transaction<'_>, playlist_id: i64, now: i64) -> Result<()> {
     let n = tx.execute(
         "UPDATE playlists SET updated_at = ?2 WHERE id = ?1",
@@ -763,64 +818,44 @@ impl Library {
     /// Removes one entry (undoable with `restore_entry`).
     pub fn remove_entry(&mut self, entry_id: i64, now: i64) -> Result<RemovedEntry> {
         let tx = self.conn.transaction()?;
-        let (pid, position, added_at, track) = tx
-            .query_row(
-                &format!(
-                    "SELECT e.playlist_id, e.position, e.added_at, {TRACK_COLS} FROM playlist_entries e
-                     JOIN tracks t ON t.key = e.track_key WHERE e.entry_id = ?1"
-                ),
-                [entry_id],
-                |r| {
-                    Ok((
-                        r.get::<_, i64>(0)?,
-                        r.get::<_, i64>(1)? as usize,
-                        r.get::<_, Option<i64>>(2)?,
-                        track_from_row(r, 3)?,
-                    ))
-                },
-            )
-            .optional()?
-            .ok_or(LibraryError::NotFound("playlist entry"))?;
-        tx.execute(
-            "DELETE FROM playlist_entries WHERE entry_id = ?1",
-            [entry_id],
-        )?;
-        tx.execute(
-            "UPDATE playlist_entries SET position = position - 1 WHERE playlist_id = ?1 AND position > ?2",
-            params![pid, position as i64],
-        )?;
-        touch(&tx, pid, now)?;
+        let r = remove_entry_in(&tx, entry_id, now)?;
         tx.commit()?;
-        Ok(RemovedEntry {
-            playlist_id: pid,
-            entry_id,
-            position,
-            track,
-            added_at,
-        })
+        Ok(r)
+    }
+
+    /// Removes several entries together, in this order: all or none (one that is gone already fails it). Each says the
+    /// place it had when it went, so `restore_entries` puts them back as they were.
+    pub fn remove_entries(&mut self, entry_ids: &[i64], now: i64) -> Result<Vec<RemovedEntry>> {
+        let tx = self.conn.transaction()?;
+        let removed = entry_ids
+            .iter()
+            .map(|&id| remove_entry_in(&tx, id, now))
+            .collect::<Result<Vec<_>>>()?;
+        tx.commit()?;
+        Ok(removed)
     }
 
     /// Puts a removed entry back at its old position (clamped if the playlist shrank meanwhile), with its own id and
     /// time; returns its id.
     pub fn restore_entry(&mut self, r: &RemovedEntry, now: i64) -> Result<i64> {
         let tx = self.conn.transaction()?;
-        touch(&tx, r.playlist_id, now)?;
-        let pos = r.position.min(playlist_len(&tx, r.playlist_id)?);
-        upsert_track(&tx, &r.track)?;
-        tx.execute(
-            "UPDATE playlist_entries SET position = position + 1 WHERE playlist_id = ?1 AND position >= ?2",
-            params![r.playlist_id, pos as i64],
-        )?;
-        let id = insert_entry(
-            &tx,
-            Some(r.entry_id),
-            r.playlist_id,
-            &r.track.key,
-            pos,
-            r.added_at,
-        )?;
+        let id = restore_entry_in(&tx, r, now)?;
         tx.commit()?;
         Ok(id)
+    }
+
+    /// Puts back what `remove_entries` took away, the last first, so each lands at its old place; returns their ids in
+    /// the order given.
+    pub fn restore_entries(&mut self, removed: &[RemovedEntry], now: i64) -> Result<Vec<i64>> {
+        let tx = self.conn.transaction()?;
+        let mut ids = removed
+            .iter()
+            .rev()
+            .map(|r| restore_entry_in(&tx, r, now))
+            .collect::<Result<Vec<_>>>()?;
+        tx.commit()?;
+        ids.reverse();
+        Ok(ids)
     }
 
     /// Moves an entry so it ends up at index `to` (clamped), like dragging in a list.

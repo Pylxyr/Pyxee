@@ -35,6 +35,6 @@
       <h2 class="t-strong">Similar to this song</h2>
       <Button variant="primary" size="sm" aria-label="Play all related songs" onclick={() => player.playTracks(tracks, 0)}>Play all</Button>
     </div>
-    <TrackList label="Related songs" head={false} {tracks} onplay={(i) => player.playTracks(tracks, i)} />
+    <TrackList label="Related songs" head={false} selectable={false} {tracks} onplay={(i) => player.playTracks(tracks, i)} />
   {/if}
 </div>

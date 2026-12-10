@@ -434,6 +434,23 @@ pub fn playlist_restore_entry(app: AppHandle, removed: RemovedEntryDto) -> Resul
     with_library(&app, |l| l.restore_entry(&removed, now_ms()))
 }
 
+/// Removes the selected entries of a playlist together, in this order; `playlist_restore_entries` undoes it.
+#[tauri::command(async)]
+pub fn playlist_remove_entries(
+    app: AppHandle,
+    entry_ids: Vec<i64>,
+) -> Result<Vec<RemovedEntryDto>, String> {
+    with_library(&app, |l| l.remove_entries(&entry_ids, now_ms()))
+}
+
+#[tauri::command(async)]
+pub fn playlist_restore_entries(
+    app: AppHandle,
+    removed: Vec<RemovedEntryDto>,
+) -> Result<Vec<i64>, String> {
+    with_library(&app, |l| l.restore_entries(&removed, now_ms()))
+}
+
 #[tauri::command(async)]
 pub fn playlist_move_entry(app: AppHandle, entry_id: i64, to: usize) -> Result<(), String> {
     with_library(&app, |l| l.move_entry(entry_id, to, now_ms()))

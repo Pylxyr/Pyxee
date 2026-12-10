@@ -5,6 +5,7 @@ import type { LibrarySnapshotDto } from './bindings/LibrarySnapshotDto';
 import type { PlaylistSummaryDto } from './bindings/PlaylistSummaryDto';
 import type { TrackDto } from './bindings/TrackDto';
 import { snackbar } from './snackbar.svelte';
+import { songs } from './format';
 
 const EMPTY: LibrarySnapshotDto = { revision: 0, likedKeys: [], playlists: [], historyCount: 0, savedReleases: [], error: null };
 
@@ -85,7 +86,14 @@ export class LibraryStore {
   async addToPlaylist(playlist: { id: number; name: string }, tracks: TrackDto[]) {
     try {
       const r = await this.#backend!.playlistAdd(playlist.id, tracks);
-      const done = r.added === 0 ? `Already in ${playlist.name}` : r.skipped > 0 ? `Added ${r.added} to ${playlist.name} (${r.skipped} already there)` : `Added to ${playlist.name}`;
+      const done =
+        r.added === 0
+          ? `Already in ${playlist.name}`
+          : r.skipped > 0
+            ? `Added ${r.added} to ${playlist.name} (${r.skipped} already there)`
+            : r.added > 1
+              ? `Added ${songs(r.added)} to ${playlist.name}`
+              : `Added to ${playlist.name}`;
       // Another version of a song already there (its video, an upload) is added, but said, so it is not heard twice unawares.
       const [first, ...more] = r.versions;
       const versions = first === undefined ? '' : more.length === 0 ? `. "${first}" may already be there in another version` : `. ${r.versions.length} songs may already be there in another version`;
