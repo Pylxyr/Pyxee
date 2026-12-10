@@ -1,0 +1,5 @@
+# The app's baseline profile: all of Pyxee's own code is compiled ahead of time when the app is installed (profileinstaller
+# writes it for a sideloaded APK), so the first scroll and the first Now Playing do not wait for the JIT. Compose,
+# Media3 and the other libraries ship their own profiles, which are merged with this one.
+HSPLdev/pyxee/app/**->**(**)**
+Ldev/pyxee/app/**;

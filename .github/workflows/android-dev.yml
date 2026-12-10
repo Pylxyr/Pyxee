@@ -1,0 +1,130 @@
+name: Android dev release
+
+# The native app (android/, Jetpack Compose over the Rust engine) as a dev release to install and try: built exactly
+# as a release is (R8 and resource shrinking, the Rust engine with fat LTO and one codegen unit, a baseline profile),
+# as `dev.pyxee.app.dev` ("Pyxee Dev"), so it installs beside a release and beside a debug build. It is signed with
+# the release key from the PYXEE_ANDROID_* secrets when they are set, so each build updates the last one in place.
+# The APKs (arm64-v8a, armeabi-v7a for older phones, and a universal one) are this run's artifact.
+
+on:
+  push:
+    branches: [android-native]
+    paths:
+      - "android/**"
+      - "crates/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "scripts/build-ffmpeg.sh"
+      - ".github/workflows/android-dev.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push makes an older build pointless.
+concurrency:
+  group: android-dev-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # The NDK the Gradle build uses (android/gradle/libs.versions.toml, `ndk`); FFmpeg is built with the same one.
+  NDK_VERSION: "30.0.16248370"
+
+jobs:
+  # The minimal static FFmpeg the decoder links (scripts/build-ffmpeg.sh, LGPL only), for each ABI, cached on the
+  # script and the NDK version.
+  ffmpeg:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      matrix:
+        target: [aarch64-linux-android, armv7-linux-androideabi]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: cache
+        with:
+          path: target/ffmpeg/${{ matrix.target }}
+          key: ffmpeg-${{ matrix.target }}-ndk${{ env.NDK_VERSION }}-${{ hashFiles('scripts/build-ffmpeg.sh') }}
+      - name: Android NDK
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" > /dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+      - name: Rust toolchain (from rust-toolchain.toml)
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: rustup toolchain install
+      - name: Build FFmpeg for ${{ matrix.target }}
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get install -y --no-install-recommends nasm make
+          cargo xtask ffmpeg --target ${{ matrix.target }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ffmpeg-${{ matrix.target }}
+          path: target/ffmpeg/${{ matrix.target }}
+          if-no-files-found: error
+          retention-days: 1
+
+  apk:
+    needs: ffmpeg
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+      # Before the long build: a key that cannot be used fails here, saying what is wrong with it. Without the secrets
+      # the APKs are signed with a throwaway key (installable, but each build must replace the last by uninstalling).
+      - name: Release signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.PYXEE_ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.PYXEE_ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ vars.PYXEE_ANDROID_KEY_ALIAS || 'pyxee' }}
+          KEY_PASSWORD: ${{ secrets.PYXEE_ANDROID_KEY_PASSWORD }}
+        run: scripts/android/release-key.sh --export
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          packages: ndk;${{ env.NDK_VERSION }}
+          log-accepted-android-sdk-licenses: false
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - name: Rust toolchain (from rust-toolchain.toml) and the Android targets
+        run: |
+          rustup toolchain install
+          rustup target add aarch64-linux-android armv7-linux-androideabi
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: android-native
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ffmpeg-aarch64-linux-android
+          path: target/ffmpeg/aarch64-linux-android
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ffmpeg-armv7-linux-androideabi
+          path: target/ffmpeg/armv7-linux-androideabi
+      - name: APKs (one per ABI, and universal)
+        working-directory: android
+        run: >-
+          ./gradlew --no-daemon :app:assembleDev
+          -Ppyxee.abis=arm64-v8a,armeabi-v7a -Ppyxee.splitAbis=true -Ppyxee.versionCode=${{ github.run_number }}
+      - name: Collect the APKs
+        run: |
+          sha="$(git rev-parse --short HEAD)"
+          out=android/app/build/outputs/apk/dev
+          find "$out" -name '*.apk'
+          mkdir -p dist
+          for abi in arm64-v8a armeabi-v7a universal; do
+            cp "$out/app-$abi-dev.apk" "dist/PyxeeDev-${{ github.run_number }}-$sha-$abi.apk"
+          done
+          (cd dist && sha256sum *.apk | tee SHA256SUMS.txt)
+          ls -la dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pyxee-dev-${{ github.run_number }}
+          path: dist
+          if-no-files-found: error
+          retention-days: 30

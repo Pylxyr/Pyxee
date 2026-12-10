@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The dev release's name on the launcher, so it is not mistaken for a release installed beside it. -->
+<resources>
+    <string name="app_name">Pyxee Dev</string>
+</resources>
