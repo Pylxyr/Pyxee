@@ -58,19 +58,19 @@ fn with_updated_ytdlp(source: YtDlpSource, data_dir: Option<&std::path::Path>) -
     }
 }
 
-/// Search-box suggestions ask Google for completions of what is being typed, so they are off by default; developer builds
-/// `PYXEE_YTMUSIC_DIRECT=0` keeps Pyxee from asking `YouTube` Music's own API (songs search, Explore): songs searches then
-/// `PYXEE_DIRECT_STREAMS=0` keeps Pyxee from asking `YouTube`'s own `player` endpoint for stream addresses: every song is
 /// Every `PYXEE_*` variable that changes how the app behaves. A release build runs with none of them: there is no
 /// Settings > Advanced and no `.env` file any more, and a variable that happens to be set in the system is not read
 /// either, so the app always runs with its built-in, safe defaults (no sign-in cookies, its own copy of yt-dlp, the
 /// default log level). Developer builds keep reading them from the environment.
-const BEHAVIOUR_VARS: [&str; 12] = [
+const BEHAVIOUR_VARS: [&str; 13] = [
     "PYXEE_YTDLP",
     "PYXEE_JS_RUNTIME",
     "PYXEE_COOKIES",
     "PYXEE_COOKIES_FROM_BROWSER",
     "PYXEE_YTDLP_PLAYER_CLIENT",
+    // Read by the stream source in every build (sources::innertube), so it is dropped here too: a name from the source
+    // itself, so renaming it there cannot leave this list behind.
+    pyxee_sources::innertube::CLIENTS_VAR,
     "PYXEE_YTMUSIC_DIRECT",
     "PYXEE_DIRECT_STREAMS",
     "PYXEE_SUGGESTIONS",
@@ -381,6 +381,7 @@ mod main_tests {
             "PYXEE_YTDLP",
             "PYXEE_LOG",
             "PYXEE_SIM",
+            "PYXEE_STREAM_CLIENTS",
         ] {
             assert!(ignored.contains(&name), "{name}");
         }

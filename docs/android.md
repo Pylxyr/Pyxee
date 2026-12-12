@@ -1,8 +1,9 @@
 # Android
 
-Pyxee runs on Android 8.0 (API 26) and later, on ARM phones: `arm64-v8a` (nearly every phone of the last ten years) and
-`armeabi-v7a` (older 32-bit ones). It is the same app as on the desktop: the Rust engine, the library and the Svelte
-interface, in a Tauri 2 Android shell with a small Kotlin plugin for what only Android does.
+Pyxee for Android is a native app (Jetpack Compose) on the same Rust engine as the Windows app: the same search and
+streams, gapless playback, crossfade, automix, volume levelling, equalizer and synced lyrics. It runs on Android 8.0
+(API 26) and later, on ARM phones: `arm64-v8a` (nearly every phone of the last ten years) and `armeabi-v7a` (older
+32-bit ones).
 
 ## Install
 
@@ -13,27 +14,29 @@ are smaller and run on that processor only. Open the file on the phone, or from 
 adb install -r Pyxee-<version>-universal.apk
 ```
 
-A newer APK installs over an older one and keeps the library, as long as both are signed with the release key (see
-Signing). Pyxee is not in the Play Store.
+Pyxee is not in the Play Store.
+
+## Updating and signing
+
+The app does not check for updates. Download the newer APK from the
+[releases](https://github.com/Pylxyr/Pyxee/releases/latest) and install it over the old one: it keeps your library, as
+long as both are signed with the same key. Release APKs are signed with the project's release key. An APK you build
+yourself is signed with another key (or Android's debug key), so Android refuses to install it over a release: uninstall
+first, which removes the app's data.
 
 ## What is different on a phone
 
-- **Playing in the background.** A media-playback foreground service (`PlaybackService.kt`) with a Media3 media session
-  (`EnginePlayer.kt`) mirrors the engine: the notification, the lock screen, headset buttons and watches control it.
-  Pyxee's engine still decodes and plays; Media3 plays nothing itself. Audio focus: a call pauses, a navigation prompt
-  lowers the volume (in the engine), unplugging headphones pauses and plugging them (or connecting earbuds) back in
-  plays on. A partial wake lock is held only while playing.
-- **Songs on the phone.** Library -> On this device -> **Allow access to music** (`READ_MEDIA_AUDIO`, or storage before
-  Android 13) lists the phone's music from its media store; **Add from files** opens the system's picker for anything
-  else. Both are `content://` addresses (`crates/sources/src/content.rs`), opened through the content resolver.
-- **Mobile data.** Fetching ahead (the next song before it starts, automix and loudness measuring of upcoming songs, the
-  video behind Now Playing) waits for an unmetered connection unless **Settings** -> **Phone** -> **Fetch ahead on
-  mobile data** is on. See [privacy.md](privacy.md).
-- **The layout.** The narrow layout, made for fingers: 48 dp targets, the system bars' insets, no hover-only controls,
-  the player sheet pulled up from the bar at the bottom (the page behind it steps back while it moves), the song in that
-  bar swiped aside for the next or previous one, pages pushed and popped, short vibrations when a gesture takes effect,
-  and Android's predictive Back: it closes a sheet, then Now Playing, then goes from something opened (a playlist, an
-  artist, results) to the page before, and from Explore, Library or Queue to Home; from Home the app goes to the
-  background and the music plays on.
-- **Not on a phone:** the tray, autostart, the single-instance lock, Discord, the Windows notification-area buttons,
-  the output-device picker, the self-updater and yt-dlp. Their settings are hidden.
+- **Looks.** Four looks to choose from in **Settings** (Liquid Glass, Bloom, Vinyl and Ink), with the colours taken from
+  the cover, a true-black option, and light effects you can turn off. The lyrics can replace the cover on Now Playing.
+- **Playing in the background.** A media-playback foreground service with a Media3 media session mirrors the engine: the
+  notification, the lock screen, headset and Bluetooth buttons and watches control it. Pyxee's engine still decodes and
+  plays; Media3 plays nothing itself. Swiping the app away from the recent apps keeps the music going if it is playing.
+  A call or another app asking for audio pauses Pyxee and it plays on when they are done; a navigation prompt lowers its
+  volume; unplugging headphones or losing a Bluetooth output pauses. From Android 13 the app asks for permission to show
+  its notification, which the playback controls live in.
+- **Mobile data.** The next song is fetched ahead of time only on an unmetered connection, unless **Settings** ->
+  **Data** -> **Fetch ahead on mobile data** is on. See [privacy.md](privacy.md).
+- **Backups.** Android's backup keeps your library and where you were in the queue (`library.db` and `session.json`)
+  and nothing else.
+- **Not in the Android app:** playing the music stored on the phone, Last.fm, SponsorBlock, the sleep timer, Spotify
+  import, update checks, and the desktop's tray, Discord and yt-dlp. The Windows app has most of these.

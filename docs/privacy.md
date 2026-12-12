@@ -28,11 +28,10 @@ Like any request on the internet, each of these also sees your IP address. yt-dl
 
 The phone app sends what the desktop app sends, as above, and nothing else; these are the differences.
 
-- **Mobile data.** On a connection the phone calls metered (mobile data, a hotspot, a Wi-Fi network marked as metered), Pyxee does not fetch ahead: the next song is not downloaded before it starts, songs are not measured in advance for automix and **Even out the volume**, and no music video is played behind Now Playing. What you listen to still plays and is measured while it plays. **Settings** -> **Phone** -> **Fetch ahead on mobile data** turns that back on (off by default). Pyxee learns whether the connection is metered from the phone itself (Android's connectivity service), which sends nothing.
-- **Songs on the phone.** With **Allow access to music**, Pyxee reads the list of music files from the phone's media store (titles, artists, albums, lengths) and the files you play. Nothing about them is sent anywhere. Files you add with **Add from files** are opened through the system's file picker; only those files can be read.
+- **Mobile data.** On a connection the phone calls metered (mobile data, a hotspot, a Wi-Fi network marked as metered), Pyxee does not fetch ahead: the next song is not downloaded before it starts, songs are not measured in advance for automix and **Even out the volume**, and no music video is played behind Now Playing. What you listen to still plays and is measured while it plays. **Settings** -> **Data** -> **Fetch ahead on mobile data** turns that back on (off by default). Pyxee learns whether the connection is metered from the phone itself (Android's connectivity service), which sends nothing.
 - **HTTPS** is checked against the phone's own certificate store.
 - **The lock screen and the notification** show the song that plays and its cover. For a YouTube song Pyxee loads the cover from YouTube's servers for them, the same picture the page shows; the cover of your own file is read on the phone.
-- **Not on the phone:** the self-updater (new versions are APKs from GitHub, downloaded by you), yt-dlp, Discord Rich Presence and the Windows notification-area buttons. None of them sends anything there.
+- **Not in the Android app:** Last.fm, SponsorBlock, Spotify import, music stored on the phone, the self-updater (new versions are APKs from GitHub, downloaded by you), yt-dlp and Discord Rich Presence. None of them sends anything there.
 
 ### Good to know
 
