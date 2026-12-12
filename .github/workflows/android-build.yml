@@ -1,9 +1,9 @@
 name: Android build
 
-# The Android APKs (docs/android.md), shared by android.yml (every push to the android branch) and release.yml (a
-# release): the minimal FFmpeg for each ABI (cached), Rust lints for the Android targets, the APKs (arm64-v8a,
-# armeabi-v7a, and both in one for whoever does not know which), the Kotlin unit tests, and the APKs with their
-# checksums as an artifact.
+# The Android APKs of the native app (android/, Jetpack Compose over the Rust engine), built for a release by
+# release.yml (android-dev.yml builds the dev ones): the minimal FFmpeg for each ABI (cached), Rust lints for the crates
+# the app links, the release APKs (arm64-v8a, armeabi-v7a, and both in one for whoever does not know which) signed with
+# the release key, the Kotlin unit tests, and the APKs with their checksums as an artifact.
 
 on:
   workflow_call:
@@ -39,8 +39,9 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: 1
-  # The NDK Tauri 2's current release supports. The SDK platform (compileSdk) is fetched by the Android Gradle Plugin.
-  NDK_VERSION: "29.0.14206865"
+  # The NDK the Gradle build uses (android/gradle/libs.versions.toml, `ndk`); FFmpeg is built with the same one. The SDK
+  # platform (compileSdk) is fetched by the Android Gradle Plugin.
+  NDK_VERSION: "30.0.16248370"
 
 jobs:
   # The minimal static FFmpeg the decoder links (scripts/build-ffmpeg.sh, the desktop's configure flags, LGPL only, no
@@ -88,7 +89,7 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
       # A release sets its version in the checkout, exactly as release.yml's own build does (the APK's versionName and
-      # versionCode come from crates/app/tauri.conf.json).
+      # versionCode come from android/version.properties, which bump_version.py writes).
       - name: Set the release version
         if: ${{ inputs.release_version != '' }}
         run: |
@@ -116,11 +117,6 @@ jobs:
           packages: ndk;${{ env.NDK_VERSION }}
           log-accepted-android-sdk-licenses: false
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: ui/package-lock.json
       - name: Rust toolchain (from rust-toolchain.toml) and the Android targets
         run: |
           rustup toolchain install
@@ -138,33 +134,48 @@ jobs:
         with:
           name: ffmpeg-armv7-linux-androideabi
           path: target/ffmpeg/armv7-linux-androideabi
-      - run: npm ci --prefix ui
-      - run: npm run build --prefix ui # Tauri embeds ui/dist at compile time
+      # The crates the app links (scripts/check_tauri_free.py lists the same), for both ABIs. The desktop crate is not
+      # one of them and has no Android target.
       - name: Clippy for Android (arm64 and armv7)
         run: |
           for target in aarch64-linux-android armv7-linux-androideabi; do
             eval "$(scripts/android/ndk-env.sh "$target")"
-            cargo clippy --workspace --all-targets --locked --target "$target" -- -D warnings
+            cargo clippy --locked --all-targets --target "$target" \
+              -p pyxee-core -p pyxee-audio -p pyxee-sources -p pyxee-library -p pyxee-lyrics \
+              -p pyxee-shell -p pyxee-net -p pyxee-runtime -p pyxee-ffi -- -D warnings
           done
       - name: APKs (one per ABI, and universal)
-        working-directory: crates/app
-        run: |
-          ../../ui/node_modules/.bin/tauri android build --ci --apk --target aarch64 --target armv7 --split-per-abi
-          ../../ui/node_modules/.bin/tauri android build --ci --apk --target aarch64 --target armv7
+        working-directory: android
+        run: >-
+          ./gradlew --no-daemon :app:assembleRelease
+          -Ppyxee.abis=arm64-v8a,armeabi-v7a -Ppyxee.splitAbis=true
       - name: Kotlin unit tests
-        working-directory: crates/app/gen/android
-        run: ./gradlew --no-daemon :app:testUniversalDebugUnitTest
+        working-directory: android
+        run: ./gradlew --no-daemon :app:testDebugUnitTest -Ppyxee.abis=arm64-v8a
       - name: Collect the APKs
         run: |
           version="$(python3 scripts/bump_version.py --current)"
-          out=crates/app/gen/android/app/build/outputs/apk
+          out=android/app/build/outputs/apk/release
           find "$out" -name '*.apk'
           mkdir -p dist/android
-          cp "$out/arm64/release/app-arm64-release.apk" "dist/android/Pyxee-$version-arm64-v8a.apk"
-          cp "$out/arm/release/app-arm-release.apk" "dist/android/Pyxee-$version-armeabi-v7a.apk"
-          cp "$out/universal/release/app-universal-release.apk" "dist/android/Pyxee-$version-universal.apk"
+          cp "$out/app-arm64-v8a-release.apk" "dist/android/Pyxee-$version-arm64-v8a.apk"
+          cp "$out/app-armeabi-v7a-release.apk" "dist/android/Pyxee-$version-armeabi-v7a.apk"
+          cp "$out/app-universal-release.apk" "dist/android/Pyxee-$version-universal.apk"
           (cd dist/android && sha256sum *.apk | tee SHA256SUMS-android.txt)
           ls -la dist/android
+      # A release build without the release key falls back to the debug key; such an APK could never be updated in
+      # place, so a release must not ship one.
+      - name: The APKs are signed with the release key, not the debug key
+        if: ${{ inputs.require_signing }}
+        run: |
+          apksigner="$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)"
+          for apk in dist/android/*.apk; do
+            "$apksigner" verify --print-certs "$apk" | tee /tmp/certs.txt
+            if [[ "$(cat /tmp/certs.txt)" == *"CN=Android Debug"* ]]; then
+              echo "::error::$apk is signed with the debug key, not the release key."
+              exit 1
+            fi
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ inputs.artifact }}

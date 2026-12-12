@@ -103,3 +103,29 @@ class AndroidRelease(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AndroidBuildMatchesTheNativeApp(unittest.TestCase):
+    """The release build once still ran the Tauri Android project, which the native app replaced."""
+
+    def test_the_release_build_does_not_build_a_tauri_project(self):
+        for stale in ("tauri android", "gen/android", "tauri.conf.json)"):
+            self.assertNotIn(stale, ANDROID_BUILD)
+        self.assertIn(":app:assembleRelease", ANDROID_BUILD)
+
+    def test_every_workflow_builds_ffmpeg_with_the_ndk_gradle_uses(self):
+        toml = (ROOT / "android/gradle/libs.versions.toml").read_text(encoding="utf-8")
+        gradle_ndk = re.search(r'(?m)^ndk = "([^"]+)"', toml).group(1)
+        for name in ("android-build.yml", "android-dev.yml"):
+            text = (ROOT / ".github/workflows" / name).read_text(encoding="utf-8")
+            self.assertEqual(re.search(r'(?m)^\s*NDK_VERSION: "([^"]+)"', text).group(1), gradle_ndk, name)
+
+    def test_the_release_build_type_is_signed_with_the_release_key_when_there_is_one(self):
+        gradle = (ROOT / "android/app/build.gradle.kts").read_text(encoding="utf-8")
+        release = block(block(gradle, "buildTypes {"), "release {")
+        self.assertIn('signingConfigs.findByName("ci")', release)
+
+    def test_the_apps_version_comes_from_the_file_bump_version_writes(self):
+        gradle = (ROOT / "android/app/build.gradle.kts").read_text(encoding="utf-8")
+        self.assertIn('versionProps.getProperty("versionName")', gradle)
+        self.assertNotIn("0.0.0-proto", gradle)

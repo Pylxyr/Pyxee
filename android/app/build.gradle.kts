@@ -9,6 +9,9 @@ val abis: List<String> =
   (providers.gradleProperty("pyxee.abis").orNull ?: "arm64-v8a,x86_64").split(',').map { it.trim() }
 val splitAbis: Boolean = providers.gradleProperty("pyxee.splitAbis").orNull == "true"
 
+/** The app's version: version.properties, which scripts/bump_version.py writes together with every other version file. */
+val versionProps = java.util.Properties().apply { rootProject.file("version.properties").inputStream().use { load(it) } }
+
 android {
   namespace = "dev.pyxee.app"
   compileSdk { version = release(37) { minorApiLevel = 2 } }
@@ -16,9 +19,10 @@ android {
     applicationId = "dev.pyxee.app"
     minSdk = 26
     targetSdk = 37
-    // CI passes its run number (android-dev.yml), so each dev build updates the last one in place.
-    versionCode = providers.gradleProperty("pyxee.versionCode").orNull?.toInt() ?: 1
-    versionName = "0.0.0-proto"
+    // versionCode rises with every release (bump_version.py derives it from the version). CI passes its run number for
+    // dev builds (android-dev.yml), so each dev build updates the last one in place.
+    versionCode = providers.gradleProperty("pyxee.versionCode").orNull?.toInt() ?: versionProps.getProperty("versionCode").toInt()
+    versionName = versionProps.getProperty("versionName")
     // The ABIs the engine is built for (engine/build.gradle.kts): native code of other ABIs that libraries bring would
     // only add size, with no engine beside it to run. With `-Ppyxee.splitAbis=true` the ABI splits below choose them
     // instead (Gradle refuses both at once).
@@ -55,8 +59,10 @@ android {
       isMinifyEnabled = true
       isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-      // The bake-off measures a release build; it is signed with the debug key only on this machine.
-      signingConfig = signingConfigs.getByName("debug")
+      // The release key when the environment has it (a release job always does: android-build.yml refuses to go on
+      // without it). Without it, the debug key, so a release build still installs on this machine but can never be
+      // taken for, or update, a real release.
+      signingConfig = signingConfigs.findByName("ci") ?: signingConfigs.getByName("debug")
     }
     // A release build (R8, no debugger) that installs as the debug app: what performance is measured on, on a phone
     // that may also have a real release installed.
@@ -64,6 +70,8 @@ android {
       initWith(getByName("release"))
       applicationIdSuffix = ".debug"
       matchingFallbacks += "release"
+      // Installs over a debug build, so it keeps the debug key even where the release key is set.
+      signingConfig = signingConfigs.getByName("debug")
     }
     // The dev release people install to try the app: everything a release is (R8, resource shrinking, the Rust engine
     // with whole-program optimisation), beside both a release and a debug install, and signed with the release key
