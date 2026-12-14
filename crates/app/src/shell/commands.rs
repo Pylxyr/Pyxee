@@ -138,6 +138,10 @@ pub fn shell_get(app: AppHandle) -> ShellSettingsDto {
 #[tauri::command]
 pub fn shell_set(app: AppHandle, settings: ShellSettingsDto) -> Result<ShellSettingsDto, String> {
     let shell = app.state::<ShellState>();
+    let _change = shell
+        .lastfm_changes
+        .lock()
+        .map_err(|_| "Settings are unavailable.")?;
     let lastfm_turned_on;
     {
         let mut s = shell
@@ -152,6 +156,11 @@ pub fn shell_set(app: AppHandle, settings: ShellSettingsDto) -> Result<ShellSett
         s.flyout_on_click = settings.flyout_on_click;
         s.always_on_top = settings.always_on_top;
         s.discord_presence = settings.discord_presence;
+        if s.lastfm_scrobbling && !settings.lastfm_scrobbling {
+            shell
+                .lastfm_generation
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
         s.lastfm_scrobbling = settings.lastfm_scrobbling;
         s.check_prereleases = settings.check_prereleases;
     }
@@ -237,9 +246,9 @@ pub async fn audio_device_set(
 /// Settings > Connections > "Clear Last.fm data": signs out, deletes the saved sign-in and the scrobbles waiting to be
 /// sent, and turns scrobbling off. Resolves to the settings now in effect.
 #[tauri::command]
-pub fn lastfm_clear(app: AppHandle) -> ShellSettingsDto {
-    super::clear_lastfm(&app);
-    shell_get(app)
+pub fn lastfm_clear(app: AppHandle) -> Result<ShellSettingsDto, String> {
+    super::clear_lastfm(&app)?;
+    Ok(shell_get(app))
 }
 
 /// The page's saved settings (see [`UiPrefsState`]): asked once at start, before the page reads its own store.

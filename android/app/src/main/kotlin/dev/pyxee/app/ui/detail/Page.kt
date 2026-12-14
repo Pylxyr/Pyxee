@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -158,7 +159,14 @@ fun ArtistHero(name: String, subtitle: String, picture: String?, actions: @Compo
       )
       RoundIcon(Icons.Back, "Back", onClick = { navigation.back() }, modifier = Modifier.statusBarsPadding().padding(4.dp))
       Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 20.dp)) {
-        Text(name, style = Pyxee.Type.screen.copy(fontSize = 52.sp, lineHeight = 54.sp), color = room.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(
+          name,
+          style = Pyxee.Type.screen.copy(lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified),
+          autoSize = TextAutoSize.StepBased(minFontSize = 28.sp, maxFontSize = 52.sp, stepSize = 2.sp),
+          color = room.text,
+          maxLines = 2,
+          overflow = TextOverflow.Ellipsis,
+        )
         if (subtitle.isNotBlank()) Text(subtitle, style = Pyxee.Type.body, color = room.textDim, modifier = Modifier.padding(top = 2.dp))
       }
     }

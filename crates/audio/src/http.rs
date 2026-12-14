@@ -53,7 +53,12 @@ struct State {
     held: bool,
 }
 
+/// Permission for a speculative transfer, rechecked at every request until playback needs the stream.
+pub type TransferGuard = Arc<dyn Fn() -> bool + Send + Sync>;
+
 struct Shared {
+    permission: Option<TransferGuard>,
+    playing: AtomicBool,
     state: Mutex<State>,
     wake: Condvar,
     /// Where the decoder reads next (bytes). Kept outside the lock: it moves with every read.
@@ -61,6 +66,10 @@ struct Shared {
 }
 
 impl Shared {
+    fn allowed(&self) -> bool {
+        self.playing.load(Ordering::Acquire) || self.permission.as_ref().is_none_or(|allow| allow())
+    }
+
     fn lock(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -173,12 +182,15 @@ struct Fetcher {
 }
 
 impl Fetcher {
-    fn fetch(&self, idx: u64) -> Result<Vec<u8>, FetchError> {
+    fn fetch(&self, idx: u64, shared: &Shared) -> Result<Vec<u8>, FetchError> {
         let from = idx * CHUNK;
         let to = (from + CHUNK).min(self.len) - 1;
         let want = to - from + 1;
         // Asked once more on a fresh connection when the pooled one turns out to be closed.
         let resp = pyxee_net::retry_stale(|| {
+            if !shared.allowed() {
+                return Err(ureq::Error::Io(io::Error::other("download paused")));
+            }
             with_headers(self.agent.get(&self.url), &self.headers)
                 .header(RANGE, format!("bytes={from}-{to}"))
                 .call()
@@ -189,7 +201,7 @@ impl Fetcher {
             )),
             Ok(resp) => {
                 let mut data = Vec::with_capacity(want as usize);
-                match read_body(resp, want, &mut data) {
+                match read_body(resp, want, &mut data, || shared.allowed()) {
                     Ok(()) if data.len() as u64 == want => Ok(data),
                     Ok(()) => Err(FetchError::Transient(format!(
                         "short answer: {} of {want} bytes",
@@ -216,11 +228,20 @@ fn read_body(
     resp: ureq::http::Response<ureq::Body>,
     want: u64,
     into: &mut Vec<u8>,
+    allowed: impl Fn() -> bool,
 ) -> io::Result<()> {
-    resp.into_body()
-        .into_reader()
-        .take(want + 1)
-        .read_to_end(into)?;
+    let mut reader = resp.into_body().into_reader().take(want + 1);
+    let mut buffer = [0; 8192];
+    loop {
+        if !allowed() {
+            return Err(io::Error::other("download paused"));
+        }
+        let n = reader.read(&mut buffer)?;
+        if n == 0 {
+            break;
+        }
+        into.extend_from_slice(&buffer[..n]);
+    }
     into.truncate(usize::try_from(want).unwrap_or(usize::MAX));
     Ok(())
 }
@@ -274,6 +295,14 @@ fn download_loop(shared: Arc<Shared>, f: Fetcher, mut hook: Option<CompletionHoo
                 if st.closed {
                     return;
                 }
+                if !shared.allowed() {
+                    st = shared
+                        .wake
+                        .wait_timeout(st, CANCEL_CHECK)
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .0;
+                    continue;
+                }
                 let read_pos = shared.read_pos.load(Ordering::Relaxed);
                 match next_wanted(&mut st, total, big, read_pos) {
                     Some(i) => break i,
@@ -283,7 +312,7 @@ fn download_loop(shared: Arc<Shared>, f: Fetcher, mut hook: Option<CompletionHoo
                 }
             }
         };
-        match f.fetch(idx) {
+        match f.fetch(idx, &shared) {
             Ok(data) => {
                 failures = 0;
                 let mut st = shared.lock();
@@ -305,6 +334,7 @@ fn download_loop(shared: Arc<Shared>, f: Fetcher, mut hook: Option<CompletionHoo
                 shared.wake.notify_all();
                 return;
             }
+            Err(FetchError::Transient(_)) if !shared.allowed() => {}
             Err(FetchError::Transient(msg)) => {
                 failures += 1;
                 shared.lock().last_error = Some(msg);
@@ -361,10 +391,25 @@ impl HttpRangeSource {
         hook: Option<CompletionHook>,
         held: bool,
     ) -> Result<Self, AudioError> {
+        Self::open_guarded(url, headers, cancel, hook, held, None)
+    }
+
+    /// A speculative stream may lose permission even while its URL or first chunk is pending.
+    pub fn open_guarded(
+        url: &str,
+        headers: &[(String, String)],
+        cancel: Arc<AtomicBool>,
+        hook: Option<CompletionHook>,
+        held: bool,
+        permission: Option<TransferGuard>,
+    ) -> Result<Self, AudioError> {
         let agent = agent();
         // The first request is a GET that may be sent twice: a connection kept from an earlier song that the server has
         // since closed fails here, and one more try (on a fresh connection) is what the listener would do by hand.
         let first = || {
+            if permission.as_ref().is_some_and(|allow| !allow()) {
+                return Err(ureq::Error::Io(io::Error::other("prefetch cancelled")));
+            }
             with_headers(agent.get(url), headers)
                 .header(RANGE, "bytes=0-0")
                 .call()
@@ -391,8 +436,10 @@ impl HttpRangeSource {
                 AudioError::Unsupported("the server does not support range requests".into())
             })?;
         // The one byte asked for is read as well, so the first chunk goes over the same connection.
-        let _ = read_body(resp, 1, &mut Vec::with_capacity(1));
+        let _ = read_body(resp, 1, &mut Vec::with_capacity(1), || true);
         let shared = Arc::new(Shared {
+            permission,
+            playing: AtomicBool::new(false),
             state: Mutex::new(State {
                 held,
                 ..State::default()
@@ -463,7 +510,7 @@ impl HttpRangeSource {
             if let Some(code) = st.fatal {
                 return Err(io::Error::other(HttpStatus(code)));
             }
-            if self.cancel.load(Ordering::SeqCst) {
+            if self.cancel.load(Ordering::SeqCst) || !self.shared.allowed() {
                 return Err(io::Error::new(io::ErrorKind::Interrupted, Cancelled));
             }
             if started.elapsed() >= STALL_LIMIT {
@@ -549,6 +596,13 @@ pub struct BufferProbe {
 }
 
 impl BufferProbe {
+    /// A queued stream becomes foreground work at the join or fade.
+    pub(crate) fn play(&self) {
+        if !self.shared.playing.swap(true, Ordering::AcqRel) {
+            self.shared.wake.notify_all();
+        }
+    }
+
     /// The file's size in bytes.
     #[must_use]
     pub fn total(&self) -> u64 {

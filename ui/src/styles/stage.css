@@ -489,7 +489,11 @@
 }
 /* The page keeps room for the navigation island along the edge it lies on (set by Island.svelte). */
 .shell[data-layout='narrow'] [data-testid='page-scroll'] {
-  padding-bottom: calc(2rem + var(--island-room-bottom, 0px));
+  padding-bottom: calc(2rem + max(var(--island-room-bottom, 0px), var(--focus-room, 0px)));
+  scroll-padding-block: 8px calc(8px + var(--island-room-bottom, 0px));
+}
+.shell[data-layout='narrow'] [data-testid='page-header'],
+.shell[data-layout='narrow'] [data-testid='page-scroll'] {
   padding-left: calc(var(--page-pad) + var(--island-room-left, 0px));
   padding-right: calc(var(--page-pad) + var(--island-room-right, 0px));
 }

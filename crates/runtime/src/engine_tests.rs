@@ -374,6 +374,14 @@ fn on_a_metered_connection_the_next_song_waits_until_ahead_is_allowed() {
         "nothing was opened ahead"
     );
     assert!(r.shared.prefetches.lock().unwrap().is_empty());
+    r.engine.change_rate(44_100);
+    r.cmd(Command::Seek(1_000));
+    r.run_until(1, |_| false);
+    assert_eq!(
+        asked_next.load(Ordering::SeqCst),
+        0,
+        "rate and seek still respect metering"
+    );
     // Back on Wi-Fi: the waiting prefetch runs by itself.
     fetch_ahead.set_metered(false);
     assert!(
@@ -382,6 +390,20 @@ fn on_a_metered_connection_the_next_song_waits_until_ahead_is_allowed() {
     );
     assert_eq!(*r.shared.prefetches.lock().unwrap(), vec!["ok".to_string()]);
     assert_eq!(asked_next.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn metered_playback_advances_without_a_manual_skip() {
+    let mut r = Rig::new(LocalSource);
+    r.engine
+        .set_fetch_ahead(pyxee_shell::fetch_ahead::FetchAhead::for_platform(true));
+    r.cmd(Command::SetAutoplay(false));
+    r.cmd(Command::PlayTracks {
+        tracks: vec![file_track("a_44k.flac"), file_track("a_44k.flac")],
+        start: 0,
+    });
+    let ids = r.entry_ids();
+    assert!(r.run_until(10, |r| r.snapshot().audible.map(|i| i.0) == Some(ids[1])));
 }
 
 #[test]
@@ -543,7 +565,7 @@ fn a_song_kept_from_an_earlier_play_starts_without_resolving_or_any_network() {
     let _ = std::fs::remove_dir_all(&dir);
     let kept = Arc::new(AudioCache::open(Some(dir), None));
     // The cache is off until a limit is chosen.
-    kept.set_limit_mb(256);
+    kept.set_limit_mb(256).unwrap();
     let bytes = std::fs::read(fixture("a_48k.webm")).unwrap();
     kept.store("yt:aaaaaaaaaaa", "webm", &[Arc::new(bytes)]);
     assert!(

@@ -19,7 +19,8 @@ export const noLibrary: LibraryBackend = {
   playlistMoveEntry: async () => {},
   playlistSetOrder: async () => [],
   historyGet: async () => [],
-  historyClear: async () => [],
+  historyClear: async () => 1,
+  historyUndoClear: async () => {},
   libraryRefreshCovers: async () => ({ checked: 0, updated: 0, albums: 0, stopped: null }),
   libraryAlbums: async () => ({ albums: [], withoutAlbum: 0 }),
   libraryArtists: async () => ({ artists: [] }),
@@ -122,6 +123,8 @@ export const noShell = {
     throw 'Choose a backup to restore first.';
   },
   libraryRestoreUndo: async () => {},
+  importCancel: async () => {},
+  importRetry: async () => { throw new Error('No import to retry.'); },
   playlistImport: async () => null,
   playlistImportLink: async (): Promise<never> => {
     throw 'Importing from a link is not available here.';

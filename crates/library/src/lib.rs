@@ -4,8 +4,8 @@
 
 mod backup;
 pub use backup::{
-    BACKUP_FORMAT, BACKUP_KIND, Backup, BackupEntry, BackupLike, BackupPlay, BackupPlaylist,
-    BackupRelease, BackupSummary,
+    BACKUP_FORMAT, BACKUP_KIND, Backup, BackupEntry, BackupHidden, BackupLike, BackupPlay,
+    BackupPlaylist, BackupRelease, BackupSummary,
 };
 use pyxee_core::{Album, Track};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
@@ -196,7 +196,7 @@ pub struct Library {
 }
 
 /// The schema version this build understands (`PRAGMA user_version`).
-const SCHEMA_VERSION: i64 = 6;
+const SCHEMA_VERSION: i64 = 7;
 
 const SCHEMA_V1: &str = "
 CREATE TABLE tracks (
@@ -255,6 +255,15 @@ CREATE TABLE saved_releases (
 /// until put back with Undo; the rows of songs the library forgets go with them.
 const SCHEMA_V6: &str = "
 CREATE TABLE picks_hidden (track_key TEXT PRIMARY KEY, hidden_at INTEGER NOT NULL);
+";
+
+/// Version 7: a portable random identity for each playlist. A restore also retains the displaced library's
+/// mappings until the next replacement, so Undo can recover its local ids and offline selections.
+const SCHEMA_V7: &str = "
+CREATE TABLE playlist_identity (
+    id INTEGER PRIMARY KEY, token TEXT NOT NULL UNIQUE DEFAULT (hex(randomblob(16)))
+);
+INSERT INTO playlist_identity (id) SELECT id FROM playlists;
 ";
 
 fn track_from_row(r: &rusqlite::Row<'_>, at: usize) -> rusqlite::Result<Track> {
@@ -503,6 +512,7 @@ impl Library {
             (4, SCHEMA_V4),
             (5, SCHEMA_V5),
             (6, SCHEMA_V6),
+            (7, SCHEMA_V7),
         ] {
             if version < target
                 && let Err(e) = conn.execute_batch(&format!(
@@ -683,6 +693,15 @@ impl Library {
     }
 
     // ------------------------------------------------------------ playlists
+    /// A missing playlist with a known identity is set aside by a restore. Its offline pin can still be used by Undo.
+    pub fn knows_playlist(&self, id: i64) -> Result<bool> {
+        Ok(self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM playlist_identity WHERE id = ?1)",
+            [id],
+            |r| r.get(0),
+        )?)
+    }
+
     /// Creates a playlist, optionally filled with `tracks` (kept as given, repeats included).
     pub fn create_playlist(&mut self, name: &str, tracks: &[Track], now: i64) -> Result<i64> {
         let name = clean_name(name)?;
@@ -692,6 +711,7 @@ impl Library {
             params![name, now],
         )?;
         let id = tx.last_insert_rowid();
+        tx.execute("INSERT INTO playlist_identity (id) VALUES (?1)", [id])?;
         for (i, t) in tracks.iter().enumerate() {
             upsert_track(&tx, t)?;
             tx.execute(
@@ -766,6 +786,7 @@ impl Library {
         let p = self.playlist(id)?;
         let tx = self.conn.transaction()?;
         tx.execute("DELETE FROM playlists WHERE id = ?1", [id])?;
+        tx.execute("DELETE FROM playlist_identity WHERE id = ?1", [id])?;
         tx.commit()?;
         Ok(PlaylistSnapshot {
             id: p.id,
@@ -785,6 +806,7 @@ impl Library {
             "INSERT INTO playlists (id, name, created_at, updated_at) VALUES (?1, ?2, ?3, ?4)",
             params![s.id, name, s.created_at, s.updated_at],
         )?;
+        tx.execute("INSERT INTO playlist_identity (id) VALUES (?1)", [s.id])?;
         for (i, e) in s.entries.iter().enumerate() {
             upsert_track(&tx, &e.track)?;
             insert_entry(&tx, Some(e.entry_id), s.id, &e.track.key, i, e.added_at)?;
@@ -1169,6 +1191,35 @@ impl Library {
             .conn
             .query_row("SELECT COUNT(*) FROM history", [], |r| r.get::<_, i64>(0))?
             as usize)
+    }
+
+    /// Keep just the original ids, keys and times on this connection. Track metadata survives until next open.
+    pub fn park_history(&mut self) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        tx.execute_batch(
+            "DROP TABLE IF EXISTS temp.history_undo;
+            CREATE TEMP TABLE history_undo AS SELECT id, track_key, played_at FROM history;
+            DELETE FROM history;",
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn unpark_history(&mut self) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        tx.execute_batch(
+            "INSERT INTO history (id, track_key, played_at)
+                          SELECT id, track_key, played_at FROM temp.history_undo;
+                          DROP TABLE temp.history_undo;",
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn discard_parked_history(&mut self) -> Result<()> {
+        self.conn
+            .execute_batch("DROP TABLE IF EXISTS temp.history_undo;")?;
+        Ok(())
     }
 
     /// Empties the history and returns it so it can be restored (Undo).

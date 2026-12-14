@@ -56,7 +56,10 @@ pub fn audio_cache_get(state: State<AppState>) -> crate::dto::AudioCacheDto {
 
 /// 0 turns the cache off and empties it.
 #[tauri::command(async)]
-pub fn audio_cache_set_limit(state: State<AppState>, limit_mb: u32) -> crate::dto::AudioCacheDto {
+pub fn audio_cache_set_limit(
+    state: State<AppState>,
+    limit_mb: u32,
+) -> Result<crate::dto::AudioCacheDto, String> {
     api::audio_cache_set_limit(&state, limit_mb)
 }
 
@@ -417,8 +420,27 @@ pub fn library_refresh_covers(
 }
 
 #[tauri::command(async)]
-pub fn history_clear(state: State<AppState>) -> Result<Vec<HistoryItemDto>, String> {
-    api::history_clear(&state)
+pub fn history_clear(state: State<AppState>) -> Result<u64, String> {
+    let token = pyxee_runtime::state::with_library(
+        &state,
+        pyxee_runtime::library_service::LibraryService::park_history,
+    )?;
+    let weak = std::sync::Arc::downgrade(&state);
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(60));
+        if let Some(state) = weak.upgrade()
+            && let Ok(mut lib) = state.library.lock()
+            && let Err(e) = lib.discard_parked(token)
+        {
+            log::warn!("could not discard history Undo: {e}");
+        }
+    });
+    Ok(token)
+}
+
+#[tauri::command(async)]
+pub fn history_undo_clear(state: State<AppState>, token: u64) -> Result<(), String> {
+    pyxee_runtime::state::with_library(&state, |lib| lib.undo_history_clear(token))
 }
 
 #[tauri::command(async)]

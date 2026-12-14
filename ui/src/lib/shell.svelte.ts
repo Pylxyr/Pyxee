@@ -13,22 +13,33 @@ class ShellStore {
   /** The output devices that are connected, and the one chosen; `null` until they have been asked for. */
   devices = $state<AudioDevicesDto | null>(null);
   #backend: Backend | null = null;
+  // A slow response must not bring back a setting after a newer change or account clear.
+  #revision = 0;
 
   async init(backend: Backend) {
     this.#backend = backend;
     // A change from the tray menu ("Always on top") shows in Settings too.
-    void backend.onShellSettings((s) => (this.settings = s)).catch(() => {});
-    this.settings = await backend.shellGet().catch(() => ({ ...OFF }));
+    const revision = ++this.#revision;
+    void backend.onShellSettings((s) => {
+      if (this.#backend !== backend) return;
+      this.#revision++;
+      this.settings = s;
+    }).catch(() => {});
+    const settings = await backend.shellGet().catch(() => ({ ...OFF }));
+    if (revision === this.#revision) this.settings = settings;
   }
 
   async update(patch: Partial<ShellSettingsDto>) {
     if (!this.#backend) return;
+    const revision = ++this.#revision;
     const before = this.settings;
     this.settings = { ...before, ...patch };
     this.error = null;
     try {
-      this.settings = await this.#backend.shellSet(this.settings);
+      const saved = await this.#backend.shellSet(this.settings);
+      if (revision === this.#revision) this.settings = saved;
     } catch (e) {
+      if (revision !== this.#revision) return;
       this.settings = before;
       this.error = messageOf(e);
     }
@@ -55,12 +66,17 @@ class ShellStore {
   /** Forgets the Last.fm sign-in and the scrobbles still waiting, and turns scrobbling off. Resolves to whether it worked. */
   async clearLastfm(): Promise<boolean> {
     if (!this.#backend) return false;
+    const revision = ++this.#revision;
     this.error = null;
     try {
-      this.settings = await this.#backend.lastfmClear();
+      const saved = await this.#backend.lastfmClear();
+      if (revision === this.#revision) this.settings = saved;
       return true;
     } catch (e) {
+      if (revision !== this.#revision) return false;
       this.error = messageOf(e);
+      const saved = await this.#backend.shellGet().catch(() => this.settings);
+      if (revision === this.#revision) this.settings = saved;
       return false;
     }
   }

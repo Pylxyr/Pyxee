@@ -46,6 +46,7 @@ pub struct AudioCache {
     dir: Option<PathBuf>,
     /// Where the limit is kept between runs.
     settings: Option<PathBuf>,
+    limit_change: Mutex<()>,
     limit_bytes: AtomicU64,
     /// The lyrics of the songs looked up while songs are being kept: they follow the same switch, so turning the
     /// cache off or removing the kept songs removes them too. `None`: there is no folder for them.
@@ -91,6 +92,7 @@ impl AudioCache {
         let cache = Self {
             dir,
             settings,
+            limit_change: Mutex::new(()),
             limit_bytes: AtomicU64::new(u64::from(limit_mb) * MIB),
             lyrics: None,
             protected: Mutex::new(HashSet::new()),
@@ -149,24 +151,26 @@ impl AudioCache {
 
     /// Changes the limit (0 keeps nothing and empties the folder; more than `MAX_LIMIT_MB` is cut to it), remembers it,
     /// and deletes what no longer fits.
-    pub fn set_limit_mb(&self, mb: u32) {
+    pub fn set_limit_mb(&self, mb: u32) -> Result<(), String> {
+        let _guard = self
+            .limit_change
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mb = mb.min(MAX_LIMIT_MB);
-        self.limit_bytes
-            .store(u64::from(mb) * MIB, Ordering::Relaxed);
         if let Some(p) = &self.settings {
-            let saved = serde_json::to_vec(&Saved { limit_mb: mb });
-            if let Err(e) = saved
+            serde_json::to_vec(&Saved { limit_mb: mb })
                 .map_err(std::io::Error::other)
                 .and_then(|json| pyxee_shell::atomic::write(p, &json))
-            {
-                log::warn!("could not save the offline cache limit: {e}");
-            }
+                .map_err(|e| format!("Could not save the offline cache limit: {e}"))?;
         }
+        self.limit_bytes
+            .store(u64::from(mb) * MIB, Ordering::Relaxed);
         if mb == 0 {
             self.clear();
         } else {
             self.evict();
         }
+        Ok(())
     }
 
     fn files(&self) -> Vec<(PathBuf, u64, SystemTime)> {
@@ -604,10 +608,10 @@ mod tests {
         let mib = usize::try_from(MIB).unwrap();
         c.store(A, "webm", &chunks(2 * mib));
         assert_eq!(c.usage().songs, 0);
-        c.set_limit_mb(50);
+        c.set_limit_mb(50).unwrap();
         c.store(A, "webm", &chunks(1000));
         assert_eq!(c.usage().songs, 1);
-        c.set_limit_mb(0);
+        c.set_limit_mb(0).unwrap();
         assert_eq!(c.usage().songs, 0, "turning it off empties it");
         assert!(!c.enabled());
         c.store(B, "webm", &chunks(1000));
@@ -621,7 +625,7 @@ mod tests {
         let settings = dir.join("settings.json");
         let c = AudioCache::open(Some(dir.clone()), Some(settings.clone()));
         assert_eq!(c.usage().limit_mb, DEFAULT_LIMIT_MB);
-        c.set_limit_mb(256);
+        c.set_limit_mb(256).unwrap();
         std::fs::write(dir.join("aaaaaaaaaaa.webm.part"), b"half").unwrap();
         let again = AudioCache::open(Some(dir.clone()), Some(settings));
         assert_eq!(again.usage().limit_mb, 256);
@@ -636,7 +640,7 @@ mod tests {
         let c = AudioCache::open(Some(dir.clone()), Some(settings.clone()));
         assert_eq!(c.usage().limit_mb, 0);
         assert!(!c.enabled(), "off until the listener turns it on");
-        c.set_limit_mb(16384);
+        c.set_limit_mb(16384).unwrap();
         assert_eq!(c.usage().limit_mb, MAX_LIMIT_MB);
         // A bigger limit saved by an older version is cut to the cap too.
         std::fs::write(&settings, br#"{"limit_mb":16384}"#).unwrap();
@@ -718,9 +722,9 @@ mod tests {
         // A lower limit that the kept list alone does not fit in takes from it too.
         c.store(B, "webm", &chunks(mib));
         c.protect([A, B]);
-        c.set_limit_mb(1);
+        c.set_limit_mb(1).unwrap();
         assert_eq!(c.usage().songs, 1);
-        c.set_limit_mb(0);
+        c.set_limit_mb(0).unwrap();
         assert_eq!(c.usage().songs, 0, "off removes everything");
     }
 

@@ -20,6 +20,7 @@ pub struct Matched {
     pub songs: Vec<TrackDto>,
     /// Listed songs with no clear match (or whose search failed), as `Artist - Title`.
     pub missed: Vec<String>,
+    pub retry: Vec<songlist::Listed>,
     /// Why the matching ended before the end of the list (`YouTube` limited the requests, or could not be reached).
     pub stopped: Option<String>,
 }
@@ -44,7 +45,17 @@ pub fn match_songs(
     source: &dyn MusicSource,
     list: &SongList,
     pause: Duration,
+    progress: impl FnMut(u32, u32),
+) -> Matched {
+    match_until(source, list, pause, progress, || false)
+}
+
+pub fn match_until(
+    source: &dyn MusicSource,
+    list: &SongList,
+    pause: Duration,
     mut progress: impl FnMut(u32, u32),
+    cancelled: impl Fn() -> bool,
 ) -> Matched {
     let total = count(list.songs.len());
     let mut out = Matched::default();
@@ -52,6 +63,11 @@ pub fn match_songs(
     for (i, song) in list.songs.iter().enumerate() {
         if i > 0 && !pause.is_zero() {
             std::thread::sleep(pause);
+        }
+        if cancelled() {
+            out.stopped = Some("Cancelled".into());
+            out.retry.extend_from_slice(&list.songs[i..]);
+            break;
         }
         match source.search(&songlist::query(song), SearchFilter::Songs) {
             Ok(items) => {
@@ -62,21 +78,23 @@ pub fn match_songs(
                         _ => None,
                     })
                     .collect();
-                match songlist::best_match(song, &tracks) {
-                    Some(t) => {
-                        if kept.insert(t.key.clone()) {
-                            out.songs.push(TrackDto::from(t));
-                        }
+                if let Some(t) = songlist::best_match(song, &tracks) {
+                    if kept.insert(t.key.clone()) {
+                        out.songs.push(TrackDto::from(t));
                     }
-                    None => out.missed.push(shown(song)),
+                } else {
+                    out.retry.push(song.clone());
+                    out.missed.push(shown(song));
                 }
             }
             Err(e @ (SourceError::RateLimited | SourceError::Offline | SourceError::Forbidden)) => {
+                out.retry.extend_from_slice(&list.songs[i..]);
                 out.stopped = Some(e.to_string());
                 progress(count(i), total);
                 break;
             }
             Err(e) => {
+                out.retry.push(song.clone());
                 log::info!("list import: no search for one song ({e})");
                 out.missed.push(shown(song));
             }
@@ -222,6 +240,35 @@ mod tests {
         let m = match_songs(&src, &l, Duration::ZERO, |_, _| {});
         assert_eq!(m.songs.len(), 1);
         assert_eq!(m.missed.len(), 0);
+    }
+
+    #[test]
+    fn cancelling_keeps_matches_and_retry_searches_only_the_remaining_rows() {
+        let src = fake(
+            vec![("Alpha One", vec![track("yt:1", "Alpha", "One")])],
+            None,
+        );
+        let l = list(&[("Alpha", "One"), ("Beta", "Two")]);
+        let stopped = std::cell::Cell::new(false);
+        let m = match_until(
+            &src,
+            &l,
+            Duration::ZERO,
+            |_, _| stopped.set(true),
+            || stopped.get(),
+        );
+        assert_eq!(m.songs.len(), 1);
+        assert_eq!(src.asked.lock().unwrap().len(), 1);
+        assert_eq!(m.retry, l.songs[1..]);
+        let retry = SongList {
+            songs: m.retry,
+            ..SongList::default()
+        };
+        let _ = match_songs(&src, &retry, Duration::ZERO, |_, _| {});
+        assert_eq!(
+            src.asked.lock().unwrap().as_slice(),
+            ["Alpha One", "Beta Two"]
+        );
     }
 
     #[test]

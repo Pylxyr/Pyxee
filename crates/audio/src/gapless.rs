@@ -772,7 +772,12 @@ impl GaplessSource {
 
     /// The same for the song queued next (true when there is none).
     fn next_flowing(&mut self, samples: usize) -> bool {
-        self.queue.front_mut().is_none_or(|t| t.flowing(samples))
+        self.queue.front_mut().is_none_or(|t| {
+            if let Some(probe) = &t.buffer {
+                probe.play();
+            }
+            t.flowing(samples)
+        })
     }
 
     #[must_use]

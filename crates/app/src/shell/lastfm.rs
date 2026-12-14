@@ -135,8 +135,8 @@ pub mod vault {
     }
 
     /// Forgets the key (nothing happens when there is none).
-    pub fn forget() {
-        crate::shell::vault::forget(VAULT_TARGET);
+    pub fn forget() -> Result<(), String> {
+        crate::shell::vault::forget(VAULT_TARGET)
     }
 }
 
@@ -1241,11 +1241,9 @@ impl Lastfm {
     }
 
     /// Stops the thread and has it delete the waiting scrobbles (scrobbling was turned off).
-    pub fn forget(&self) {
+    pub fn forget(&self) -> bool {
         let (done_tx, done_rx) = mpsc::channel();
-        if self.tx.send(Msg::Forget(done_tx)).is_ok() {
-            let _ = done_rx.recv_timeout(SHUTDOWN_WAIT);
-        }
+        self.tx.send(Msg::Forget(done_tx)).is_err() || done_rx.recv_timeout(SHUTDOWN_WAIT).is_ok()
     }
 
     /// Sends what is still waiting before the app exits, waiting only briefly.

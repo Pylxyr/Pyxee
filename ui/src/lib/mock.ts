@@ -366,6 +366,8 @@ export class MockBackend extends MockLibrary implements Backend {
     this.exported.push(id);
     return 'Saved 2 songs to Demo.json.';
   }
+  async importCancel() {}
+  async importRetry(_id: number): Promise<ImportedPlaylistDto> { throw new Error('No import to retry.'); }
   async playlistImport() {
     return this.importResult;
   }

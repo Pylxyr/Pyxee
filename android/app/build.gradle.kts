@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.compose.compiler)
@@ -10,7 +12,7 @@ val abis: List<String> =
 val splitAbis: Boolean = providers.gradleProperty("pyxee.splitAbis").orNull == "true"
 
 /** The app's version: version.properties, which scripts/bump_version.py writes together with every other version file. */
-val versionProps = java.util.Properties().apply { rootProject.file("version.properties").inputStream().use { load(it) } }
+val versionProps = Properties().apply { rootProject.file("version.properties").inputStream().use { load(it) } }
 
 android {
   namespace = "dev.pyxee.app"

@@ -151,7 +151,7 @@ jobs:
           -Ppyxee.abis=arm64-v8a,armeabi-v7a -Ppyxee.splitAbis=true
       - name: Kotlin unit tests
         working-directory: android
-        run: ./gradlew --no-daemon :app:testDebugUnitTest -Ppyxee.abis=arm64-v8a
+        run: ./gradlew --no-daemon :engine:testDebugUnitTest :app:testDebugUnitTest :app:lintDebug -Ppyxee.abis=arm64-v8a
       - name: Collect the APKs
         run: |
           version="$(python3 scripts/bump_version.py --current)"

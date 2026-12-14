@@ -92,6 +92,7 @@ pub fn restore_apply(state: &AppState) -> Result<BackupSummaryDto, String> {
             })?;
     }
     with_library(state, |l| l.restore(&backup))?;
+    crate::offline::refresh(state);
     *state.backup.undo.lock().map_err(|e| e.to_string())? = Some(before);
     log::info!("library restored from a backup made at {}", backup.made_at);
     Ok(backup.summary().into())
@@ -99,14 +100,15 @@ pub fn restore_apply(state: &AppState) -> Result<BackupSummaryDto, String> {
 
 /// Puts back the library a restore replaced.
 pub fn restore_undo(state: &AppState) -> Result<(), String> {
-    let before = state
-        .backup
-        .undo
-        .lock()
-        .map_err(|e| e.to_string())?
-        .take()
+    let mut undo = state.backup.undo.lock().map_err(|e| e.to_string())?;
+    let before = undo
+        .as_ref()
         .ok_or_else(|| "There is no restore to undo.".to_string())?;
-    with_library(state, |l| l.restore(&before))
+    with_library(state, |l| l.restore(before))?;
+    *undo = None;
+    drop(undo);
+    crate::offline::refresh(state);
+    Ok(())
 }
 
 /// The whole library as it is now.

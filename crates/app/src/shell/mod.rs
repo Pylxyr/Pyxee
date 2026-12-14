@@ -32,7 +32,7 @@ use pyxee_shell::uiprefs::{self, UiPrefs};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Instant;
 use tauri::{AppHandle, Manager};
 use tauri_plugin_autostart::ManagerExt as _;
@@ -71,6 +71,8 @@ pub struct ShellState {
     media: Mutex<Option<media::Media>>,
     discord: Mutex<Option<discord::Discord>>,
     lastfm: Mutex<Option<lastfm::Lastfm>>,
+    lastfm_changes: Mutex<()>,
+    lastfm_generation: AtomicU64,
     mini_dirty: AtomicBool,
     mini_saved: Mutex<Option<Instant>>,
 }
@@ -101,6 +103,8 @@ impl ShellState {
             media: Mutex::new(None),
             discord: Mutex::new(None),
             lastfm: Mutex::new(None),
+            lastfm_changes: Mutex::new(()),
+            lastfm_generation: AtomicU64::new(0),
             mini_dirty: AtomicBool::new(false),
             mini_saved: Mutex::new(None),
         }
@@ -317,7 +321,11 @@ pub fn sync_lastfm(app: &AppHandle, announce: bool) {
     let (want, legacy) = shell.settings.lock().map_or((false, None), |s| {
         (s.lastfm_scrobbling, s.lastfm_session.clone())
     });
-    let session = lastfm_session(app, legacy);
+    let session = if want {
+        lastfm_session(app, legacy)
+    } else {
+        None
+    };
     let mut refused = None;
     let stopped = {
         let Ok(mut slot) = shell.lastfm.lock() else {
@@ -326,8 +334,9 @@ pub fn sync_lastfm(app: &AppHandle, announce: bool) {
         match (want, slot.is_some()) {
             (true, false) => {
                 let handle = app.clone();
+                let generation = shell.lastfm_generation.load(Ordering::SeqCst);
                 match lastfm::init(session, lastfm_queue_file(app), move |e| {
-                    on_lastfm_event(&handle, e);
+                    on_lastfm_event(&handle, generation, e);
                 }) {
                     Ok(l) => *slot = Some(l),
                     Err(why) => refused = announce.then_some(why),
@@ -373,7 +382,15 @@ fn show_notice(app: &AppHandle, message: String) {
 }
 
 /// What the Last.fm thread reports: something to tell the listener, or a session key to keep or to forget.
-fn on_lastfm_event(app: &AppHandle, e: lastfm::Event) {
+fn on_lastfm_event(app: &AppHandle, generation: u64, e: lastfm::Event) {
+    if app
+        .state::<ShellState>()
+        .lastfm_generation
+        .load(Ordering::SeqCst)
+        != generation
+    {
+        return;
+    }
     match e {
         lastfm::Event::Notice(message) => notify(app, message),
         lastfm::Event::OpenYourself(url) => {
@@ -383,8 +400,8 @@ fn on_lastfm_event(app: &AppHandle, e: lastfm::Event) {
                 format!("Last.fm: open this page to allow Pyxee: {url}"),
             );
         }
-        lastfm::Event::Session(key) => set_lastfm_session(app, Some(key)),
-        lastfm::Event::SessionLost => set_lastfm_session(app, None),
+        lastfm::Event::Session(key) => set_lastfm_session(app, generation, Some(key)),
+        lastfm::Event::SessionLost => set_lastfm_session(app, generation, None),
     }
 }
 
@@ -405,7 +422,7 @@ fn lastfm_session(app: &AppHandle, legacy: Option<String>) -> Option<String> {
     Some(key)
 }
 
-fn set_lastfm_session(app: &AppHandle, key: Option<String>) {
+fn set_lastfm_session(app: &AppHandle, generation: u64, key: Option<String>) {
     let Some(shell) = app.try_state::<ShellState>() else {
         return;
     };
@@ -416,17 +433,20 @@ fn set_lastfm_session(app: &AppHandle, key: Option<String>) {
         let Ok(mut s) = shell.settings.lock() else {
             return;
         };
+        // Recheck under the lock. Scrobbling could already be back on with a new worker.
+        if !s.lastfm_scrobbling || shell.lastfm_generation.load(Ordering::SeqCst) != generation {
+            return;
+        }
         // The key goes into the vault; only where that is not possible does it stay in the settings file.
         s.lastfm_session = if let Some(k) = key {
-            if !s.lastfm_scrobbling {
-                return;
-            }
             match lastfm::vault::store(&k) {
                 Ok(()) => None,
                 Err(_) => Some(k),
             }
         } else {
-            lastfm::vault::forget();
+            if let Err(e) = lastfm::vault::forget() {
+                log::warn!("{e}");
+            }
             None
         };
     }
@@ -437,22 +457,58 @@ fn set_lastfm_session(app: &AppHandle, key: Option<String>) {
 /// waiting to be sent and forgets the saved sign-in (the Credential Manager entry and, from an older version, the copy
 /// in the settings file). What Last.fm already has stays on the user's Last.fm account. Turning scrobbling on again
 /// opens the browser to sign in again.
-pub fn clear_lastfm(app: &AppHandle) {
-    let Some(shell) = app.try_state::<ShellState>() else {
-        return;
-    };
-    // The settings file's copy goes first: `sync_lastfm` would otherwise move it into the vault again.
-    if let Ok(mut s) = shell.settings.lock() {
+pub fn clear_lastfm(app: &AppHandle) -> Result<(), String> {
+    let shell = app.state::<ShellState>();
+    let _change = shell
+        .lastfm_changes
+        .lock()
+        .map_err(|_| "Settings are unavailable.")?;
+    let saved = {
+        let mut s = shell
+            .settings
+            .lock()
+            .map_err(|_| "Settings are unavailable.")?;
+        shell.lastfm_generation.fetch_add(1, Ordering::SeqCst);
         s.lastfm_scrobbling = false;
         s.lastfm_session = None;
+        shell
+            .settings_path
+            .as_ref()
+            .map_or(Ok(()), |path| settings::save(path, &s))
+    };
+    let stopped = shell
+        .lastfm
+        .lock()
+        .map_err(|_| "Last.fm is unavailable.")?
+        .take();
+    let finished = stopped.is_none_or(|worker| worker.forget());
+    // Attempt every removal even when one of the destinations is locked.
+    let credential = lastfm::vault::forget();
+    let queue = lastfm_queue_file(app).map_or(Ok(()), |file| remove_queue(&file));
+    saved.map_err(|e| format!("Could not save Last.fm settings: {e}"))?;
+    credential?;
+    queue?;
+    if !finished {
+        return Err("Last.fm is still stopping. Try clearing its data again in a moment.".into());
     }
-    shell.save_settings();
-    sync_lastfm(app, false);
-    // After the thread has stopped, so a sign-in that finished a moment ago cannot put the key back.
-    lastfm::vault::forget();
-    if let Some(file) = lastfm_queue_file(app) {
-        let _ = std::fs::remove_file(file);
+    Ok(())
+}
+
+fn remove_queue(path: &std::path::Path) -> Result<(), String> {
+    match std::fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(format!("Could not remove queued Last.fm scrobbles: {e}")),
     }
+}
+
+#[test]
+fn clearing_a_missing_queue_succeeds_but_a_blocked_path_fails() {
+    let path = std::env::temp_dir().join(format!("pyxee-queue-test-{}", std::process::id()));
+    std::fs::create_dir_all(&path).unwrap();
+    assert!(remove_queue(&path).is_err());
+    std::fs::remove_dir(&path).unwrap();
+    assert!(remove_queue(&path).is_ok());
 }
 
 /// Makes Windows' start-with-sign-in match the saved setting (the user may have removed it in Task Manager).

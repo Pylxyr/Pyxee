@@ -584,8 +584,7 @@ pub trait SignatureChecker {
 /// What the publisher check decided.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PublisherCheck {
-    /// The running program is known not to be validly signed, so there is no publisher to compare with: the
-    /// checksum alone decides, exactly as before signing existed.
+    /// Windows explicitly reported an unsigned program. Manifest checks still apply.
     NotRequired,
     /// The running program is validly signed and the installer is validly signed by the same subject.
     Matched { subject: String },
@@ -602,8 +601,7 @@ fn same_subject(a: &str, b: &str) -> bool {
 }
 
 /// The extra gate after the checksum: when the running Pyxee has a valid signature, the installer must have one too,
-/// by the same signer subject. A running copy that is unsigned (or whose signature cannot be read) keeps the
-/// checksum-only path, so people on unsigned releases can still update. Never changes the checksum rules.
+/// by the same signer subject. Only an explicitly unsigned copy skips this additional check.
 pub fn check_publisher(
     checker: &dyn SignatureChecker,
     running: &Path,
@@ -611,9 +609,8 @@ pub fn check_publisher(
 ) -> Result<PublisherCheck, UpdateError> {
     let expected = match checker.signature(running) {
         Ok(Signature::Valid { subject }) => subject,
-        // Not signed (a portable build, a development build, a copy whose certificate has expired): there is no
-        // publisher to compare with, so the checksum alone decides.
-        Ok(_) => return Ok(PublisherCheck::NotRequired),
+        Ok(Signature::Unsigned) => return Ok(PublisherCheck::NotRequired),
+        Ok(Signature::Invalid(why)) => return Err(UpdateError::SignatureCheck(why)),
         // Not knowing is not the same as "not signed": a signed copy must not lose its publisher check because
         // Windows could not be asked. The release page has the installer for anyone this stops.
         Err(e) => {
@@ -672,6 +669,14 @@ pub fn signature_script(path_var: &str) -> String {
 /// Reads the output of [`signature_script`]. Only the status `Valid` with a subject counts as signed.
 #[must_use]
 pub fn parse_signature_output(out: &str) -> Signature {
+    if ["STATUS=", "SUBJECT="].iter().any(|prefix| {
+        out.lines()
+            .filter(|line| line.trim().starts_with(prefix))
+            .count()
+            > 1
+    }) {
+        return Signature::Invalid("Windows gave conflicting answers".into());
+    }
     let field = |name: &str| {
         out.lines()
             .find_map(|l| l.trim().strip_prefix(name))
@@ -1288,14 +1293,21 @@ mod tests {
     }
 
     #[test]
-    fn a_running_copy_with_an_untrusted_or_missing_signature_has_no_publisher_to_match() {
-        assert_eq!(
-            gate(&checker(
-                Ok(Signature::Invalid("NotTrusted".into())),
-                Ok(Signature::Unsigned)
-            )),
-            Ok(PublisherCheck::NotRequired)
-        );
+    fn an_invalid_or_indeterminate_running_signature_blocks_installation() {
+        for text in [
+            "",
+            "STATUS=NotTrusted",
+            "STATUS=Valid",
+            "STATUS=NotSigned\nSTATUS=Valid",
+        ] {
+            assert!(matches!(
+                gate(&checker(
+                    Ok(parse_signature_output(text)),
+                    Ok(Signature::Unsigned)
+                )),
+                Err(UpdateError::SignatureCheck(_))
+            ));
+        }
     }
 
     #[test]

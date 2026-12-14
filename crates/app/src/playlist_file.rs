@@ -17,6 +17,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::io::Read;
 use std::path::Path;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{AppHandle, Manager};
 use ts_rs::TS;
 
@@ -66,6 +68,9 @@ pub struct ImportedPlaylistDto {
     pub skipped: u32,
     /// Why a song list was only matched in part (`YouTube` limited the requests or could not be reached), else `None`.
     pub stopped: Option<String>,
+    #[ts(optional)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub retryable: Option<bool>,
 }
 
 struct Imported {
@@ -179,6 +184,16 @@ pub(crate) fn file_stem(name: &str) -> String {
     }
 }
 
+/// A provider owns its document handle. For filesystem paths commit only after a complete write.
+pub(crate) fn write_export(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    if pyxee_sources::content::is_content(path) {
+        use std::io::Write as _;
+        pyxee_sources::content::create(path)?.write_all(bytes)
+    } else {
+        pyxee_shell::atomic::write(path, bytes)
+    }
+}
+
 /// A place on this computer: a network path would be contacted with the person's credentials just to look for it.
 pub(crate) fn is_local(path: &Path) -> bool {
     key::parse(&key::file(path)).is_some()
@@ -252,8 +267,7 @@ pub async fn playlist_export(app: AppHandle, id: i64) -> Result<Option<String>, 
     let shown = picked.name;
     let path = picked.path;
     tauri::async_runtime::spawn_blocking(move || {
-        use std::io::Write as _;
-        pyxee_sources::content::create(&path)?.write_all(text.as_bytes())
+        crate::playlist_file::write_export(&path, text.as_bytes())
     })
     .await
     .map_err(|e| e.to_string())?
@@ -306,6 +320,7 @@ pub async fn playlist_import(app: AppHandle) -> Result<Option<ImportedPlaylistDt
         songs: u32::try_from(imported.songs.len()).unwrap_or(u32::MAX),
         skipped: u32::try_from(imported.skipped).unwrap_or(u32::MAX),
         stopped: None,
+        retryable: None,
     }))
 }
 
@@ -330,36 +345,76 @@ pub async fn import_song_list(
     list: songlist::SongList,
     fallback_name: &str,
 ) -> Result<ImportedPlaylistDto, String> {
+    import_matches(app, list, fallback_name, None).await
+}
+
+#[derive(Default)]
+pub struct ImportState {
+    cancel: AtomicBool,
+    running: AtomicBool,
+    retry: Mutex<Option<(i64, songlist::SongList)>>,
+}
+
+struct ActiveImport<'a>(&'a ImportState);
+
+impl Drop for ActiveImport<'_> {
+    fn drop(&mut self) {
+        self.0.running.store(false, Ordering::Release);
+    }
+}
+
+#[tauri::command]
+pub fn import_cancel(state: tauri::State<ImportState>) {
+    state.cancel.store(true, Ordering::Release);
+}
+
+#[tauri::command]
+pub async fn import_retry(app: AppHandle, id: i64) -> Result<ImportedPlaylistDto, String> {
+    let list = app
+        .state::<ImportState>()
+        .retry
+        .lock()
+        .map_err(|_| "Import is unavailable.")?
+        .as_ref()
+        .filter(|(target, _)| *target == id)
+        .map(|(_, list)| list.clone())
+        .ok_or("There are no remaining songs to retry for this playlist.")?;
+    import_matches(&app, list, "Imported playlist", Some(id)).await
+}
+
+async fn import_matches(
+    app: &AppHandle,
+    list: songlist::SongList,
+    fallback_name: &str,
+    target: Option<i64>,
+) -> Result<ImportedPlaylistDto, String> {
+    let state = app.state::<ImportState>();
+    if state.running.swap(true, Ordering::AcqRel) {
+        return Err("Another import is still running.".into());
+    }
+    let _active = ActiveImport(&state);
+    state.cancel.store(false, Ordering::Release);
     let source = app.state::<AppState>().source.clone();
     let events = app.clone();
     let wanted = list.clone();
     let matched = tauri::async_runtime::spawn_blocking(move || {
-        list_import::match_songs(&*source, &wanted, list_import::PAUSE, |done, total| {
+        let state = events.state::<ImportState>();
+        let progress = |done, total| {
             let dto = crate::dto::ProgressDto { done, total };
             if let Err(e) =
                 crate::shell::emit_noted(&events, list_import::IMPORT_PROGRESS_EVENT, dto)
             {
                 log::warn!("could not send the import progress: {e}");
             }
+        };
+        progress(0, u32::try_from(wanted.songs.len()).unwrap_or(u32::MAX));
+        list_import::match_until(&*source, &wanted, list_import::PAUSE, progress, || {
+            state.cancel.load(Ordering::Acquire)
         })
     })
     .await
     .map_err(|e| e.to_string())?;
-    if !matched.missed.is_empty() {
-        log::info!(
-            "list import: {} of {} songs not found: {}",
-            matched.missed.len(),
-            list.songs.len(),
-            matched
-                .missed
-                .iter()
-                .take(50)
-                .cloned()
-                .collect::<Vec<_>>()
-                .join("; ")
-        );
-    }
-    if matched.songs.is_empty() {
+    if matched.songs.is_empty() && target.is_none() {
         return Err(match matched.stopped {
             Some(why) => format!("Nothing was imported: {why}"),
             None => "None of those songs could be found on YouTube Music.".into(),
@@ -374,19 +429,63 @@ pub async fn import_song_list(
     } else {
         name
     };
-    let id = with_library(app, |l| l.create_playlist(&name, &matched.songs, now_ms()))?;
+    let (id, added) = if let Some(id) = target {
+        let result = with_library(app, |l| l.add_to_playlist(id, &matched.songs, now_ms()))?;
+        (id, u32::try_from(result.added).unwrap_or(u32::MAX))
+    } else {
+        let id = with_library(app, |l| l.create_playlist(&name, &matched.songs, now_ms()))?;
+        (id, u32::try_from(matched.songs.len()).unwrap_or(u32::MAX))
+    };
+    let retryable = !matched.retry.is_empty();
+    let skipped = u32::try_from(matched.retry.len() + list.cut).unwrap_or(u32::MAX);
+    *state.retry.lock().map_err(|_| "Import is unavailable.")? = retryable.then(|| {
+        (
+            id,
+            songlist::SongList {
+                songs: matched.retry,
+                name: Some(name.clone()),
+                cut: 0,
+            },
+        )
+    });
     Ok(ImportedPlaylistDto {
         id,
         name,
-        songs: u32::try_from(matched.songs.len()).unwrap_or(u32::MAX),
-        skipped: u32::try_from(matched.missed.len() + list.cut).unwrap_or(u32::MAX),
+        songs: added,
+        skipped,
         stopped: matched.stopped,
+        retryable: retryable.then_some(true),
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn locked_exports_remain_intact() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = std::env::temp_dir().join(format!("pyxee-export-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for name in ["backup.json", "playlist.json"] {
+            let path = dir.join(name);
+            let original = b"original document";
+            std::fs::write(&path, original).unwrap();
+            let lock = std::fs::OpenOptions::new()
+                .read(true)
+                .share_mode(3)
+                .open(&path)
+                .unwrap();
+            assert!(write_export(&path, b"replacement").is_err());
+            assert_eq!(std::fs::read(&path).unwrap(), original);
+            drop(lock);
+            write_export(&path, b"replacement").unwrap();
+            assert_eq!(std::fs::read(&path).unwrap(), b"replacement");
+            std::fs::remove_file(path).unwrap();
+        }
+        std::fs::remove_dir(dir).unwrap();
+    }
 
     fn song(key: &str, title: &str) -> TrackDto {
         TrackDto {

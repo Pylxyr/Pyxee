@@ -479,7 +479,8 @@ pub fn call(engine: &Engine, method: &str, arguments: Value) -> Result<Value, Ca
         "audioCacheSetLimit" => ok(api::audio_cache_set_limit(
             state,
             args::<LimitMb>(method, a)?.limit_mb,
-        )),
+        )
+        .map_err(library_error)?),
         "audioCacheClear" => ok(api::audio_cache_clear(state)),
         "search" => {
             let s: Search = args(method, a)?;

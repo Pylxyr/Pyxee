@@ -67,6 +67,29 @@
     h.addEventListener('scroll', onscroll, { capture: true, passive: true });
     return () => h.removeEventListener('scroll', onscroll, { capture: true });
   });
+  // Tab may focus a button that the browser considers visible beneath the floating navigation.
+  $effect(() => {
+    const h = host;
+    if (!h) return;
+    const reveal = (event: FocusEvent) => {
+      const target = event.target;
+      if (!(target instanceof HTMLElement) || !target.matches(':focus-visible')) return;
+      const list = target.closest<HTMLElement>('[data-testid="page-scroll"]');
+      if (!list || target === list) return;
+      const bounds = list.getBoundingClientRect();
+      const row = target.getBoundingClientRect();
+      const island = orientation(anchor) === 'row' ? size.height + INSET : 0;
+      const notice = document.querySelector('.snack-stack:has(.toast)')?.getBoundingClientRect();
+      const room = Math.max(island, notice ? bounds.bottom - notice.top : 0);
+      list.style.setProperty('--focus-room', room + 'px');
+      const bottom = bounds.bottom - room - 6;
+      if (row.bottom > bottom) list.scrollTop += row.bottom - bottom;
+      else if (row.top < bounds.top + 6) list.scrollTop -= bounds.top + 6 - row.top;
+    };
+    h.addEventListener('focusin', reveal);
+    return () => h.removeEventListener('focusin', reveal);
+  });
+
   // A new page starts at its top, with the island in view.
   $effect(() => {
     void nav.route;

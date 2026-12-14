@@ -1,4 +1,7 @@
 import type { ProgressDto } from './bindings/ProgressDto';
+import type { ImportedPlaylistDto } from './bindings/ImportedPlaylistDto';
+import { messageOf } from './backend';
+import { snackbar } from './snackbar.svelte';
 import { library } from './library.svelte';
 
 /**
@@ -10,6 +13,26 @@ class Importing {
   running = $state(false);
   /** Songs found of all; null until the first count arrives (reading the list, or a list that needs no matching). */
   progress = $state<ProgressDto | null>(null);
+
+  async cancel() {
+    try {
+      await library.backend?.importCancel();
+    } catch (e) {
+      snackbar.push(messageOf(e));
+    }
+  }
+
+  announce(made: ImportedPlaylistDto, message: string) {
+    const retry = async () => {
+      try {
+        const next = await this.run(() => library.backend!.importRetry(made.id));
+        if (next) this.announce(next, "Added " + next.songs + " songs. " + next.skipped + " remaining." + (next.stopped ? " " + next.stopped : ""));
+      } catch (e) {
+        snackbar.push(messageOf(e));
+      }
+    };
+    snackbar.push(message, made.retryable ? { action: { label: 'Retry missed', run: () => void retry() } } : {});
+  }
 
   /** Runs one import with its progress followed; refused (null) while another one runs. */
   async run<T>(job: () => Promise<T>): Promise<T | null> {

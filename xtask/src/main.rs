@@ -141,12 +141,24 @@ fn update_keygen() -> Res<()> {
     Ok(())
 }
 
+fn check_update_key(seed: &str, public: &str) -> Res<()> {
+    use ring::signature::KeyPair;
+    let expected = to_hex(keypair_from_seed(seed)?.public_key().as_ref());
+    if !expected.eq_ignore_ascii_case(public.trim()) {
+        return Err("PYXEE_UPDATE_PUBLIC_KEY does not match the signing seed".into());
+    }
+    Ok(())
+}
+
 fn sign_sums(args: &[String]) -> Res<()> {
     let file = args
         .first()
         .ok_or("usage: cargo xtask sign-sums <SHA256SUMS.txt>")?;
     let seed = std::env::var("PYXEE_UPDATE_SIGNING_SEED")
         .map_err(|_| "PYXEE_UPDATE_SIGNING_SEED is not set")?;
+    let public = std::env::var("PYXEE_UPDATE_PUBLIC_KEY")
+        .map_err(|_| "PYXEE_UPDATE_PUBLIC_KEY is not set")?;
+    check_update_key(&seed, &public)?;
     // The exact bytes that are published: the app verifies the file as downloaded.
     let bytes = std::fs::read(file).map_err(|e| format!("could not read {file}: {e}"))?;
     let signature = sign_hex(&seed, &bytes)?;
@@ -968,6 +980,9 @@ mod tests {
             .as_ref()
             .to_vec();
         let sums = b"abc  Pyxee_1.0.0_x64-setup.exe\n";
+        assert!(check_update_key(&seed, "").is_err());
+        assert!(check_update_key(&seed, &"00".repeat(32)).is_err());
+        assert!(check_update_key(&seed, &to_hex(&public)).is_ok());
         let sig = from_hex(&sign_hex(&seed, sums).unwrap()).unwrap();
         let key = UnparsedPublicKey::new(&ED25519, &public);
         assert!(key.verify(sums, &sig).is_ok());

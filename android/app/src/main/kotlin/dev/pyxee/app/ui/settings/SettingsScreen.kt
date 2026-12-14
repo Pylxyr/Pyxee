@@ -284,6 +284,7 @@ private fun KeptSongs() {
   val engine = LocalEngine.current
   val room = Pyxee.room
   val scope = rememberCoroutineScope()
+  var saveFailed by remember { mutableStateOf(false) }
   var cache by remember { mutableStateOf<AudioCacheDto?>(null) }
   LaunchedEffect(Unit) { cache = runCatching { engine.audioCache() }.getOrNull() }
   val c = cache ?: return
@@ -293,9 +294,21 @@ private fun KeptSongs() {
     LazyRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
       items(cacheLimits) { mb ->
         val text = when { mb == 0L -> "Keep none"; mb < 1024 -> "$mb MB"; else -> "${mb / 1024} GB" }
-        Chip(text, c.limitMb == mb) { scope.launch { cache = runCatching { engine.audioCacheSetLimit(mb) }.getOrNull() ?: cache } }
+        Chip(text, c.limitMb == mb) {
+          scope.launch {
+            try {
+              cache = engine.audioCacheSetLimit(mb)
+              saveFailed = false
+            } catch (e: kotlinx.coroutines.CancellationException) {
+              throw e
+            } catch (_: Exception) {
+              saveFailed = true
+            }
+          }
+        }
       }
     }
+    if (saveFailed) Text("Could not save the limit. Try again.", style = Pyxee.Type.small, color = room.text)
     if (c.songs > 0) Row(Modifier.padding(top = 10.dp)) {
       Chip("Remove kept songs", false) { scope.launch { cache = runCatching { engine.audioCacheClear() }.getOrNull() ?: cache } }
     }

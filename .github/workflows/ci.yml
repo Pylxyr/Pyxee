@@ -43,10 +43,7 @@ jobs:
           path: ui/dist
           if-no-files-found: error
           retention-days: 1
-      # Known vulnerabilities in what ships (runtime dependencies only). Reported, never blocking: the baseline was clean
-      # when this was added; make it blocking by removing continue-on-error.
-      - name: npm audit (informational)
-        continue-on-error: true
+      - name: Audit production dependencies
         run: npm audit --omit=dev --prefix ui
 
   # Rust on Windows: the platform Pyxee ships on, with Windows-only dependencies. fmt and the bindings check run only here.

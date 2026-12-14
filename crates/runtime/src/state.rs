@@ -241,7 +241,9 @@ impl AppState {
             volume: pyxee_audio::pipeline::Volume::default(),
             crossfade: pyxee_audio::pipeline::Crossfade::default(),
             leveling: crate::leveling::Leveling::default(),
-            fetch_ahead: pyxee_shell::fetch_ahead::FetchAhead::new(),
+            fetch_ahead: pyxee_shell::fetch_ahead::FetchAhead::for_platform(cfg!(
+                target_os = "android"
+            )),
             ytdlp: parts.ytdlp,
             eq: pyxee_audio::eq::EqControl::default(),
             tune: pyxee_audio::tune::TuneControl::default(),

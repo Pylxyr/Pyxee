@@ -105,7 +105,7 @@ describe('MockLibrary follows the Rust library rules', () => {
     const before = await l.historyGet(10);
     const cleared = await l.historyClear();
     expect((await l.getLibrary()).historyCount).toBe(0);
-    await l.historyRestore(cleared);
+    await l.historyUndoClear(cleared);
     expect(await l.historyGet(10)).toEqual(before);
   });
 

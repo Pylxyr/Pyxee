@@ -31,8 +31,7 @@ pub async fn library_backup(app: AppHandle, file_name: String) -> Result<Option<
     }
     let path = picked.path;
     tauri::async_runtime::spawn_blocking(move || {
-        use std::io::Write as _;
-        pyxee_sources::content::create(&path)?.write_all(text.as_bytes())
+        crate::playlist_file::write_export(&path, text.as_bytes())
     })
     .await
     .map_err(|e| e.to_string())?

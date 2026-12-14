@@ -16,6 +16,7 @@ const REVIEW_BOUNDS_MAX: usize = 400;
 pub struct LibraryService {
     lib: Library,
     revision: u64,
+    parked: Option<(u64, std::time::Instant)>,
     /// Why the on-disk library could not be used (the service then runs in memory).
     pub error: Option<String>,
 }
@@ -60,6 +61,7 @@ impl LibraryService {
         Self {
             lib,
             revision: 1,
+            parked: None,
             error,
         }
     }
@@ -164,7 +166,10 @@ impl LibraryService {
             crate::offline::List::Liked => self.lib.liked().map(Some).map_err(err),
             crate::offline::List::Playlist(id) => match self.lib.playlist(id) {
                 Ok(p) => Ok(Some(p.entries.into_iter().map(|e| e.track).collect())),
-                Err(pyxee_library::LibraryError::NotFound(_)) => Ok(None),
+                Err(pyxee_library::LibraryError::NotFound(_)) => {
+                    // Suspend a displaced pin until Undo. A real deletion drops its mapping.
+                    Ok(self.lib.knows_playlist(id).map_err(err)?.then(Vec::new))
+                }
                 Err(e) => Err(err(e)),
             },
         }
@@ -280,6 +285,9 @@ impl LibraryService {
     /// Replaces the whole library with a backup (all or nothing).
     pub fn restore(&mut self, backup: &pyxee_library::Backup) -> Res<()> {
         let r = self.lib.restore(backup).map_err(err);
+        if r.is_ok() {
+            self.parked = None;
+        }
         self.changed(r)
     }
 
@@ -319,6 +327,34 @@ impl LibraryService {
                 played_at: h.played_at,
             })
             .collect())
+    }
+
+    pub fn park_history(&mut self) -> Res<u64> {
+        self.lib.park_history().map_err(err)?;
+        self.revision += 1;
+        self.parked = Some((self.revision, std::time::Instant::now()));
+        Ok(self.revision)
+    }
+
+    pub fn discard_parked(&mut self, token: u64) -> Res<()> {
+        if self.parked.is_some_and(|(id, _)| id == token) {
+            self.lib.discard_parked_history().map_err(err)?;
+            self.parked = None;
+        }
+        Ok(())
+    }
+
+    pub fn undo_history_clear(&mut self, token: u64) -> Res<()> {
+        if !self
+            .parked
+            .is_some_and(|(id, start)| id == token && start.elapsed().as_secs() < 60)
+        {
+            return Err("History Undo has expired.".into());
+        }
+        self.lib.unpark_history().map_err(err)?;
+        self.parked = None;
+        self.revision += 1;
+        Ok(())
     }
 
     pub fn clear_history(&mut self) -> Res<Vec<HistoryItemDto>> {
@@ -666,6 +702,50 @@ mod tests {
             ),
             ("One", 2, 1)
         );
+    }
+
+    #[test]
+    fn history_undo_is_single_use_and_preserves_new_plays() {
+        let mut s = svc();
+        s.record_play(&t("a").into(), 10).unwrap();
+        let first = s.park_history().unwrap();
+        assert_eq!(s.snapshot().unwrap().history_count, 0);
+        s.record_play(&t("b").into(), 20).unwrap();
+        s.undo_history_clear(first).unwrap();
+        assert_eq!(s.snapshot().unwrap().history_count, 2);
+        assert!(s.undo_history_clear(first).is_err());
+        let second = s.park_history().unwrap();
+        s.discard_parked(first).unwrap();
+        assert!(s.undo_history_clear(first).is_err());
+        s.discard_parked(second).unwrap();
+        assert!(s.undo_history_clear(second).is_err());
+    }
+
+    #[test]
+    #[ignore = "synthetic history benchmark"]
+    fn history_undo_sizes() {
+        for size in [1000, 10000, 50000] {
+            let mut s = svc();
+            let rows: Vec<_> = (0..size)
+                .map(|i| HistoryItemDto {
+                    track: t(&(i % 1000).to_string()),
+                    played_at: i,
+                })
+                .collect();
+            s.restore_history(&rows).unwrap();
+            for _ in 0..3 {
+                let now = std::time::Instant::now();
+                let handle = s.park_history().unwrap();
+                let clear = now.elapsed();
+                let now = std::time::Instant::now();
+                s.undo_history_clear(handle).unwrap();
+                println!("{size} rows: clear {clear:?}, undo {:?}", now.elapsed());
+                assert_eq!(
+                    s.snapshot().unwrap().history_count,
+                    usize::try_from(size).unwrap()
+                );
+            }
+        }
     }
 
     #[test]

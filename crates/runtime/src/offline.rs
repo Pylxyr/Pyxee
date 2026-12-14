@@ -129,6 +129,7 @@ pub enum Next {
 }
 
 pub struct Offline {
+    survey_lock: Mutex<()>,
     path: Option<PathBuf>,
     inner: Mutex<Inner>,
     wake: Condvar,
@@ -210,6 +211,7 @@ impl Offline {
             failed: 0,
         };
         Self {
+            survey_lock: Mutex::new(()),
             path,
             inner: Mutex::new(Inner {
                 lists,
@@ -231,19 +233,17 @@ impl Offline {
         self.lock().status.clone()
     }
 
-    fn save(&self, lists: &[List]) {
+    fn save(&self, lists: &[List]) -> Result<(), String> {
         let Some(path) = &self.path else {
-            return;
+            return Ok(());
         };
         let saved = Saved {
             lists: lists.iter().map(ToString::to_string).collect(),
         };
-        if let Err(e) = serde_json::to_vec(&saved)
+        serde_json::to_vec(&saved)
             .map_err(std::io::Error::other)
             .and_then(|json| pyxee_shell::atomic::write(path, &json))
-        {
-            log::warn!("could not save the lists kept offline: {e}");
-        }
+            .map_err(|e| format!("Could not save the lists kept offline: {e}"))
     }
 
     fn changed(&self, inner: &mut Inner) {
@@ -252,23 +252,27 @@ impl Offline {
     }
 
     /// Starts or stops keeping `list` offline.
-    pub fn set_kept(&self, list: List, keep: bool) {
+    pub fn set_kept(&self, list: List, keep: bool) -> Result<(), String> {
         let mut inner = self.lock();
         if inner.lists.contains(&list) == keep {
-            return;
+            return Ok(());
         }
+        let mut lists = inner.lists.clone();
         if keep {
-            inner.lists.push(list);
+            lists.push(list);
         } else {
-            inner.lists.retain(|l| *l != list);
+            lists.retain(|l| *l != list);
+        }
+        self.save(&lists)?;
+        inner.lists = lists;
+        if !keep {
             let name = list.to_string();
             inner.status.lists.retain(|l| l.list != name);
         }
-        // Asked again by the listener: what failed before is worth another try.
         inner.failed.clear();
         inner.lists_generation += 1;
-        self.save(&inner.lists);
         self.changed(&mut inner);
+        Ok(())
     }
 
     /// Something the kept lists are made of changed (the library): the keeper looks again.
@@ -287,11 +291,18 @@ impl Offline {
         let mut inner = self.lock();
         inner.lists.retain(|l| !gone.contains(l));
         inner.lists_generation += 1;
-        self.save(&inner.lists);
+        if let Err(e) = self.save(&inner.lists) {
+            log::warn!("{e}");
+        }
     }
 
     /// Looks at the kept lists, publishes how far keeping them has got, and says which song to download next.
     fn look(&self, cache: &AudioCache, world: &impl World) -> (Option<Song>, Next) {
+        // Never let an older worker survey replace the protection computed after a restore or Undo.
+        let survey_guard = self
+            .survey_lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let lists = self.lock().lists.clone();
         let s = match survey(&lists, cache, world) {
             Ok(s) => s,
@@ -362,6 +373,7 @@ impl Offline {
         if status != inner.status {
             inner.status = status.clone();
             drop(inner);
+            drop(survey_guard);
             world.report(&status);
         }
         (song, next)
@@ -445,12 +457,19 @@ fn download(
     key: &str,
     room: u64,
     stop: &dyn Fn() -> bool,
+    policy: &pyxee_shell::fetch_ahead::FetchAhead,
 ) -> Fetch {
+    let revision = policy.revision();
+    let stopped = || stop() || policy.revision() != revision;
+    if stopped() {
+        return Fetch::Stopped;
+    }
     let info = match source.resolve_stream(key) {
+        Err(_) if stopped() => return Fetch::Stopped,
         Ok(info) => info,
         Err(e) => return Fetch::Failed(e.to_string()),
     };
-    if stop() {
+    if stopped() {
         return Fetch::Stopped;
     }
     if !info.url.starts_with("http") {
@@ -465,11 +484,21 @@ fn download(
         let _ = written.try_send(());
     });
     let cancel = Arc::new(AtomicBool::new(false));
-    let mut stream =
-        match HttpRangeSource::open_with_hook(&info.url, &info.headers, cancel, Some(hook)) {
-            Ok(s) => s,
-            Err(e) => return Fetch::Failed(e.to_string()),
-        };
+    // The HTTP worker reads ahead independently of our read loop.
+    let guard = policy.clone();
+    let allowed = move || guard.allowed() && guard.revision() == revision;
+    let mut stream = match HttpRangeSource::open_guarded(
+        &info.url,
+        &info.headers,
+        cancel,
+        Some(hook),
+        false,
+        Some(Arc::new(allowed)),
+    ) {
+        Ok(s) => s,
+        Err(_) if stopped() => return Fetch::Stopped,
+        Err(e) => return Fetch::Failed(e.to_string()),
+    };
     let len = match stream
         .seek(SeekFrom::End(0))
         .and_then(|len| stream.seek(SeekFrom::Start(0)).map(|_| len))
@@ -482,12 +511,13 @@ fn download(
     }
     let mut buf = vec![0u8; 64 * 1024];
     loop {
-        if stop() {
+        if stopped() {
             return Fetch::Stopped;
         }
         match stream.read(&mut buf) {
             Ok(0) => break,
             Ok(_) => {}
+            Err(_) if stopped() => return Fetch::Stopped,
             Err(e) => return Fetch::Failed(e.to_string()),
         }
     }
@@ -532,6 +562,7 @@ impl World for AppWorld<'_> {
             key,
             room,
             stop,
+            &self.state.fetch_ahead,
         )
     }
 
@@ -559,11 +590,15 @@ pub fn spawn(state: &Arc<AppState>) {
 /// longer kept keeps its songs until they make way like any song that played.
 pub fn keep(state: &AppState, list: &str, keep: bool) -> Result<OfflineDto, String> {
     let list = List::parse(list).ok_or("That list cannot be kept offline.")?;
-    state.offline.set_kept(list, keep);
+    state.offline.set_kept(list, keep)?;
+    refresh(state);
+    Ok(state.offline.status())
+}
+
+pub(crate) fn refresh(state: &AppState) {
     state
         .offline
         .refresh(&state.audio_cache, &AppWorld { state });
-    Ok(state.offline.status())
 }
 
 #[cfg(test)]
@@ -630,7 +665,7 @@ mod tests {
 
     fn fake(dir: &std::path::Path, limit_mb: u32) -> Fake {
         let cache = Arc::new(AudioCache::open(Some(dir.join("audio")), None));
-        cache.set_limit_mb(limit_mb);
+        cache.set_limit_mb(limit_mb).unwrap();
         Fake {
             cache,
             liked: RefCell::new(Vec::new()),
@@ -652,6 +687,64 @@ mod tests {
             }
         }
         panic!("the keeper never settled");
+    }
+
+    #[test]
+    fn failed_saves_do_not_change_preferences_or_delete_audio() {
+        let dir = scratch("denied");
+        let blocked = dir.join("blocked.json");
+        std::fs::create_dir(&blocked).unwrap();
+        let cache = AudioCache::open(Some(dir.join("audio")), Some(blocked.clone()));
+        let offline = Offline::load(Some(blocked.clone()));
+        assert!(cache.set_limit_mb(8).is_err());
+        assert_eq!(cache.usage().limit_mb, 0);
+        assert!(offline.set_kept(List::Liked, true).is_err());
+        assert_eq!(offline.lock().lists, []);
+        std::fs::remove_dir(&blocked).unwrap();
+        offline.set_kept(List::Liked, true).unwrap();
+        assert_eq!(Offline::load(Some(blocked)).lock().lists, [List::Liked]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn locked_settings_keep_pins_limit_and_files_until_retry() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = scratch("locked");
+        let pins = dir.join("pins.json");
+        let settings = dir.join("limit.json");
+        let audio = dir.join("audio");
+        let cache = Arc::new(AudioCache::open(
+            Some(audio.clone()),
+            Some(settings.clone()),
+        ));
+        let offline = Offline::load(Some(pins.clone()));
+        cache.set_limit_mb(8).unwrap();
+        offline.set_kept(List::Liked, true).unwrap();
+        cache.hook_for("yt:aaaaaaaaaaa", "webm", None).unwrap()(&[Arc::new(vec![1; 4096])]);
+        let locks = [&pins, &settings].map(|path| {
+            std::fs::OpenOptions::new()
+                .read(true)
+                .share_mode(1)
+                .open(path)
+                .unwrap()
+        });
+        assert!(cache.set_limit_mb(0).is_err());
+        assert!(offline.set_kept(List::Liked, false).is_err());
+        assert_eq!(offline.lock().lists, [List::Liked]);
+        assert_eq!(cache.usage().limit_mb, 8);
+        assert_eq!(cache.usage().songs, 1);
+        drop(locks);
+        assert_eq!(Offline::load(Some(pins)).lock().lists, [List::Liked]);
+        assert_eq!(
+            AudioCache::open(Some(audio), Some(settings))
+                .usage()
+                .limit_mb,
+            8
+        );
+        cache.set_limit_mb(0).unwrap();
+        offline.set_kept(List::Liked, false).unwrap();
+        assert_eq!(cache.usage().songs, 0);
+        assert_eq!(offline.lock().lists, []);
     }
 
     #[test]
@@ -691,7 +784,7 @@ mod tests {
             w.downloads.borrow().is_empty(),
             "nothing kept, nothing downloaded"
         );
-        o.set_kept(List::Playlist(7), true);
+        o.set_kept(List::Playlist(7), true).unwrap();
         assert_eq!(settle(&o, &w), Next::Wait(IDLE));
         assert_eq!(*w.downloads.borrow(), ["yt:aaaaaaaaaaa", "yt:bbbbbbbbbbb"]);
         let status = o.status();
@@ -724,14 +817,14 @@ mod tests {
         let w = fake(&dir, 100);
         w.liked.borrow_mut().push(song("yt:aaaaaaaaaaa"));
         let o = Offline::load(None);
-        o.set_kept(List::Liked, true);
+        o.set_kept(List::Liked, true).unwrap();
         settle(&o, &w);
         w.cache
             .store("yt:ccccccccccc", "webm", &[Arc::new(vec![1u8; 10])]);
         w.cache.clear_played();
         assert!(w.cache.kept_len("yt:aaaaaaaaaaa").is_some());
         assert!(w.cache.kept_len("yt:ccccccccccc").is_none());
-        o.set_kept(List::Liked, false);
+        o.set_kept(List::Liked, false).unwrap();
         settle(&o, &w);
         assert_eq!(o.status().lists, Vec::<OfflineListDto>::new());
         w.cache.clear_played();
@@ -747,10 +840,10 @@ mod tests {
         let w = fake(&dir, 0);
         w.liked.borrow_mut().push(song("yt:aaaaaaaaaaa"));
         let o = Offline::load(None);
-        o.set_kept(List::Liked, true);
+        o.set_kept(List::Liked, true).unwrap();
         settle(&o, &w);
         assert_eq!(o.status().state, OfflineStateDto::CacheOff);
-        w.cache.set_limit_mb(100);
+        w.cache.set_limit_mb(100).unwrap();
         w.allowed.set(false);
         assert_eq!(settle(&o, &w), Next::Wait(RECHECK_NETWORK));
         assert_eq!(o.status().state, OfflineStateDto::Metered);
@@ -773,7 +866,7 @@ mod tests {
             song("yt:ddddddddddd"),
         ];
         let o = Offline::load(None);
-        o.set_kept(List::Liked, true);
+        o.set_kept(List::Liked, true).unwrap();
         let next = settle(&o, &w);
         assert!(matches!(next, Next::Wait(d) if d <= RETRY_FAILED));
         let status = o.status();
@@ -784,7 +877,7 @@ mod tests {
         settle(&o, &w);
         assert_eq!(w.downloads.borrow().len(), 4, "not again right away");
         // A bigger limit tries the one that did not fit again, but not the broken one.
-        w.cache.set_limit_mb(100);
+        w.cache.set_limit_mb(100).unwrap();
         o.limit_changed();
         settle(&o, &w);
         assert_eq!(w.downloads.borrow().len(), 5);
@@ -792,8 +885,8 @@ mod tests {
         assert_eq!(o.status().state, OfflineStateDto::Ready);
         // Asking for the list again tries every song again.
         w.broken.clear();
-        o.set_kept(List::Liked, false);
-        o.set_kept(List::Liked, true);
+        o.set_kept(List::Liked, false).unwrap();
+        o.set_kept(List::Liked, true).unwrap();
         settle(&o, &w);
         assert_eq!(o.status().lists[0].kept, 4);
     }
@@ -807,8 +900,8 @@ mod tests {
             .insert(3, vec![song("yt:aaaaaaaaaaa")]);
         let path = dir.join("offline-lists.json");
         let o = Offline::load(Some(path.clone()));
-        o.set_kept(List::Playlist(3), true);
-        o.set_kept(List::Liked, true);
+        o.set_kept(List::Playlist(3), true).unwrap();
+        o.set_kept(List::Liked, true).unwrap();
         settle(&o, &w);
         w.playlists.borrow_mut().clear();
         o.poke();
@@ -832,7 +925,7 @@ mod tests {
                 true
             }
             fn download(&self, key: &str, room: u64, stop: &dyn Fn() -> bool) -> Fetch {
-                self.offline.set_kept(List::Liked, false);
+                self.offline.set_kept(List::Liked, false).unwrap();
                 assert!(stop(), "the list was let go meanwhile");
                 self.inner.download(key, room, stop)
             }
@@ -842,7 +935,7 @@ mod tests {
         let w = fake(&dir, 100);
         w.liked.borrow_mut().push(song("yt:aaaaaaaaaaa"));
         let o = Offline::load(None);
-        o.set_kept(List::Liked, true);
+        o.set_kept(List::Liked, true).unwrap();
         let letting = Letting {
             inner: &w,
             offline: &o,

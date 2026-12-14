@@ -14,7 +14,7 @@ use pyxee_audio::analysis::TrackAnalysis;
 use pyxee_audio::decode::{LibavSource, SampleSource};
 use pyxee_audio::eq::EqControl;
 use pyxee_audio::gapless::{FailKind, PreparedTrack};
-use pyxee_audio::http::{BufferProbe, CompletionHook, HttpRangeSource};
+use pyxee_audio::http::{BufferProbe, CompletionHook, HttpRangeSource, TransferGuard};
 use pyxee_audio::pipeline::{Consumer, Crossfade, PipeEvent, Pipeline, Volume};
 use pyxee_audio::tune::TuneControl;
 use pyxee_core::{Command, Effect, EngineEvent, EntryId, Failure, Heard, Track, TrackDetails};
@@ -254,6 +254,9 @@ pub struct Engine {
     /// The next song is not downloaded yet because the connection is metered (see `fetch_ahead`): it is when that
     /// changes, or when it is reached.
     prefetch_waiting: bool,
+    // Permission for the pending preparation. A completed track has its own HTTP guard.
+    prefetch_revision: Option<u64>,
+    prefetch_due: bool,
     /// Whether downloading and measuring ahead may happen now (not on a metered connection unless allowed).
     fetch_ahead: pyxee_shell::fetch_ahead::FetchAhead,
     offsets: HashMap<EntryId, u64>,
@@ -338,6 +341,8 @@ impl Engine {
             last_heard_ms: HashMap::new(),
             prefetch_req: None,
             prefetch_waiting: false,
+            prefetch_revision: None,
+            prefetch_due: false,
             fetch_ahead: pyxee_shell::fetch_ahead::FetchAhead::new(),
             offsets: HashMap::new(),
             audible: HashSet::new(),
@@ -600,6 +605,7 @@ impl Engine {
                 }
             }
             Effect::Prefetch { id, track } => {
+                self.prefetch_due = false;
                 self.prefetch_req = Some((id, track.key.clone()));
                 self.known.insert(id, track.clone());
                 if self.fetch_ahead.allowed() {
@@ -862,6 +868,11 @@ impl Engine {
 
     fn spawn_prefetch(&mut self, id: EntryId, key: String) {
         self.prefetch_token += 1;
+        self.prefetch_revision = (!self.prefetch_due).then(|| self.fetch_ahead.revision());
+        self.prefetch_waiting = !self.prefetch_due && !self.fetch_ahead.allowed();
+        if self.prefetch_waiting {
+            return;
+        }
         self.prefetched = None;
         self.offsets.insert(id, 0);
         self.spawn_prepare(id, key, 0, Purpose::Prefetch);
@@ -869,6 +880,14 @@ impl Engine {
 
     fn spawn_prepare(&self, id: EntryId, key: String, start_ms: u64, purpose: Purpose) {
         let disk = self.audio_cache.clone();
+        let permission: Option<TransferGuard> = if purpose == Purpose::Prefetch {
+            self.prefetch_revision.map(|revision| {
+                let policy = self.fetch_ahead.clone();
+                Arc::new(move || policy.allowed() && policy.revision() == revision) as TransferGuard
+            })
+        } else {
+            None
+        };
         // A `YouTube` entry plays its song version, the artist's own release, when it has one (see `play_version`).
         let ask = self
             .known
@@ -904,7 +923,11 @@ impl Engine {
                 let _ = quality_tx.send(Work::Quality { id, label });
             };
             // The next song's address is not needed yet: let searches and the song being played go first.
+            let permitted = permission.clone();
             let run = || {
+                if permission.as_ref().is_some_and(|allow| !allow()) {
+                    return Err(Failure::Offline);
+                }
                 let key = match &ask {
                     Some((title, artist)) => {
                         play_version(&*source, &versions, &tx, id, key.clone(), title, artist)
@@ -918,6 +941,7 @@ impl Engine {
                     measure,
                     // A song opened to follow the one heard downloads only its start until that one is settled.
                     held: purpose == Purpose::Prefetch,
+                    permission,
                 };
                 prepare(
                     &*source,
@@ -936,7 +960,10 @@ impl Engine {
             // would otherwise wait behind a yt-dlp run for every song they passed.
             let run = || {
                 pyxee_sources::gate::abandon_when(
-                    move || live.load(Ordering::SeqCst) != generation,
+                    move || {
+                        live.load(Ordering::SeqCst) != generation
+                            || permitted.as_ref().is_some_and(|allow| !allow())
+                    },
                     run,
                 )
             };
@@ -1010,6 +1037,17 @@ impl Engine {
                     || (purpose == Purpose::Prefetch && token != self.prefetch_token)
                 {
                     return; // the user moved on
+                }
+                if purpose == Purpose::Prefetch
+                    && self.prefetch_revision.is_some_and(|r| {
+                        r != self.fetch_ahead.revision() || !self.fetch_ahead.allowed()
+                    })
+                {
+                    // A revoked request is neither a successful prefetch nor a failed song.
+                    if let Some((pid, key)) = self.prefetch_req.clone() {
+                        self.spawn_prefetch(pid, key);
+                    }
+                    return;
                 }
                 match (purpose, result) {
                     (Purpose::Start, Ok((t, level))) => {
@@ -1120,6 +1158,8 @@ impl Engine {
                 self.audible.insert(id);
                 if self.prefetched == Some(id) {
                     self.prefetched = None; // it is playing now, not waiting
+                    self.prefetch_req = None;
+                    self.prefetch_due = false;
                 }
                 self.stalled_since = None;
                 log::info!("audible: {}", self.describe(id));
@@ -1191,6 +1231,20 @@ impl Engine {
                             .notice(early_end_notice(title, heard, expected.unwrap_or(0)));
                     }
                     self.host.engine_event(EngineEvent::Ended { id });
+                    // The player waits for the requested next song after a natural end. It is now
+                    // foreground work, even when the connection never became unmetered.
+                    if self
+                        .current
+                        .as_ref()
+                        .is_some_and(|(current, _)| *current == id)
+                        && self.prefetched.is_none()
+                        && let Some((pid, key)) = self.prefetch_req.clone()
+                    {
+                        self.prefetch_due = true;
+                        if self.prefetch_waiting {
+                            self.spawn_prefetch(pid, key);
+                        }
+                    }
                 }
             },
         }
@@ -1524,17 +1578,19 @@ fn open_stream(
     cancel: &Arc<AtomicBool>,
     keep: Option<&CompletionHook>,
     held: bool,
+    permission: Option<&TransferGuard>,
 ) -> Result<(Box<dyn SampleSource>, Option<BufferProbe>), AudioError> {
     let remote = s.url.starts_with("http");
     let mut probe = None;
     let mut open = || -> Result<LibavSource, AudioError> {
         if remote {
-            let http = HttpRangeSource::open_held(
+            let http = HttpRangeSource::open_guarded(
                 &s.url,
                 &s.headers,
                 Arc::clone(cancel),
                 keep.cloned(),
                 held,
+                permission.cloned(),
             )?;
             probe = Some(http.probe());
             LibavSource::open(Box::new(http))
@@ -1636,6 +1692,7 @@ struct PrepareJob<'a> {
     measure: Option<Measure>,
     /// Open its download held back (see `BufferProbe::set_held`).
     held: bool,
+    permission: Option<TransferGuard>,
 }
 
 /// What the range reader calls when a stream has arrived completely: it is kept (when it should be) and measured.
@@ -1667,6 +1724,7 @@ fn prepare(
         start_ms,
         ref measure,
         held,
+        ref permission,
     } = *job;
     let build = |stream: &StreamInfo,
                  loudness: Option<f64>|
@@ -1683,7 +1741,14 @@ fn prepare(
             Some((m, i)) => Some(measure_when_whole(m.clone(), i.clone(), keep)),
             None => keep,
         };
-        let (src, probe) = open_stream(stream, start_ms, cancel, hook.as_ref(), held)?;
+        let (src, probe) = open_stream(
+            stream,
+            start_ms,
+            cancel,
+            hook.as_ref(),
+            held,
+            permission.as_ref(),
+        )?;
         let mut track = PreparedTrack::new(id.0, src, rate)?;
         if let Some(probe) = probe {
             track.set_buffer(probe);
@@ -1720,6 +1785,9 @@ fn prepare(
             }
         }
     }
+    if permission.as_ref().is_some_and(|allow| !allow()) {
+        return Err(Failure::Offline);
+    }
     let stream = resolve_cached(source, cache, key, false).map_err(|e| failure_from_source(&e))?;
     match build(&stream, stream.meta.loudness_db) {
         Ok(opened) => {
@@ -1735,6 +1803,9 @@ fn prepare(
             // resolve again, once.
             log::warn!("{key}: the server refused the stream URL (HTTP {code}); resolving again");
             forget(cache, key);
+            if permission.as_ref().is_some_and(|allow| !allow()) {
+                return Err(Failure::Offline);
+            }
             let fresh =
                 resolve_cached(source, cache, key, true).map_err(|e| failure_from_source(&e))?;
             match build(&fresh, fresh.meta.loudness_db) {
@@ -1800,6 +1871,7 @@ mod tests {
             start_ms: 0,
             measure: None,
             held: false,
+            permission: None,
         };
         let nothing = |_: StreamMeta| {};
         let none = |_: String| {};

@@ -91,7 +91,7 @@
         </div>
         <div class="np-w flex w-[min(80vw,22rem)] items-center justify-between gap-3 xl:w-[min(80vw,30rem)] 2xl:w-[min(80vw,40rem)]">
           <div class="min-w-0" role="presentation" oncontextmenu={(ev) => openTrackMenu(entry.track, { event: ev, extras: queueMenu(entry), queue: true })}>
-            <h1 class="t-title truncate" dir="auto">{titleOf(entry.track)}</h1>
+            <h1 class="t-title line-clamp-2 break-words" title={titleOf(entry.track)} dir="auto">{titleOf(entry.track)}</h1>
             <p class="np-artist truncate" dir="auto">{artistOf(entry.track)}</p>
           </div>
           <div class="flex items-center">

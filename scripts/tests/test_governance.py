@@ -47,9 +47,18 @@ class SecretFlow(unittest.TestCase):
         declared = block(block(RELEASE, "workflow_call:"), "secrets:")
         names = re.findall(r"(?m)^\s{6}([A-Z0-9_]+):\s*$", declared)
         self.assertEqual(sorted(names), sorted(SECRETS))
-        self.assertEqual(declared.count("required: false"), len(SECRETS), "optional: unset behaves as before")
+        for name in SECRETS:
+            required = "true" if name == "PYXEE_UPDATE_SIGNING_SEED" else "false"
+            self.assertEqual(re.findall(r"(?m)^ +required: (\w+)$", block(declared, name + ":")), [required], name)
         used = set(re.findall(r"secrets\.([A-Z0-9_]+)", RELEASE))
         self.assertEqual(used, set(SECRETS), "release.yml uses a secret that is not declared, or declares one it never uses")
+
+    def test_official_release_requires_both_update_keys_before_signing(self):
+        step = block(RELEASE, "- name: Sign the checksum list")
+        self.assertIn("PYXEE_UPDATE_PUBLIC_KEY: ${{ vars.PYXEE_UPDATE_PUBLIC_KEY }}", step)
+        check = 'if [ -z "$PYXEE_UPDATE_SIGNING_SEED" ] || [ -z "$PYXEE_UPDATE_PUBLIC_KEY" ]; then'
+        self.assertLess(step.index(check), step.index("exit 1"))
+        self.assertLess(step.index("exit 1"), step.index("cargo xtask sign-sums release/SHA256SUMS.txt"))
 
     def test_cut_release_passes_each_declared_secret_explicitly(self):
         passed = block(CUT, "secrets:")

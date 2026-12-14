@@ -429,11 +429,20 @@ export class MockLibrary implements LibraryBackend {
     return releaseId?.startsWith('MPREb_') ? `OLAK5uy_${releaseId.slice(6)}` : null;
   }
   async historyGet(limit: number) { return clone(this.#history.slice(0, limit)); }
+  #undoToken = 0;
+  #cleared: HistoryItemDto[] | null = null;
+  async historyUndoClear(token: number) {
+    if (token !== this.#undoToken || !this.#cleared) throw new Error('History Undo has expired.');
+    const items = this.#cleared;
+    this.#cleared = null;
+    await this.historyRestore(items);
+  }
   async historyClear() {
     const all = this.#history;
     this.#history = [];
     this.#changed();
-    return clone(all);
+    this.#cleared = all;
+    return ++this.#undoToken;
   }
   async historyRemove(key: string) {
     const removed = this.#history.filter((h) => h.track.key === key);

@@ -25,12 +25,15 @@ export class SpotifyStore {
   playlists = $state.raw<SpotifyPlaylistDto[]>([]);
   playlistsStatus = $state<'idle' | 'loading' | 'ready' | 'error'>('idle');
   playlistsError = $state<string | null>(null);
+  #generation = 0;
   #backend: Backend | null = null;
 
   async init(backend: Backend) {
+    const generation = ++this.#generation;
     this.#backend = backend;
     try {
-      this.status = await backend.spotifyStatus();
+      const status = await backend.spotifyStatus();
+      if (generation === this.#generation) this.status = status;
     } catch {
       /* stays "not connected" */
     }
@@ -40,45 +43,69 @@ export class SpotifyStore {
   async connect(clientId: string): Promise<boolean> {
     const backend = this.#backend;
     if (!backend || this.busy) return false;
+    const generation = ++this.#generation;
     this.busy = true;
     this.error = null;
     this.status = { ...this.status, signingIn: true };
     try {
-      this.status = await backend.spotifyConnect(clientId.trim());
+      const status = await backend.spotifyConnect(clientId.trim());
+      if (generation !== this.#generation) return false;
+      this.status = status;
+      this.playlists = [];
       this.playlistsStatus = 'idle';
       return this.status.connected;
     } catch (e) {
+      if (generation !== this.#generation) return false;
       this.error = messageOf(e);
-      this.status = await backend.spotifyStatus().catch(() => ({ ...this.status, signingIn: false }));
+      const status = await backend.spotifyStatus().catch(() => ({ ...this.status, signingIn: false }));
+      if (generation === this.#generation) this.status = status;
       return false;
     } finally {
-      this.busy = false;
+      if (generation === this.#generation) this.busy = false;
     }
   }
 
   async disconnect() {
     const backend = this.#backend;
     if (!backend) return;
+    const generation = ++this.#generation;
     this.error = null;
-    this.status = await backend.spotifyDisconnect();
+    this.busy = true;
     this.playlists = [];
     this.playlistsStatus = 'idle';
+    this.playlistsError = null;
+    try {
+      const status = await backend.spotifyDisconnect();
+      if (generation === this.#generation) this.status = status;
+    } catch (e) {
+      if (generation !== this.#generation) return;
+      this.error = messageOf(e);
+      const status = await backend.spotifyStatus().catch(() => ({ ...this.status, signingIn: false }));
+      if (generation === this.#generation) this.status = status;
+    } finally {
+      if (generation === this.#generation) this.busy = false;
+    }
   }
 
   /** The listener's Liked Songs and playlists (asked again each time the import sheet opens). */
   async loadPlaylists() {
     const backend = this.#backend;
     if (!backend) return;
+    const generation = this.#generation;
     this.playlistsStatus = 'loading';
     this.playlistsError = null;
     try {
-      this.playlists = await backend.spotifyPlaylists();
+      const playlists = await backend.spotifyPlaylists();
+      if (generation !== this.#generation) return;
+      this.playlists = playlists;
       this.playlistsStatus = 'ready';
     } catch (e) {
+      if (generation !== this.#generation) return;
       this.playlistsError = messageOf(e);
       this.playlistsStatus = 'error';
       // A sign-in Spotify no longer takes was forgotten by the backend: show that.
-      this.status = await backend.spotifyStatus().catch(() => this.status);
+      const status = await backend.spotifyStatus().catch(() => this.status);
+      if (generation === this.#generation) this.status = status;
     }
   }
 }

@@ -113,12 +113,14 @@ pub fn audio_cache(state: &AppState) -> crate::dto::AudioCacheDto {
 }
 
 /// 0 turns the cache off and empties it.
-#[must_use]
-pub fn audio_cache_set_limit(state: &AppState, limit_mb: u32) -> crate::dto::AudioCacheDto {
-    state.audio_cache.set_limit_mb(limit_mb);
+pub fn audio_cache_set_limit(
+    state: &AppState,
+    limit_mb: u32,
+) -> Result<crate::dto::AudioCacheDto, String> {
+    state.audio_cache.set_limit_mb(limit_mb)?;
     // Songs that did not fit may fit now, or kept songs may have had to go.
     state.offline.limit_changed();
-    state.audio_cache.usage().into()
+    Ok(state.audio_cache.usage().into())
 }
 
 /// "Remove kept songs": the songs kept because they played, and the lyrics; the lists kept offline keep theirs.

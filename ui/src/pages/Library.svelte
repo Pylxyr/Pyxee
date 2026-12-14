@@ -94,7 +94,7 @@
       if (!made) return;
       const left = made.skipped > 0 ? ` ${made.skipped} could not be found or used.` : '';
       const stopped = made.stopped ? ` It stopped early: ${made.stopped}` : '';
-      snackbar.push(`Imported “${made.name}” with ${songs(made.songs)}.${left}${stopped}`);
+      importing.announce(made, `Imported “${made.name}” with ${songs(made.songs)}.${left}${stopped}`);
       nav.openPlaylist(made.id);
     } catch (e) {
       snackbar.push(messageOf(e));
@@ -106,8 +106,8 @@
 
   async function clearHistory() {
     try {
-      const items = await library.backend!.historyClear();
-      snackbar.push('History cleared', { action: { label: 'Undo', run: () => void library.backend!.historyRestore(items) } });
+      const token = await library.backend!.historyClear();
+      snackbar.push('History cleared', { action: { label: 'Undo', run: () => void library.backend!.historyUndoClear(token).catch((e) => snackbar.push(messageOf(e))) } });
     } catch (e) {
       snackbar.push(messageOf(e));
     }
@@ -133,6 +133,7 @@
   {/if}
   {#if importing.progress}
     <TaskProgress class="mb-4" label="Finding the playlist's songs on YouTube Music" done={importing.progress.done} total={importing.progress.total} testid="import-progress" />
+    <Button size="sm" onclick={() => void importing.cancel()}>Stop matching</Button>
   {/if}
 
   {#if nav.libraryTab === 'liked'}

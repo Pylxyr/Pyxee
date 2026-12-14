@@ -300,6 +300,7 @@ async fn import_youtube(app: &AppHandle, id: String) -> Result<ImportedPlaylistD
         name,
         songs: u32::try_from(count).unwrap_or(u32::MAX),
         skipped: 0,
+        retryable: None,
         // YouTube Music's first page is all that is read.
         stopped: (count >= pyxee_sources::ytmusic::PLAYLIST_MAX).then(|| {
             format!(

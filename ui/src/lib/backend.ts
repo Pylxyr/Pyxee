@@ -75,7 +75,8 @@ export interface LibraryBackend {
   /** Puts a playlist in the order given (a sort, or its Undo); resolves to the order it had. */
   playlistSetOrder(id: number, entryIds: number[]): Promise<number[]>;
   historyGet(limit: number): Promise<HistoryItemDto[]>;
-  historyClear(): Promise<HistoryItemDto[]>;
+  historyClear(): Promise<number>;
+  historyUndoClear(token: number): Promise<void>;
   /** Gives every saved YouTube song the cover of the artist's own release, one song at a time (it can take a while). */
   libraryRefreshCovers(): Promise<CoverRefreshDto>;
   /**
@@ -242,6 +243,8 @@ export interface Backend extends LibraryBackend {
   playlistExport(id: number): Promise<string | null>;
   /** Asks for a playlist file in the system's dialog and makes a new playlist of it. `null` when the dialog was closed. */
   playlistImport(): Promise<ImportedPlaylistDto | null>;
+  importCancel(): Promise<void>;
+  importRetry(id: number): Promise<ImportedPlaylistDto>;
   /**
    * Settings > Library: saves the whole library (likes, playlists, saved albums, history) to a file chosen in the
    * system's save dialog, suggested as `fileName`. Resolves to a note for the listener, or `null` when the dialog was closed.
@@ -399,7 +402,8 @@ export async function tauriBackend(): Promise<Backend> {
     playlistMoveEntry: (entryId, to) => invoke<void>('playlist_move_entry', { entryId, to }),
     playlistSetOrder: (id, entryIds) => invoke<number[]>('playlist_set_order', { id, entryIds }),
     historyGet: (limit) => invoke<HistoryItemDto[]>('history_get', { limit }),
-    historyClear: () => invoke<HistoryItemDto[]>('history_clear'),
+    historyClear: () => invoke<number>('history_clear'),
+    historyUndoClear: (token) => invoke<void>('history_undo_clear', { token }),
     libraryRefreshCovers: () => invoke<CoverRefreshDto>('library_refresh_covers'),
     libraryAlbums: () => invoke<AlbumsDto>('library_albums'),
     libraryArtists: () => invoke<ArtistsDto>('library_artists'),
@@ -467,6 +471,8 @@ export async function tauriBackend(): Promise<Backend> {
     libraryRestoreCancel: () => invoke<void>('library_restore_cancel'),
     libraryRestoreApply: () => invoke<BackupSummaryDto>('library_restore_apply'),
     libraryRestoreUndo: () => invoke<void>('library_restore_undo'),
+    importCancel: () => invoke<void>('import_cancel'),
+    importRetry: (id) => invoke<ImportedPlaylistDto>('import_retry', { id }),
     playlistImport: () => invoke<ImportedPlaylistDto | null>('playlist_import'),
     playlistImportLink: (link) => invoke<ImportedPlaylistDto>('playlist_import_link', { link }),
     backdropVideoGet: () => invoke<BackdropVideoDto | null>('backdrop_video_get'),

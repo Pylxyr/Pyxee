@@ -6,9 +6,48 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.Build
 import android.util.Log
-import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+
+/** A single writer preserves callback order, including a short metered interval between two Wi-Fi networks. */
+internal class MeteredReports(
+  scope: CoroutineScope,
+  deliver: suspend (Boolean) -> Unit,
+  onFailure: (Exception) -> Unit = { Log.w("pyxee", "metered: ${it.message}") },
+) {
+  private val reports = Channel<Boolean>(Channel.UNLIMITED)
+
+  init {
+    scope.launch {
+      var delivered: Boolean? = null
+      var next = reports.receive()
+      while (true) {
+        if (next != delivered) {
+          try {
+            deliver(next)
+            delivered = next
+          } catch (e: CancellationException) {
+            throw e
+          } catch (e: Exception) {
+            // The bridge may have applied the update before failing. Retry unless a newer report supersedes it.
+            delivered = null
+            onFailure(e)
+            next = withTimeoutOrNull(1_000L) { reports.receive() } ?: next
+            continue
+          }
+        }
+        next = reports.receive()
+      }
+    }
+  }
+
+  fun report(metered: Boolean) {
+    reports.trySend(metered)
+  }
+}
 
 /**
  * Tells the engine whether the connection is metered (mobile data, a hotspot), as the system reports it, so what the
@@ -16,20 +55,20 @@ import kotlinx.coroutines.launch
  * allowed it. The system calls back on its own thread when the default network or its capabilities change; nothing
  * polls. Started once per process, with the engine ([Engine.get]).
  */
-internal class NetworkWatch(private val engine: Engine, private val scope: CoroutineScope) :
-  ConnectivityManager.NetworkCallback() {
-  /** What the engine was last told, so an unchanged report sends nothing. */
-  private val told = AtomicReference<Boolean?>(null)
+internal class NetworkWatch(engine: Engine, scope: CoroutineScope) : ConnectivityManager.NetworkCallback() {
+  private val reports = MeteredReports(scope, engine::setMetered)
 
-  override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
-    report(isMetered(caps))
+  override fun onAvailable(network: Network) {
+    // Do not carry an unmetered allowance across a handover while waiting for capabilities.
+    reports.report(true)
   }
 
-  private fun report(metered: Boolean) {
-    if (told.getAndSet(metered) == metered) return
-    scope.launch {
-      runCatching { engine.setMetered(metered) }.onFailure { Log.w("pyxee", "metered: ${it.message}") }
-    }
+  override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+    reports.report(isMetered(caps))
+  }
+
+  override fun onLost(network: Network) {
+    reports.report(true)
   }
 
   companion object {

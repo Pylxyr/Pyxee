@@ -34,7 +34,7 @@
       if (!made) return;
       const left = made.skipped > 0 ? ` ${made.skipped} could not be found on YouTube Music.` : '';
       const stopped = made.stopped ? ` It stopped early: ${made.stopped}` : '';
-      snackbar.push(`Imported “${made.name}” with ${songs(made.songs)}.${left}${stopped}`);
+      importing.announce(made, `Imported “${made.name}” with ${songs(made.songs)}.${left}${stopped}`);
       onclose();
       nav.openPlaylist(made.id);
     } catch (e) {
@@ -65,6 +65,7 @@
     {:else}
       {#if working}
         <TaskProgress class="mb-3" label={progress ? 'Finding the songs on YouTube Music' : 'Reading the songs from Spotify'} done={progress?.done} total={progress?.total ?? null} />
+      {#if progress}<Button size="sm" onclick={() => void importing.cancel()}>Stop matching</Button>{/if}
       {:else}
         <p class="setting-hint mb-2">Pick one to make a Pyxee playlist of it.</p>
       {/if}

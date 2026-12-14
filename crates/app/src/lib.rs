@@ -203,6 +203,7 @@ pub fn run() {
                 data_dir.as_ref().map(|d| d.join("shell.json")),
             ));
             app.manage(spotify::SpotifyState::default());
+            app.manage(playlist_file::ImportState::default());
             app.manage(shell::UiPrefsState::load(
                 data_dir
                     .as_ref()
@@ -233,6 +234,8 @@ pub fn run() {
             commands::link_track,
             playlist_file::playlist_export,
             playlist_file::playlist_import,
+            playlist_file::import_cancel,
+            playlist_file::import_retry,
             link_import::playlist_import_link,
             backdrop_video::backdrop_video_get,
             backdrop_video::backdrop_video_pick,
@@ -288,6 +291,7 @@ pub fn run() {
             commands::release_restore,
             commands::history_get,
             commands::history_clear,
+            commands::history_undo_clear,
             commands::library_refresh_covers,
             commands::history_remove,
             commands::history_restore,

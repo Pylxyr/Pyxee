@@ -1,7 +1,7 @@
 //! The library end to end, as the app drives it: start through the C ABI, calls and events as JSON. The engine runs
 //! against the simulator (`PYXEE_SIM`, a developer build), so no audio device or network is needed.
 //!
-//! What it saw (every event, and the answer to each kind of call) is saved as the Android app's contract fixture
+//! What it saw (every event, and the answer to each kind of call) is compared with the Android app's contract fixture
 //! (`SAMPLES`): the Kotlin tests read each sample with the generated classes, strictly, so a shape the two sides
 //! disagree on fails a test on one side or the other.
 
@@ -159,14 +159,41 @@ fn the_app_starts_the_engine_plays_saves_and_hears_back() {
     }
     let samples = json!({ "events": kinds.into_values().collect::<Vec<_>>(), "answers": answers });
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(SAMPLES);
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(
-        &path,
-        serde_json::to_string_pretty(&samples).unwrap()
-            + "
-",
-    )
-    .unwrap();
+    let mut samples = samples;
+    normalize_times(&mut samples);
+    if std::env::var("PYXEE_UPDATE_SAMPLES").as_deref() == Ok("1") {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(
+            &path,
+            serde_json::to_string_pretty(&samples).unwrap() + "\n",
+        )
+        .unwrap();
+    } else {
+        let mut expected = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        normalize_times(&mut expected);
+        assert_eq!(
+            samples, expected,
+            "check contract changes before setting PYXEE_UPDATE_SAMPLES=1"
+        );
+    }
 
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+// The simulated playlist is created at wall-clock time. Keep the wire type under test.
+fn normalize_times(value: &mut Value) {
+    match value {
+        Value::Object(fields) => {
+            for (key, v) in fields {
+                if matches!(key.as_str(), "addedAt" | "createdAt" | "updatedAt") {
+                    assert!(v.is_i64());
+                    *v = json!(1_700_000_000_000_i64);
+                } else {
+                    normalize_times(v);
+                }
+            }
+        }
+        Value::Array(items) => items.iter_mut().for_each(normalize_times),
+        _ => {}
+    }
 }

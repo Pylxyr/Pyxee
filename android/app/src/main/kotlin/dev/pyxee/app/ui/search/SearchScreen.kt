@@ -32,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -75,7 +76,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 
-private sealed interface Results {
+internal sealed interface Results {
   data object None : Results
 
   data object Waiting : Results
@@ -83,7 +84,7 @@ private sealed interface Results {
   data class Ready(val items: List<SearchItemDto>) : Results
 
   /** "Top": the best artists, songs and albums, asked for side by side and shown in groups. */
-  data class Top(val artists: List<SearchItemDto.Artist>, val songs: List<TrackDto>, val albums: List<SearchItemDto.Album>) : Results
+  data class Top(val artists: List<SearchItemDto.Artist>, val songs: List<TrackDto>, val albums: List<SearchItemDto.Album>, val missing: List<String>) : Results
 
   data class Failed(val message: String) : Results
 }
@@ -116,7 +117,7 @@ fun SearchScreen() {
   var submitted by rememberSaveable { mutableStateOf("") }
   var filter by rememberSaveable { mutableStateOf(SearchFilterDto.All) }
   var results by remember { mutableStateOf<Results>(Results.None) }
-  var attempt by remember { mutableStateOf(0) }
+  var attempt by remember { mutableIntStateOf(0) }
   var suggestions by remember { mutableStateOf<List<String>>(emptyList()) }
   val state by engine.state.collectAsStateWithLifecycle()
   val currentKey = state?.let { s -> s.queue.firstOrNull { it.id == s.current }?.track?.key }
@@ -125,6 +126,7 @@ fun SearchScreen() {
     val q = text.trim()
     if (q.isEmpty()) return
     if (field.text.toString() != q) field.setTextAndPlaceCursorAtEnd(q)
+    if (submitted == q) attempt++
     submitted = q
     suggestions = emptyList()
     keyboard?.hide()
@@ -135,7 +137,7 @@ fun SearchScreen() {
     results = Results.Waiting
     results =
       try {
-        if (filter == SearchFilterDto.All) top(engine, submitted) else Results.Ready(engine.search(submitted, filter).items)
+        if (filter == SearchFilterDto.All) top { engine.search(submitted, it).items } else Results.Ready(engine.search(submitted, filter).items)
       } catch (e: kotlinx.coroutines.CancellationException) {
         throw e
       } catch (e: Exception) {
@@ -209,7 +211,9 @@ fun SearchScreen() {
       is Results.Failed -> Trouble(r.message, onRetry = { attempt++ })
       is Results.Top ->
         LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = PaddingValues(bottom = LocalDockClearance.current)) {
-          if (r.artists.isEmpty() && r.songs.isEmpty() && r.albums.isEmpty())
+          if (r.missing.isNotEmpty()) {
+            item { Trouble("Could not load " + r.missing.joinToString() + ".", onRetry = { attempt++ }) }
+          } else if (r.artists.isEmpty() && r.songs.isEmpty() && r.albums.isEmpty())
             item { Text("Nothing found for “$submitted”.", style = Pyxee.Type.body, color = room.textDim, modifier = Modifier.padding(24.dp)) }
           r.artists.firstOrNull()?.let { a ->
             item(key = "best") { BestArtist(a) { navigation.open(ArtistRoute(a.key.removePrefix("yt-channel:"), a.name)) } }
@@ -292,15 +296,31 @@ private fun Hint() {
   }
 }
 
-/** Top: songs, artists and albums at once (three short requests in parallel). A part that fails is left out. */
-private suspend fun top(engine: dev.pyxee.engine.Engine, query: String): Results.Top = coroutineScope {
-  val songs = async { runCatching { engine.search(query, SearchFilterDto.Songs).items }.getOrDefault(emptyList()) }
-  val artists = async { runCatching { engine.search(query, SearchFilterDto.Artists).items }.getOrDefault(emptyList()) }
-  val albums = async { runCatching { engine.search(query, SearchFilterDto.Albums).items }.getOrDefault(emptyList()) }
+/** Retain successful sections and distinguish a failed request from a real empty result. */
+internal suspend fun top(search: suspend (SearchFilterDto) -> List<SearchItemDto>): Results = coroutineScope {
+  fun section(filter: SearchFilterDto) = async {
+    try {
+      search(filter)
+    } catch (e: kotlinx.coroutines.CancellationException) {
+      throw e
+    } catch (_: Exception) {
+      null
+    }
+  }
+  val songs = section(SearchFilterDto.Songs)
+  val artists = section(SearchFilterDto.Artists)
+  val albums = section(SearchFilterDto.Albums)
+  val missing = buildList {
+    if (songs.await() == null) add("songs")
+    if (artists.await() == null) add("artists")
+    if (albums.await() == null) add("albums")
+  }
+  if (missing.size == 3) return@coroutineScope Results.Failed("Search failed. Check your connection and try again.")
   Results.Top(
-    artists = artists.await().filterIsInstance<SearchItemDto.Artist>(),
-    songs = songs.await().filterIsInstance<SearchItemDto.Track>().map { it.track },
-    albums = albums.await().filterIsInstance<SearchItemDto.Album>(),
+    artists = artists.await().orEmpty().filterIsInstance<SearchItemDto.Artist>(),
+    songs = songs.await().orEmpty().filterIsInstance<SearchItemDto.Track>().map { it.track },
+    albums = albums.await().orEmpty().filterIsInstance<SearchItemDto.Album>(),
+    missing = missing,
   )
 }
 

@@ -1403,6 +1403,9 @@
     min-width: 0;
     flex: 1 1 0;
   }
+  [data-testid='mini'] [data-testid='compact-title'] {
+    padding-right: 48px;
+  }
   .compact-bar {
     height: 4px;
     overflow: hidden;
@@ -1433,7 +1436,7 @@
     display: block;
     width: calc(100% / var(--lyric-scale));
     transform-origin: left center;
-    opacity: calc(1 - var(--d, 0) * 0.16);
+    opacity: calc(0.88 - var(--d, 0) * 0.035);
     transition: opacity 380ms var(--ease-out), transform 460ms var(--spring), color var(--dur-base) var(--ease);
   }
   .lyric[data-current='true'] {
