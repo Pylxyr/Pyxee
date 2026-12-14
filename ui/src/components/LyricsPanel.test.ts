@@ -72,6 +72,36 @@ describe('the lyric line being sung', () => {
     flushSync();
     expect(vi.getTimerCount()).toBe(0);
   });
+
+  it('recenters a paused line on resize while respecting manual scrolling', () => {
+    let resize!: () => void;
+    const disconnect = vi.fn();
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: () => void) { resize = callback; }
+      observe() {}
+      disconnect = disconnect;
+    });
+    try {
+      show('paused', 2_500);
+      const { container, unmount } = render(LyricsPanel, { active: true });
+      flushSync();
+      const box = container.querySelector<HTMLElement>('[data-testid="lyrics"]')!;
+      const line = box.querySelector<HTMLElement>('[data-current="true"]')!;
+      const scroll = vi.fn();
+      box.scrollTo = scroll;
+      Object.defineProperty(box, 'clientHeight', { value: 300 });
+      line.getBoundingClientRect = () => new DOMRect(0, 420, 200, 60);
+      resize();
+      expect(scroll).toHaveBeenCalledWith({ top: 300, behavior: 'instant' });
+      box.dispatchEvent(new Event('wheel', { bubbles: true }));
+      resize();
+      expect(scroll).toHaveBeenCalledTimes(1);
+      unmount();
+      expect(disconnect).toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
 
 describe('motion that follows the song', () => {

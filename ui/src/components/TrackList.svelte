@@ -14,13 +14,15 @@
    * Its songs can be selected together (`selection.svelte.ts`): the usual rows always; your own rows when `select` lists
    * them (each row then names its `selectKey`).
    */
-  let { label, tracks, onplay, numbered = true, head = true, extras, select, selectable: canSelect = true, children }: {
+  let { label, tracks, onplay, numbered = true, head = true, sleeves = false, extras, select, selectable: canSelect = true, children }: {
     label: string;
     /** Lines the rows' song menu adds at its end (Home's Recently played: Remove from Recently played). */
     extras?: (t: TrackDto) => MenuExtra[];
     tracks?: TrackDto[];
     onplay?: (index: number) => void;
     numbered?: boolean;
+    /** Size thumbnails to their actual tile on the recent record shelf. */
+    sleeves?: boolean;
     head?: boolean;
     /** The rows of your own children that can be selected, in their order. */
     select?: SelectRow[];
@@ -50,7 +52,7 @@
   <ul aria-label={label}>
     {#if tracks}
       {#each rows as r (r.key)}
-        <TrackRow track={r.item} selectKey={r.key} index={numbered ? r.index : undefined} extras={extras?.(r.item)} onplay={() => onplay?.(r.index)} />
+        <TrackRow {sleeves} track={r.item} selectKey={r.key} index={numbered ? r.index : undefined} extras={extras?.(r.item)} onplay={() => onplay?.(r.index)} />
       {/each}
     {/if}
     {@render children?.()}

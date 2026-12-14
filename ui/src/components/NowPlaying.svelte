@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { wallpaper } from '$lib/wallpaper.svelte';
   import { fly } from 'svelte/transition';
   import { cubicIn, expoOut } from 'svelte/easing';
   import { player, describeFailure } from '$lib/player.svelte';
@@ -36,7 +37,7 @@
   const entry = $derived(player.shown);
   // The page behind the player follows the choice for Home's top card (Settings > Look); Flat surfaces give a plain page.
   // The looks painted in the cover's colors read them only while this page is open (Home has usually read them already).
-  const wash = $derived(look.value.surfaces === 'flat' ? 'plain' : look.value.hero);
+  const wash = $derived(wallpaper.src || look.value.surfaces === 'flat' ? 'plain' : look.value.hero);
   const washColors = coverColorsOf(() => (nav.nowPlayingOpen && (wash === 'aurora' || wash === 'gradient' || wash === 'vinyl') ? (entry?.track.thumbnail ?? null) : null));
   const washStyle = $derived.by(() => {
     const t = washColors.value ? heroTones(washColors.value) : null;
@@ -66,6 +67,9 @@
   <div
     class="np-root fixed inset-0 z-40 flex flex-col overflow-hidden"
     data-wash={wash}
+    data-wallpaper={wallpaper.src ? '' : undefined}
+    style:--wallpaper={wallpaper.src ? `url("${wallpaper.src}")` : undefined}
+    style:--visibility={wallpaper.visibility / 100}
     data-lyric-focus={focusLyrics && nav.tab === 'lyrics' ? '' : undefined}
     data-testid="np-root"
     data-np-sheet
@@ -143,9 +147,11 @@
       </section>
 
       <section class="np-panel flex min-h-0 min-w-0 flex-col">
-        <div class="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1" data-testid="np-tabs">
-          <Segmented items={tabs} value={nav.tab} onselect={(id) => (nav.tab = id)} label="Now Playing sections" class="min-w-0 flex-nowrap [&_.segment]:whitespace-nowrap [&_.segment]:px-2.5" />
-          <Button variant="quiet" size="sm" class="shrink-0" onclick={() => nav.closeNowPlaying('queue')}>Open queue</Button>
+        <div class="grid shrink-0 grid-cols-[minmax(36px,1fr)_auto_minmax(36px,1fr)] items-center" data-testid="np-tabs">
+          <Segmented items={tabs} value={nav.tab} onselect={(id) => (nav.tab = id)} label="Now Playing sections" class="col-start-2 min-w-0 flex-nowrap [&_.segment]:whitespace-nowrap [&_.segment]:px-2.5" />
+          {#if nav.tab === 'upnext'}
+            <IconButton class="justify-self-end" icon="expand" iconSize={17} label="Open queue" title="Open full queue" onclick={() => nav.closeNowPlaying('queue')} />
+          {/if}
         </div>
         <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
         <div class="mt-3 min-h-0 flex-1 overflow-y-auto" role="tabpanel" data-testid="np-scroll" data-scroll tabindex="0">

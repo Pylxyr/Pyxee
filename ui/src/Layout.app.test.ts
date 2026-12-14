@@ -216,11 +216,11 @@ describe('Now Playing background follows the top card look', () => {
     return screen.findByTestId('np-root');
   }
 
-  it('starts with the skyline and no extra cover layers', async () => {
+  it('starts with Vinyl and one cover wash', async () => {
     const root = await openNowPlaying();
-    expect(root.getAttribute('data-wash')).toBe('skyline');
+    expect(root.getAttribute('data-wash')).toBe('vinyl');
     expect(root.querySelector('canvas.np-bg')).toBeNull();
-    expect(root.querySelector('.np-wash')).toBeNull();
+    expect(root.querySelectorAll('.np-wash')).toHaveLength(1);
   });
 
   it('uses the blurred cover when selected', async () => {

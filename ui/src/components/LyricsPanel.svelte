@@ -70,16 +70,25 @@
   let box = $state<HTMLElement>();
   let handScrolledAt = 0;
   const byHand = () => (handScrolledAt = Date.now());
-  $effect(() => {
-    // Changing the layout resizes the scroll area even while playback is paused.
-    void focused;
+  function centerLine(instant: boolean) {
     if (index < 0 || !box || Date.now() - handScrolledAt < 4000) return;
     // Scrolls this box only (scrollIntoView would scroll every ancestor too), and jumps when motion is reduced.
     const line = box.querySelector<HTMLElement>('[data-current="true"]');
     if (!line || typeof box.scrollTo !== 'function') return;
     const b = box.getBoundingClientRect();
     const r = line.getBoundingClientRect();
-    box.scrollTo({ top: box.scrollTop + (r.top - b.top) - (box.clientHeight - r.height) / 2, behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
+    box.scrollTo({ top: box.scrollTop + (r.top - b.top) - (box.clientHeight - r.height) / 2, behavior: instant || prefersReducedMotion() ? 'instant' : 'smooth' });
+  }
+  $effect(() => {
+    void focused;
+    centerLine(false);
+  });
+  // Reflow can move the current line even when the playback clock is paused.
+  $effect(() => {
+    if (!box || lyrics?.kind !== 'synced' || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => centerLine(true));
+    observer.observe(box);
+    return () => observer.disconnect();
   });
 </script>
 

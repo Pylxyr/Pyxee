@@ -27,6 +27,7 @@
   import SpotifySection from './SpotifySection.svelte';
   import OutputDevice from './OutputDevice.svelte';
   import LookSection from './LookSection.svelte';
+  import WallpaperPicker from './WallpaperPicker.svelte';
   import VideoBackdropSection from './VideoBackdropSection.svelte';
   import Segmented from './Segmented.svelte';
   import Sheet from './Sheet.svelte';
@@ -152,6 +153,7 @@
         {#if tab.id === 'appearance'}
           <section class="settings-section" aria-label="Appearance">
             <ThemePicker />
+            <WallpaperPicker />
             <Toggle
               label="Color from album art"
               hint="The cover of the song that is playing colours the whole theme: background, panels, text and accent. The theme you pick above still decides whether that is light or dark."

@@ -24,7 +24,7 @@
    * search query whose words are marked in the title. `selectKey`: the row's key in its list, when its list lets songs be
    * selected together (`TrackList`).
    */
-  let { track, onplay, index, stamp, spoken, mark, extras, selectKey }: { track: TrackDto; onplay: () => void; index?: number; stamp?: string; spoken?: string; mark?: string; extras?: MenuExtra[]; selectKey?: string } = $props();
+  let { track, onplay, index, stamp, spoken, mark, extras, selectKey, sleeves = false }: { sleeves?: boolean; track: TrackDto; onplay: () => void; index?: number; stamp?: string; spoken?: string; mark?: string; extras?: MenuExtra[]; selectKey?: string } = $props();
   const list = getContext<SelectList | undefined>(SELECT_LIST);
   const canSelect = $derived(!!list && selectKey !== undefined);
   const selecting = $derived(canSelect && selection.activeIn(list));
@@ -77,7 +77,7 @@
         <span class="when-hover"><Icon name="play" size={14} fill /></span>
       {/if}
     </span>
-    <Thumb src={track.thumbnail} seed={track.key} size={40} rounded="r-sm" />
+    <Thumb src={track.thumbnail} seed={track.key} size={sleeves ? 160 : 40} fill={sleeves} rounded="r-sm" />
     <span class="trow-text">
       <span class="trow-title" dir="auto">{#if mark}{#each highlight(titleOf(track), mark) as p, i (i)}{#if p.hit}<mark class="hit">{p.text}</mark>{:else}{p.text}{/if}{/each}{:else}{titleOf(track)}{/if}</span>
       <span class="trow-artist" dir="auto">{missing ? `File missing · ${artistOf(track)}` : artistOf(track)}</span>{#if stamp}<span class="sr-only">, {spoken ?? `played at ${stamp}`}</span>{/if}

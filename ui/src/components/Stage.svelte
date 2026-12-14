@@ -12,7 +12,6 @@
   import Button from './Button.svelte';
   import IconButton from './IconButton.svelte';
   import LikeButton from './LikeButton.svelte';
-  import Logo from './Logo.svelte';
   import MenuItem from './MenuItem.svelte';
   import PlayButton from './PlayButton.svelte';
   import Seek from './Seek.svelte';
@@ -111,7 +110,7 @@
         {/each}
       </div>
       <span class="lane-head-tools">
-        <Button variant="quiet" size="sm" onclick={() => { nav.queueDrawer = false; nav.go('queue'); }}>Open queue</Button>
+        <IconButton icon="expand" iconSize={16} label="Open queue" onclick={() => { nav.queueDrawer = false; nav.go('queue'); }} />
         <IconButton icon="close" iconSize={18} label="Hide the queue" onclick={toggleQueue} />
       </span>
     </div>
@@ -132,6 +131,9 @@
                 <PlayingMark playing={player.isPlaying} />
               </MenuItem>
             </li>
+            {#if player.upNext.length}
+              <li class="lane-upcoming"><span>Up next</span><span class="nums">{player.upNext.length}</span></li>
+            {/if}
             {#each player.upNext as e, i (e.id)}
               <li
                 data-lane-row
@@ -172,19 +174,6 @@
           </div>
         {/if}
       {/key}
-    </div>
-  </aside>
-{:else if lane}
-  <!-- Nothing is playing: the column stays, so the page does not jump sideways when the first song starts. -->
-  <aside class="lane" aria-label="Queue" data-testid="queue-lane-idle">
-    <div class="lane-head">
-      <h2 class="t-lead">Up next</h2>
-      <IconButton icon="close" iconSize={18} label="Hide the queue" onclick={toggleQueue} />
-    </div>
-    <div class="lane-idle">
-      <div class="lane-idle-disc"><Logo size={44} /></div>
-      <p class="t-strong">Nothing queued yet</p>
-      <p class="t-caption">Pick a song and what plays next shows up here. Press <kbd>/</kbd> to search.</p>
     </div>
   </aside>
 {/if}
@@ -249,10 +238,5 @@
       {#if onmini}<IconButton icon="mini" iconSize={18} label="Mini player" onclick={onmini} />{/if}
       <IconButton icon="expand" iconSize={18} label="Expand Now Playing" onclick={() => nav.openNowPlaying()} />
     </div>
-  </section>
-{:else}
-  <section class="deck deck-empty" aria-label="Player">
-    <Logo size={24} />
-    <p class="muted">Nothing playing. Pick a song and it shows up here.</p>
   </section>
 {/if}

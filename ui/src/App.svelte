@@ -9,6 +9,7 @@
   import { prefs } from '$lib/prefs.svelte';
   import { nav } from '$lib/nav.svelte';
   import { followArt, theme } from '$lib/theme.svelte';
+  import { wallpaper } from '$lib/wallpaper.svelte';
   import { snackbar } from '$lib/snackbar.svelte';
   import { actionForKey } from '$lib/shortcuts';
   import { showNotice } from '$lib/actions';
@@ -64,7 +65,7 @@
   const lane = new MediaQuery('min-width: 1440px');
 
   // The queue lane takes its column from 1440 px, unless the person hid it. The Queue page shows the queue itself.
-  const showLane = $derived(wide.current && lane.current && !nav.laneHidden && nav.route !== 'queue');
+  const showLane = $derived(!!player.shown && wide.current && lane.current && !nav.laneHidden && nav.route !== 'queue');
 
   let backendRef = $state.raw<Backend | null>(null);
   // The window's full-screen state (F11). Null in a browser, where there is no window to control.
@@ -78,6 +79,7 @@
   });
 
   onMount(() => {
+    void wallpaper.load();
     if (hasOwnWindow()) void tauriWindowControls().then((c) => (controls = c)).catch(() => {});
     (async () => {
       const backend = await createBackend();
@@ -263,7 +265,9 @@
   }}
 />
 
-<div class="frame">
+<div class="frame" data-wallpaper={wallpaper.src ? '' : undefined}
+  style:--wallpaper={wallpaper.src ? `url("${wallpaper.src}")` : undefined}
+  style:--visibility={wallpaper.visibility / 100}>
 <div class="shell" inert={nav.npCovering} data-covered={nav.npCovering ? '' : undefined} data-layout={wide.current ? 'wide' : 'narrow'} data-lane={showLane ? '' : undefined}>
   {#if wide.current}
     <Navigation layout="rail" />

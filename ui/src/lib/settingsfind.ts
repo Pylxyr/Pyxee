@@ -6,7 +6,7 @@ import { highlight } from './highlight';
  * and the words people use for them).
  */
 const WORDS: Record<SettingsTab, string> = {
-  appearance: 'theme dark light colour color accent album art cover interface size scale zoom font custom palette',
+  appearance: 'theme dark light colour color accent album art cover interface size scale zoom font custom palette background image wallpaper photo visibility',
   layout: 'corners round surfaces flat panels home page top card hero blur aurora gradient vinyl wash queue panel',
   playback:
     'output device speakers headphones crossfade automix fade volume even out loudness normalise normalize target equalizer equaliser eq bass treble sponsorblock skip sponsor intro',
