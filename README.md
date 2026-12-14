@@ -4,7 +4,7 @@
 
 # Pyxee
 
-A gapless music player for Windows and Android (Linux is experimental) that plays music found online and the music on your PC or phone.
+A gapless music player for Windows and Android (Linux is experimental) that plays music found online, and the music on your PC.
 
 [![Latest release](https://img.shields.io/github/v/release/Pylxyr/Pyxee?include_prereleases&color=e8061f&label=release)](https://github.com/Pylxyr/Pyxee/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/Pylxyr/Pyxee/total?color=111111&label=downloads)](https://github.com/Pylxyr/Pyxee/releases)
@@ -68,12 +68,13 @@ A gapless music player for Windows and Android (Linux is experimental) that play
 ## Features
 
 - **Find and play:** search songs, albums, artists and playlists; artist pages, Explore, charts and radios.
-- **Your own music:** MP3, FLAC, Ogg, Opus, M4A, AAC and WAV from your folders, side by side with music online.
+- **Your own music (Windows):** MP3, FLAC, Ogg, Opus, M4A, AAC and WAV from your folders, side by side with music online.
 - **Sound:** gapless playback, crossfade and automix, volume levelling, a 10-band equalizer, tempo and pitch.
 - **Lyrics:** synced line by line, or word by word when the lyrics have word timing.
 - **Library:** likes, playlists, albums and history, kept on your own computer; import a playlist from a YouTube or Deezer link, from Spotify, or from a file.
 - **Look:** themes, light and dark, colours taken from the cover, and an optional video behind Now Playing; on Android, four looks to choose from (Liquid Glass, Bloom, Vinyl and Ink).
 - **Extras:** SponsorBlock, sleep timer, tray controls and mini player, Discord and Last.fm.
+- **On Android:** the same engine (search, gapless playback, crossfade and automix, volume levelling, the equalizer, tempo and pitch, synced lyrics, likes and playlists) with an interface of its own. Not in the Android app: music stored on the phone, Last.fm, SponsorBlock, the sleep timer, Spotify import and update checks. See [docs/android.md](docs/android.md).
 
 Discord, Last.fm, SponsorBlock, Spotify and the music video are off until you turn them on. See [what leaves your computer](docs/privacy.md).
 
