@@ -261,3 +261,24 @@ describe('Now Playing background follows the top card look', () => {
     await waitFor(() => expect(root.getAttribute('data-wash')).toBe('aurora'));
   });
 });
+
+describe('Now Playing: focus', () => {
+  async function openNowPlaying() {
+    await openApp();
+    await fireEvent.click(await screen.findByRole('button', { name: /^Neon Harbor/ }));
+    await fireEvent.click(await screen.findByRole('button', { name: 'Open Now Playing' }));
+    return screen.findByTestId('np-root');
+  }
+
+  it('takes the focus when it opens, so it does not fall to the page behind it', async () => {
+    const root = await openNowPlaying();
+    expect(root.getAttribute('tabindex')).toBe('-1');
+    expect(document.activeElement).toBe(root);
+  });
+
+  it('keeps the focus off the buttons, so Space still plays and pauses', async () => {
+    const root = await openNowPlaying();
+    expect(document.activeElement?.closest('button')).toBeNull();
+    expect(root.contains(document.activeElement)).toBe(true);
+  });
+});

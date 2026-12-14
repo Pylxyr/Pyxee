@@ -34,6 +34,13 @@
   import Thumb from './Thumb.svelte';
   import VolumeSlider from './VolumeSlider.svelte';
 
+
+  /** Gives Now Playing the focus when it opens. It takes over the whole window and the page under it goes inert, so the
+   *  focus that stayed on the button that opened it would fall to <body>, and a screen reader would say nothing. The
+   *  region itself takes it, not a button in it: Space still plays and pauses, and Tab starts at the close button. */
+  function takeFocus(node: HTMLElement) {
+    node.focus({ preventScroll: true });
+  }
   const entry = $derived(player.shown);
   // The page behind the player follows the choice for Home's top card (Settings > Look); Flat surfaces give a plain page.
   // The looks painted in the cover's colors read them only while this page is open (Home has usually read them already).
@@ -65,7 +72,7 @@
 
 {#if nav.nowPlayingOpen && entry}
   <div
-    class="np-root fixed inset-0 z-40 flex flex-col overflow-hidden"
+    class="np-root fixed inset-0 z-40 flex flex-col overflow-hidden outline-none"
     data-wash={wash}
     data-wallpaper={wallpaper.src ? '' : undefined}
     style:--wallpaper={wallpaper.src ? `url("${wallpaper.src}")` : undefined}
@@ -74,7 +81,9 @@
     data-testid="np-root"
     data-np-sheet
     use:dismissByDrag
+    use:takeFocus
     role="region"
+    tabindex="-1"
     aria-label="Now Playing"
     onintroend={() => (nav.npCovering = nav.nowPlayingOpen && !nav.sheetBusy)}
     onoutrostart={() => (nav.npCovering = false)}

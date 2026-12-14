@@ -568,7 +568,8 @@ private fun LikeButton(liked: Boolean, onClick: () -> Unit) {
   ) {
     Icon(
       if (liked) Icons.HeartFilled else Icons.Heart,
-      null,
+      // The name TalkBack reads (the button's label says what a tap does): the heart alone has none.
+      if (liked) "Liked" else "Not liked",
       Modifier.size(28.dp).graphicsLayer { scaleX = scale; scaleY = scale },
       tint = if (liked) room.accent else room.text,
     )

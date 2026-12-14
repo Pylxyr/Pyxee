@@ -139,13 +139,14 @@
     </nav>
 
     <div class="settings-main">
-      <header class="settings-head">
+      <!-- A <div>, not a <header>: inside a dialog (which does not scope it) a <header> counts as a second page banner. -->
+      <div class="settings-head">
         <div class="min-w-0">
           <h2 class="t-title" data-testid="settings-heading">{tab.label}</h2>
           <p class="muted settings-blurb">{tab.blurb}</p>
         </div>
         <IconButton icon="close" label="Close Settings" onclick={() => (nav.themeSheetOpen = false)} />
-      </header>
+      </div>
 
       <div id="settings-pane" class="settings-pane" role="tabpanel" aria-labelledby="settings-tab-{tab.id}" data-scroll>
         {#key tab.id}
