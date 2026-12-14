@@ -1,6 +1,7 @@
 <script lang="ts">
   import { nav } from '$lib/nav.svelte';
   import { search } from '$lib/search.svelte';
+  import { player } from '$lib/player.svelte';
   import Icon from './Icon.svelte';
   import IconButton from './IconButton.svelte';
 
@@ -100,5 +101,10 @@
       </ul>
     {/if}
   </form>
+  {#if wide && player.shown}
+    <button class="topbar-listen" aria-label="Open lyrics in Now Playing" onclick={() => { nav.tab = 'lyrics'; nav.openNowPlaying(); }}>
+      <Icon name="lyrics" size={18} /><span>Lyrics</span>
+    </button>
+  {/if}
   {#if !wide}<IconButton icon="settings" label="Settings" size="lg" class="topbar-settings" onclick={() => (nav.themeSheetOpen = true)} />{/if}
 </header>

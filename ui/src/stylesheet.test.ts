@@ -12,11 +12,11 @@ describe('the stylesheet', () => {
     expect(readStylesheet().startsWith("@import 'tailwindcss';\n")).toBe(true);
   });
 
-  it('keeps its order: tokens first, the component layer, then the unlayered passes, the shell last', () => {
+  it('keeps tokens and components first and listening overrides after the shell', () => {
     const parts = stylesheetParts();
     expect(parts[0]).toBe('styles/tokens.css');
     expect(parts[1]).toBe('styles/components.css');
-    expect(parts.at(-1)).toBe('styles/shell.css');
+    expect(parts.slice(-2)).toEqual(['styles/shell.css', 'styles/listening.css']);
   });
 
   it('reads as one sheet with no import of ours left in it', () => {

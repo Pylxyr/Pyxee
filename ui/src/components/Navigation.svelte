@@ -94,12 +94,9 @@
       <li class="rail-indicator" aria-hidden="true" data-shown={bar.shown} data-armed={bar.armed} style="--ind-y:{bar.y}px"></li>
     </ul>
     <div class="side-scroll" data-scroll>
-      <div class="side-lib" role="group" aria-label="Your playlists">
-        <div class="side-lib-top">
-          <p class="side-lib-head">Playlists</p>
-          <IconButton icon="plus" iconSize={18} label="Create a new playlist" disabled={!library.backend} onclick={newPlaylist} />
-        </div>
-        <ul class="side-lib-list" use:flipList>
+      <div class="side-lib side-collection" role="group" aria-label="Your collection">
+        <p class="side-lib-head">Collection</p>
+        <ul class="side-lib-list">
           {#each SHELVES as sh (sh.tab)}
             <li>
               <button class="side-pl side-shelf" title={sh.label} aria-current={onShelf(sh.tab) ? 'page' : undefined} onclick={() => showShelf(sh.tab)}>
@@ -111,6 +108,14 @@
               </button>
             </li>
           {/each}
+        </ul>
+      </div>
+      <div class="side-lib" role="group" aria-label="Your playlists">
+        <div class="side-lib-top">
+          <p class="side-lib-head">Playlists</p>
+          <IconButton icon="plus" iconSize={18} label="Create a new playlist" disabled={!library.backend} onclick={newPlaylist} />
+        </div>
+        <ul class="side-lib-list" use:flipList>
           {#each library.playlists as p (p.id)}
             <li oncontextmenu={(e) => openPlaylistMenu(p, { event: e })}>
               <button class="side-pl" title={p.name} aria-current={nav.route === 'playlist' && nav.playlistId === p.id ? 'page' : undefined} onclick={() => nav.openPlaylist(p.id)}>

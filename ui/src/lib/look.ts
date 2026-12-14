@@ -34,6 +34,7 @@ export const COVERS = [
 ] as const satisfies readonly LookOption<string>[];
 
 export const HEROES = [
+  { id: 'skyline', label: 'Last train', hint: 'An illustrated sunset on Home and a quieter skyline behind Now Playing.' },
   { id: 'blur', label: 'Blur', hint: 'The cover, blurred into a wash behind the card and Now Playing.' },
   { id: 'aurora', label: 'Aurora', hint: 'Soft glows in the cover\'s own colors, on Home and Now Playing.' },
   { id: 'gradient', label: 'Gradient', hint: 'A clean sweep from one of the cover\'s colors to another, on Home and Now Playing.' },
@@ -68,7 +69,7 @@ export interface Look {
   tune: Tune;
 }
 
-export const DEFAULT_LOOK: Look = { corners: 'round', surfaces: 'vivid', panels: 'docked', covers: 'rounded', hero: 'blur', tune: 'cover' };
+export const DEFAULT_LOOK: Look = { corners: 'round', surfaces: 'vivid', panels: 'docked', covers: 'rounded', hero: 'skyline', tune: 'cover' };
 
 const CHOICES: { [K in keyof Look]: readonly { id: Look[K] }[] } = {
   corners: CORNERS,

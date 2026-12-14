@@ -101,6 +101,15 @@ describe('App shell', () => {
     prefs.setIslandAnchor('bottom');
   });
 
+  it('offers a direct path from the empty library to search and discovery', async () => {
+    await openApp();
+    const welcome = screen.getByRole('region', { name: 'Start listening' });
+    await fireEvent.click(within(welcome).getByRole('button', { name: 'Search music' }));
+    expect(document.activeElement).toBe(screen.getByRole('combobox', { name: 'Search' }));
+    await fireEvent.click(within(welcome).getByRole('button', { name: 'Browse music' }));
+    await waitFor(() => expect(nav.route).toBe('explore'));
+  });
+
   it('uses the navigation island when narrow, with the four destinations', async () => {
     await openApp();
     const narrow = screen.getAllByRole('navigation', { name: 'Main' });
@@ -116,7 +125,10 @@ describe('App shell', () => {
     await openApp();
     const rail = screen.getByRole('navigation', { name: 'Main' });
     expect(rail.getAttribute('data-layout')).toBe('rail');
-    expect(rail.textContent).toMatch(/Pyxee.*Home.*Explore.*Library.*Queue.*Playlists.*Liked songs.*Recently played.*On this device.*Create playlist.*Offline songs.*Settings.*About/);
+    expect(rail.textContent).toMatch(/Pyxee.*Home.*Explore.*Library.*Queue.*Collection.*Liked songs.*Recently played.*On this device.*Playlists.*Create playlist.*Offline songs.*Settings.*About/);
+    const collection = within(rail).getByRole('group', { name: 'Your collection' });
+    expect(within(collection).getByRole('button', { name: /^Liked songs/ })).toBeTruthy();
+    expect(within(collection).queryByRole('button', { name: 'Create playlist' })).toBeNull();
     expect(rail.querySelector('[aria-current="page"]')?.textContent).toContain('Home');
     expect(within(rail).getByRole('group', { name: 'Your playlists' })).toBeTruthy();
     expect(within(rail).getByRole('button', { name: 'Create a new playlist' })).toBeTruthy();
@@ -165,6 +177,25 @@ describe('App shell', () => {
     await waitFor(() => expect(player.shown?.track.title).toBe('Paper Planes'));
     await fireEvent.click(within(lane).getByRole('button', { name: 'Open queue' }));
     expect(nav.route).toBe('queue');
+  });
+
+  it('moves from the desktop shortcut to focused lyrics without replacing playback', async () => {
+    setWide(true);
+    await openApp();
+    await fireEvent.click(await screen.findByRole('button', { name: /^Neon Harbor/ }));
+    const shortcut = await screen.findByRole('button', { name: 'Open lyrics in Now Playing' });
+    const track = player.shown?.track.key;
+    await fireEvent.click(shortcut);
+    const np = await screen.findByTestId('np-root');
+    const focus = await within(np).findByRole('button', { name: 'Focus lyrics' });
+    await fireEvent.click(focus);
+    expect(np.hasAttribute('data-lyric-focus')).toBe(true);
+    expect(focus.getAttribute('aria-pressed')).toBe('true');
+    expect(within(np).getByRole('slider', { name: 'Seek' })).toBeTruthy();
+    await fireEvent.click(focus);
+    expect(np.hasAttribute('data-lyric-focus')).toBe(false);
+    expect(player.shown?.track.key).toBe(track);
+    await fireEvent.click(within(np).getByRole('button', { name: 'Close Now Playing' }));
   });
 
   it("clicking the deck's empty space opens the queue, and its buttons keep their own jobs", async () => {

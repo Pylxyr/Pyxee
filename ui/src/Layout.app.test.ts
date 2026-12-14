@@ -216,7 +216,15 @@ describe('Now Playing background follows the top card look', () => {
     return screen.findByTestId('np-root');
   }
 
-  it('is the blurred cover by default', async () => {
+  it('starts with the skyline and no extra cover layers', async () => {
+    const root = await openNowPlaying();
+    expect(root.getAttribute('data-wash')).toBe('skyline');
+    expect(root.querySelector('canvas.np-bg')).toBeNull();
+    expect(root.querySelector('.np-wash')).toBeNull();
+  });
+
+  it('uses the blurred cover when selected', async () => {
+    look.set('hero', 'blur');
     const root = await openNowPlaying();
     expect(root.getAttribute('data-wash')).toBe('blur');
     expect(root.querySelector('canvas.np-bg')).not.toBeNull();

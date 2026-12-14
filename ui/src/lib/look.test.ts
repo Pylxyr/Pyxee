@@ -2,6 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_LOOK, lookAttributes, parseLook } from './look';
 
 describe('parseLook', () => {
+  it('uses the skyline on first run and keeps existing cover preferences', () => {
+    expect(parseLook(null).hero).toBe('skyline');
+    for (const hero of ['blur', 'gradient', 'aurora', 'vinyl', 'plain']) {
+      expect(parseLook({ hero }).hero).toBe(hero);
+    }
+  });
   it('keeps what is known', () => {
     expect(parseLook({ corners: 'square', hero: 'vinyl' })).toEqual({ ...DEFAULT_LOOK, corners: 'square', hero: 'vinyl' });
   });

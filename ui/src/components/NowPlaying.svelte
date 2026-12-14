@@ -45,6 +45,10 @@
   // The colored looks are one opaque layer each (Wash): new colors fade a new layer in over the old one, no repaint per frame.
   const painted = $derived(wash === 'aurora' || wash === 'gradient' || wash === 'vinyl');
   let scrub = $state<number | null>(null);
+  let focusLyrics = $state(false);
+  $effect(() => {
+    if (!nav.nowPlayingOpen || nav.tab !== 'lyrics') focusLyrics = false;
+  });
   const tabs: { id: NowPlayingTab; label: string }[] = [
     { id: 'upnext', label: 'Up next' },
     { id: 'lyrics', label: 'Lyrics' },
@@ -62,6 +66,7 @@
   <div
     class="np-root fixed inset-0 z-40 flex flex-col overflow-hidden"
     data-wash={wash}
+    data-lyric-focus={focusLyrics && nav.tab === 'lyrics' ? '' : undefined}
     data-testid="np-root"
     data-np-sheet
     use:dismissByDrag
@@ -79,6 +84,11 @@
     <div class="page-pad flex shrink-0 items-center gap-2 py-3" data-testid="np-header" data-sheet-grab>
       <IconButton icon="down" label="Close Now Playing" size="lg" strong onclick={() => nav.closeNowPlaying()} />
       <span class="t-strong muted">Now playing</span>
+      {#if nav.tab === 'lyrics'}
+        <Button size="sm" class="lyric-focus" aria-pressed={focusLyrics} onclick={() => (focusLyrics = !focusLyrics)}>
+          <Icon name="lyrics" size={16} />Focus lyrics
+        </Button>
+      {/if}
     </div>
 
     <div class="np-grid grid min-h-0 w-full flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)] gap-4 px-6 pb-4 lg:grid-cols-[minmax(0,1fr)_28rem] lg:grid-rows-1 lg:gap-10 lg:pb-8 xl:grid-cols-[minmax(0,1fr)_34rem] 2xl:grid-cols-[minmax(0,1fr)_44rem] 2xl:gap-16 2xl:px-10">
@@ -115,7 +125,7 @@
             <button class="btn-link ml-2" onclick={player.retry}>{player.revival ? 'Retry now' : 'Retry'}</button>
           </p>
         {/if}
-        <div class="flex items-center gap-4">
+        <div class="np-transport flex items-center gap-4">
           <span class="inline-flex" use:swapOnChange={player.state.shuffle}>
             <IconButton icon="shuffle" label="Shuffle" size="lg" pressed={player.state.shuffle} onclick={player.toggleShuffle} />
           </span>
@@ -190,7 +200,7 @@
               {/each}
             </ul>
           {:else if nav.tab === 'lyrics'}
-            <LyricsPanel active={nav.tab === 'lyrics'} />
+            <LyricsPanel active={nav.tab === 'lyrics'} focused={focusLyrics} />
           {:else}
             <div class="px-3 py-2"><ArtistAbout track={entry.track} large /></div>
           {/if}

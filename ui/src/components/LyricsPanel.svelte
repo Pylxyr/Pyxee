@@ -4,7 +4,7 @@
   import { currentLine, currentWord } from '$lib/lyrics';
   import { prefersReducedMotion } from '$lib/motion';
 
-  let { active }: { active: boolean } = $props();
+  let { active, focused = false }: { active: boolean; focused?: boolean } = $props();
 
   const track = $derived(player.shown?.track ?? null);
   // Looked up when the tab is showing (and again when the song changes while it is).
@@ -71,6 +71,8 @@
   let handScrolledAt = 0;
   const byHand = () => (handScrolledAt = Date.now());
   $effect(() => {
+    // Changing the layout resizes the scroll area even while playback is paused.
+    void focused;
     if (index < 0 || !box || Date.now() - handScrolledAt < 4000) return;
     // Scrolls this box only (scrollIntoView would scroll every ancestor too), and jumps when motion is reduced.
     const line = box.querySelector<HTMLElement>('[data-current="true"]');

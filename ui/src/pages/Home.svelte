@@ -16,7 +16,7 @@
   import type { TrackDto } from '$lib/bindings/TrackDto';
   import Backdrop from '../components/Backdrop.svelte';
   import Button from '../components/Button.svelte';
-  import EmptyState from '../components/EmptyState.svelte';
+
   import Icon from '../components/Icon.svelte';
   import PageHeader from '../components/PageHeader.svelte';
   import ScrollPage from '../components/ScrollPage.svelte';
@@ -66,7 +66,8 @@
     return last ? { track: last, label: 'Last played', action: 'replay' } : null;
   });
   // The feature card's looks other than the blur are painted in the cover's colours. They are read only for those looks.
-  const heroColors = coverColorsOf(() => (look.value.hero === 'blur' || look.value.hero === 'plain' ? null : (hero?.track.thumbnail ?? null)));
+  const skyline = $derived(look.value.hero === 'skyline' && look.value.surfaces !== 'flat');
+  const heroColors = coverColorsOf(() => (['skyline', 'blur', 'plain'].includes(look.value.hero) ? null : (hero?.track.thumbnail ?? null)));
   const heroStyle = $derived.by(() => {
     const t = heroColors.value ? heroTones(heroColors.value) : null;
     return t ? `--hero-a: ${t.a}; --hero-b: ${t.b}; --hero-c: ${t.c}` : undefined;
@@ -160,7 +161,8 @@
     if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
     e.preventDefault();
     turn(index + (e.key === 'ArrowRight' ? 1 : -1));
-    queueMicrotask(() => (e.currentTarget as HTMLElement | null)?.parentElement?.querySelector<HTMLElement>('[aria-current="true"]')?.focus());
+    const dots = (e.currentTarget as HTMLElement).parentElement;
+    queueMicrotask(() => dots?.querySelector<HTMLElement>('[aria-current="true"]')?.focus());
   }
 
   function playOwnMix(m: Mix) {
@@ -195,19 +197,32 @@
 </script>
 
 {#snippet bannerBack(src: string | null, seed: string)}
-  {#if look.value.hero !== 'plain'}<Backdrop class="hero-bg" {src} {seed} />{/if}
+  {#if look.value.hero !== 'plain' && look.value.hero !== 'skyline'}<Backdrop class="hero-bg" {src} {seed} />{/if}
 {/snippet}
 
 <ScrollPage>
   {#snippet header()}
-    <PageHeader title={greeting} quiet />
+    <PageHeader title={greeting} quiet>
+      {#snippet actions()}
+        {#if home && hasLibrary}
+          <div class="home-shortcuts">
+            {#if home.likedCount > 0}
+              <Button variant="quiet" size="sm" aria-label="Liked songs, {home.likedCount}" title="Liked songs" data-tile="liked" onclick={() => { nav.libraryTab = 'liked'; nav.go('library'); }}>
+                <Icon name="heart" size={16} fill /><span>Liked songs</span><span class="hero-count nums">{home.likedCount}</span>
+              </Button>
+            {/if}
+            <Button variant="quiet" size="sm" aria-label="Surprise me" title="Surprise me" data-tile="surprise" onclick={surprise}><Icon name="shuffle" size={16} /><span>Surprise me</span></Button>
+          </div>
+        {/if}
+      {/snippet}
+    </PageHeader>
   {/snippet}
 
   {#if home === null}
     <SectionHead>Recently played</SectionHead>
     <Skeleton rows={8} />
   {:else if hasLibrary}
-    <div class="home-body shelves">
+    <div class="home-body shelves" data-skyline={skyline ? '' : undefined}>
     {#if slide}
       <section class="banner" aria-roledescription="carousel" aria-label="Featured">
         {#key slide.key}
@@ -230,7 +245,7 @@
               {/if}
               <div class="hero-main">
                 <p class="banner-kicker">{hero.label}</p>
-                <p class="t-title hero-title" dir="auto">{titleOf(hero.track)}</p>
+                <p class="t-title hero-title" dir="auto" title={titleOf(hero.track)}>{titleOf(hero.track)}</p>
                 <p class="hero-artist truncate" dir="auto">{artistOf(hero.track)}</p>
                 <div class="hero-actions">
                   <Button variant="primary" aria-label="{button.text} {titleOf(hero.track)}" onclick={() => heroClick(hero)}>
@@ -239,16 +254,16 @@
                   <Button class="hero-save" aria-pressed={heroLiked} data-saved={heroLiked} onclick={() => library.toggleLike(hero.track)}>
                     <Icon name="heart" size={16} fill={heroLiked} />{heroLiked ? 'Saved' : 'Save'}
                   </Button>
-                  {#if home.likedCount > 0}
-                    <Button data-tile="liked" onclick={() => { nav.libraryTab = 'liked'; nav.go('library'); }}>
-                      <Icon name="heart" size={16} fill /><span>Liked songs</span><span class="hero-count nums">{home.likedCount}</span>
-                    </Button>
-                  {/if}
-                  <Button aria-label="Surprise me" data-tile="surprise" onclick={surprise}><Icon name="shuffle" size={16} />Surprise me</Button>
+
                   <Button class="hero-more" aria-label="More about {titleOf(hero.track)}" onclick={(e) => openTrackMenu(hero.track, { button: e.currentTarget })}><Icon name="more" size={18} /></Button>
                 </div>
               </div>
               <div class="hero-stage">
+                {#if player.shown?.track.key === hero.track.key}
+                  <button class="sleeve-open" aria-label="View {titleOf(hero.track)} in Now Playing" onclick={() => nav.openNowPlaying()}>
+                    <Icon name="expand" size={22} />
+                  </button>
+                {/if}
                 {#if look.value.hero === 'vinyl'}
                   {#key hero.track.key}
                     <span class="hero-disc" aria-hidden="true">
@@ -267,7 +282,7 @@
                 <div class="hero-actions">
                   <Button variant="primary" aria-label="Play your mix" onclick={() => playMix(false)}><Icon name="play" size={16} fill />Play mix</Button>
                   <Button aria-label="Shuffle your mix" onclick={() => playMix(true)}><Icon name="shuffle" size={16} />Shuffle</Button>
-                  {#if !hero}<Button aria-label="Surprise me" data-tile="surprise" onclick={surprise}><Icon name="shuffle" size={16} />Surprise me</Button>{/if}
+
                 </div>
               </div>
               <div class="hero-stage">
@@ -318,10 +333,11 @@
                   {/each}
                   <span class="daily-band" aria-hidden="true">
                     <span class="daily-num nums">{String(i + 1).padStart(2, '0')}</span>
-                    <span class="daily-name" dir="auto">{m.lead} Mix</span>
+
                   </span>
                   <span class="daily-play" aria-hidden="true"><Icon name="play" size={18} fill /></span>
                 </span>
+                <span class="daily-name" dir="auto" title="{m.lead} Mix">{m.lead} Mix</span>
                 <span class="daily-artists" dir="auto">{artistLine(m.artists)}</span>
                 <span class="daily-count nums">{m.tracks.length} songs</span>
               </button>
@@ -330,6 +346,7 @@
         </ul>
       </section>
     {/if}
+    <div class="home-lists">
     {#if recentRows.length > 0}
       <section class="min-w-0 recent-table">
         <SectionHead>
@@ -343,7 +360,7 @@
       </section>
     {/if}
     {#if favourites.length > 0}
-      <section class="min-w-0">
+      <section class="min-w-0 repeat-table">
         <SectionHead>
           On repeat
           {#snippet actions()}
@@ -355,11 +372,28 @@
       </section>
     {/if}
     </div>
-  {:else if demo}
-    <SectionHead count={demo.length}>Demo songs</SectionHead>
-    <p class="muted mb-2">Demo tracks with simulated playback. Real picks appear here as you listen and like songs.</p>
-    <TrackList label="Demo tracks" tracks={demo} onplay={(i) => player.playTracks(demo, i)} />
+    </div>
   {:else}
-    <EmptyState icon="music" title="Nothing here yet" text="Search for something to play. Songs you listen to and like will fill this page with quick picks." />
+    <div class="home-body" data-skyline={skyline ? '' : undefined}>
+      <section class="banner" aria-label="Start listening">
+        <div class="hero first-listen">
+          <div class="hero-main">
+            <p class="banner-kicker">Pyxee</p>
+            <h2 class="t-title hero-title">Find your first song</h2>
+            <div class="hero-actions">
+              <Button variant="primary" onclick={() => document.querySelector<HTMLInputElement>('input[data-search-input]')?.focus()}><Icon name="search" size={16} />Search music</Button>
+              <Button onclick={() => nav.go('explore')}>Browse music<Icon name="forward" size={16} /></Button>
+            </div>
+          </div>
+        </div>
+      </section>
+      {#if demo}
+        <SectionHead count={demo.length}>Demo songs</SectionHead>
+        <p class="muted mb-2">Demo tracks with simulated playback. Real picks appear here as you listen and like songs.</p>
+        <TrackList label="Demo tracks" tracks={demo} onplay={(i) => player.playTracks(demo, i)} />
+      {:else}
+        <p class="muted">Songs you play and like will appear here.</p>
+      {/if}
+    </div>
   {/if}
 </ScrollPage>

@@ -233,7 +233,7 @@
       <div class="deck-seekrow">
         <span class="deck-time nums">{formatTime(scrub ?? player.positionMs)}</span>
         <div class="deck-seek">
-          <Seek positionMs={player.positionMs} durationMs={player.durationMs} onseek={player.seek} accent label="Seek" bind:scrub />
+          <Seek positionMs={player.positionMs} durationMs={player.durationMs} onseek={player.seek} accent label="Seek" shape={player.shape} bind:scrub />
           <SeekWake songKey={entry.track.key} />
         </div>
         <span class="deck-time nums">{player.durationMs ? formatTime(player.durationMs) : '--:--'}</span>

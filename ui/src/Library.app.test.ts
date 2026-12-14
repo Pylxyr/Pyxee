@@ -926,7 +926,9 @@ describe('history and Home', () => {
   it('with no library data and no demo tracks, Home says what to do', async () => {
     mock.devCatalog = async () => [];
     await openApp();
-    expect(await screen.findByText('Nothing here yet')).toBeTruthy();
+    expect(await screen.findByText('Find your first song')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Search music' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Browse music' })).toBeTruthy();
   });
 });
 

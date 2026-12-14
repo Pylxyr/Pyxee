@@ -25,7 +25,8 @@ describe('LookSection', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Steps' }));
     expect(seekMode.value).toBe('steps');
     await fireEvent.click(screen.getByRole('button', { name: 'Reset the look' }));
-    expect(look.value.hero).toBe('blur');
+    expect(look.value.hero).toBe('skyline');
+    expect(screen.getByRole('button', { name: 'Last train' }).getAttribute('aria-pressed')).toBe('true');
   });
   it('says Now Playing stays plain only while Surfaces is Flat', async () => {
     render(LookSection);
