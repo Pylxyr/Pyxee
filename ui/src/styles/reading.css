@@ -10,3 +10,33 @@
 .shell .topbar .search-box:focus-within { box-shadow: 0 0 0 2px var(--accent-ink); }
 .shell .side:not([data-folded]) .side-lib-head { letter-spacing: .08em; font-weight: 650; }
 .shell .rail-item[aria-current='page'] { font-weight: 700; }
+
+/* The record and its history share the first fold when both can breathe. */
+.listening-start { display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.listening-start .banner { min-width: 0; }
+.recent-plays .tracklist ul { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(300px,100%),1fr)); column-gap: 16px; }
+.recent-plays .tracklist .trow-main { display: flex; gap: 12px; height: 56px; }
+.recent-plays .trow-text { flex: 1; display: grid; min-width: 0; text-align: start; }
+.recent-plays .trow-idx:not(:has(.sel-box)) { display: none; }
+.recent-plays .trow-time { font-size: 13px; color: var(--muted); }
+.recent-plays .trow .trow-actions { opacity: 1; }
+.recent-plays .trow { border-bottom: 1px solid var(--rule); border-radius: 0; }
+.shell .home-body .recent-plays .section-head .t-lead { font-size: var(--section-size); }
+@container home (min-width: 960px) {
+  .listening-start:has(.recent-plays):has(.banner) {
+    grid-template-columns: minmax(0, 1.65fr) minmax(368px, 1fr);
+    gap: var(--section-gap);
+    align-items: start;
+  }
+  .shell .home-body .recent-plays .section-head { margin: 0 0 8px; }
+  .listening-start .recent-plays .tracklist ul { grid-template-columns: minmax(0, 1fr); }
+  .home-body .listening-start .banner .hero {
+    --stage: clamp(130px, 15cqw, 244px);
+    padding: 28px 32px 48px;
+    gap: 16px;
+    min-height: max(268px, calc(var(--stage) + 80px));
+  }
+  .home-body .listening-start .banner .hero .hero-title { font-size: clamp(32px, 3.7cqw, 60px); }
+  .home-body .listening-start .banner .hero .hero-actions { gap: 6px; }
+  .home-body .listening-start .banner .hero .hero-actions .btn-primary { min-width: 0; }
+}

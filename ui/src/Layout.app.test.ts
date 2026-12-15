@@ -291,3 +291,10 @@ it('clears a draft without losing the keyboard search target', async () => {
   expect((box as HTMLInputElement).value).toBe('');
   expect(document.activeElement).toBe(box);
 });
+
+it('keeps history actions with the record on Home', async () => {
+  await mock.setLiked(DEMO_TRACKS[0]!, true);
+  await openApp();
+  expect(await screen.findByRole('region', { name: 'Featured' })).toBeTruthy();
+  expect(document.querySelector('.listening-start .banner')).toBeTruthy();
+});

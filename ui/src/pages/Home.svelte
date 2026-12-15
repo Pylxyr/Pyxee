@@ -223,6 +223,7 @@
     <Skeleton rows={8} />
   {:else if hasLibrary}
     <div class="home-body shelves">
+    <div class="listening-start">
     {#if slide}
       <section class="banner" aria-roledescription="carousel" aria-label="Featured">
         {#key slide.key}
@@ -322,7 +323,7 @@
       </section>
     {/if}
     {#if recentRows.length > 0}
-      <section class="min-w-0 recent-table">
+      <section class="min-w-0 recent-plays">
         <SectionHead>
           Recently played
           {#snippet actions()}
@@ -330,9 +331,10 @@
             <Button size="sm" aria-label="Play recently played songs again" onclick={() => void player.playTracks(recentRows, 0)}>Play recent</Button>
           {/snippet}
         </SectionHead>
-        <TrackList sleeves head={false} label="Recently played" extras={recentMenu} tracks={recentRows.slice(0, RECENT_TABLE)} onplay={(i) => void playPick(recentRows, i)} />
+        <TrackList numbered={false} head={false} label="Recently played" extras={recentMenu} tracks={recentRows.slice(0, RECENT_TABLE)} onplay={(i) => void playPick(recentRows, i)} />
       </section>
     {/if}
+    </div>
     {#if mixes.length > 0}
       <section class="min-w-0">
         <SectionHead>Your mixes</SectionHead>
