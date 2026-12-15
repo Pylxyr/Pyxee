@@ -1,7 +1,7 @@
 # Credits
 
-Pyxee is MIT licensed. These projects made it possible or showed how. The README lists the major ones; this is the whole
-list. The full licence notices of everything bundled ship with the installer and every release
+Pyxee is MIT licensed. These projects made it possible or showed how. The README lists the major ones; this is the longer
+list, though not every crate and package. The licence notices ship with the installer and every release
 (`crates/app/licenses/THIRD_PARTY.txt`).
 
 ## Built with
@@ -15,6 +15,10 @@ list. The full licence notices of everything bundled ship with the installer and
 | Project | What Pyxee takes from it |
 |---|---|
 | [FFmpeg](https://ffmpeg.org) (LGPLv2.1) | Decoding, linked into the app. |
+| [cpal](https://github.com/RustAudio/cpal) (Apache-2.0) | Sound output. |
+| [rubato](https://github.com/HEnquist/rubato) (MIT or Apache-2.0, used under MIT) | Sample-rate conversion. |
+| [lofty](https://github.com/Serial-ATA/lofty-rs) (MIT or Apache-2.0, used under MIT) | Reading the tags of your own music files. |
+| [souvlaki](https://github.com/Sinono3/souvlaki) (MIT), a copy of which is in `vendor/` | The desktop's media keys and media controls. |
 | [ebur128](https://github.com/sdroege/ebur128) (MIT), a Rust port of [libebur128](https://github.com/jiixyj/libebur128) (MIT) | Integrated loudness and true-peak measurement, as a library. |
 | [Signalsmith Stretch](https://github.com/Signalsmith-Audio/signalsmith-stretch) (MIT), by Geraint Luff, through the [ssstretch](https://github.com/bmisiak/ssstretch) crate (MIT, Brian Misiak) and [cxx](https://github.com/dtolnay/cxx) (MIT or Apache-2.0, used under MIT) | Changing the tempo and the pitch of a song independently (**Settings** -> **Playback**), as a library compiled into the app. |
 | [realfft](https://github.com/HEnquist/realfft) (MIT), by Henrik Enquist, on [RustFFT](https://github.com/ejmahler/RustFFT) (MIT or Apache-2.0, used under MIT) | The FFT of the onset reading that automix's tempo and beats come from, as a library. |
@@ -26,7 +30,10 @@ list. The full licence notices of everything bundled ship with the installer and
 | Project | What Pyxee takes from it |
 |---|---|
 | [AndroidX Media3](https://github.com/androidx/media) (Apache-2.0) | The media session that the lock screen, the notification, headsets and watches control; Pyxee's engine stays the player (`EnginePlayer.kt`). |
-| [AndroidX](https://developer.android.com/jetpack/androidx) core, appcompat, activity, lifecycle and webkit (Apache-2.0) | The activity, edge-to-edge system bars, predictive Back, and the safe-area insets handed to the page. |
+| [Jetpack Compose](https://developer.android.com/compose) with Material 3 (Apache-2.0) | The whole interface of the Android app. |
+| [AndroidX](https://developer.android.com/jetpack/androidx) activity, lifecycle, Navigation 3, navigation events and profile installer (Apache-2.0) | The activity, moving between screens, predictive Back and faster startup. |
+| [Coil](https://github.com/coil-kt/coil) (Apache-2.0), with [OkHttp](https://github.com/square/okhttp) and [Okio](https://github.com/square/okio) (Apache-2.0) | Loading and caching cover art. |
+| [kotlinx.coroutines](https://github.com/Kotlin/kotlinx.coroutines) and [kotlinx.serialization](https://github.com/Kotlin/kotlinx.serialization) (Apache-2.0) | Background work and reading the engine's data. |
 | [Kotlin](https://kotlinlang.org) (Apache-2.0) | The language of the Android app (`android/`). |
 | [rustls-platform-verifier](https://github.com/rustls/rustls-platform-verifier) (MIT or Apache-2.0, used under MIT) | Checking HTTPS certificates against Android's own trust store. |
 | [jni](https://github.com/jni-rs/jni-rs) and [ndk-context](https://github.com/rust-mobile/ndk-context) (MIT or Apache-2.0, used under MIT) | Rust's calls into Android: opening the documents the system's picker and media store hand over (`content://`). |
@@ -42,7 +49,7 @@ list. The full licence notices of everything bundled ship with the installer and
 
 | Project | What Pyxee takes from it |
 |---|---|
-| [yt-dlp](https://github.com/yt-dlp/yt-dlp) (Unlicense; Windows build GPLv3+) | Optional and not included; if installed, it runs as a separate program for what YouTube's own endpoint does not answer (video, artist and playlist search, and songs it refuses). The player-client identities in `innertube.rs` follow its `INNERTUBE_CLIENTS` table. |
+| [yt-dlp](https://github.com/yt-dlp/yt-dlp) (Unlicense; Windows build GPLv3+) | Optional and not included; if installed, it runs as a separate program as a fallback for what YouTube's own endpoint does not answer (a failed search, or songs it refuses). The player-client identities in `innertube.rs` follow its `INNERTUBE_CLIENTS` table. |
 | [LRCLIB](https://lrclib.net) (server MIT) | Synced and plain lyrics. |
 | [SponsorBlock](https://sponsor.ajay.app) (data CC BY-NC-SA 4.0) | The marked ranges that **SponsorBlock** in **Settings** -> **Playback** steps over. Pyxee only reads them. |
 | [Deezer API](https://developers.deezer.com/api) | The name and the song names of a public playlist whose link you paste in **From a link** (`/playlist/{id}`, `/playlist/{id}/tracks`), read without an account or key. |

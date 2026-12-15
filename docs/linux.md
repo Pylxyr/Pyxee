@@ -370,7 +370,7 @@ those gone too; this cannot be undone.
 
 ## Where Pyxee keeps its files
 
-Everything is in `~/.local/share/dev.pyxee.app`:
+Your library, queue and settings are in `~/.local/share/dev.pyxee.app`:
 
 | Item | What it is |
 |---|---|
@@ -378,9 +378,15 @@ Everything is in `~/.local/share/dev.pyxee.app`:
 | `session.json` | Your queue and where you were |
 | `shell.json` | Settings, and the Last.fm sign-in if you use it |
 | `tools/` | The yt-dlp you installed from Settings (if any) |
-| `logs/pyxee.log` | The log (only when logging is on; it is off by default) |
+| `logs/last-panic.txt` | Written only if Pyxee crashes |
+| `logs/pyxee.log` | The log (developer builds with logging turned on only) |
 
-While logging is on, **Settings** -> **Diagnostics** -> **Open log folder** opens the log folder for you.
+Songs kept for playing offline are in `~/.cache/dev.pyxee.app/audio`, and what Pyxee measures about songs is in
+`~/.cache/dev.pyxee.app/analysis`. See [Where Pyxee keeps its files](data-folder.md) for the full list.
+
+The normal build and the `makepkg` package write no log. To get one, add `dev-tools` to the features of the build command
+(`--features tauri/custom-protocol,dev-tools`) and start it with `PYXEE_LOG=debug`. While logging is on, **Settings** ->
+**Diagnostics** -> **Open log folder** opens the log folder for you.
 
 ## Troubleshooting
 
@@ -426,4 +432,4 @@ If you built from source without `--features tauri/custom-protocol`, rebuild wit
 **Songs will not load.** See [If something goes wrong](troubleshooting.md).
 
 **Still stuck?** [Open an issue](https://github.com/Pylxyr/Pyxee/issues) with your distribution and desktop, your
-graphics card if the window is the problem, and the last lines of `logs/pyxee.log`.
+graphics card if the window is the problem, what you were doing, and `logs/last-panic.txt` if Pyxee crashed.

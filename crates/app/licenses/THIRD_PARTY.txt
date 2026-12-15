@@ -210,11 +210,19 @@ The Android app (in the APK only)
   AndroidX Media3 (media3-common, media3-session 1.11), the media session, the notification and the lock-screen
   controls. https://github.com/androidx/media  License: Apache-2.0. Copyright The Android Open Source Project.
 
-  AndroidX (core, appcompat, activity, lifecycle-process, webkit), the activity, the system bars, Back and the web
-  view's document-start script. https://developer.android.com/jetpack/androidx  License: Apache-2.0.
+  Jetpack Compose with Material 3, and AndroidX activity, lifecycle, navigation3, navigationevent and
+  profileinstaller, the interface of the app. https://developer.android.com/jetpack/androidx  License: Apache-2.0.
   Copyright The Android Open Source Project.
 
-  Kotlin standard library, the language of the app's Android part. https://kotlinlang.org  License: Apache-2.0.
+  Coil, which loads cover art. https://github.com/coil-kt/coil  License: Apache-2.0. Copyright Coil Contributors.
+
+  OkHttp and Okio, which Coil fetches pictures with. https://github.com/square/okhttp  https://github.com/square/okio
+  License: Apache-2.0. Copyright Square, Inc.
+
+  kotlinx.coroutines and kotlinx.serialization. https://github.com/Kotlin  License: Apache-2.0.
+  Copyright JetBrains s.r.o. and contributors.
+
+  Kotlin standard library, the language of the Android app. https://kotlinlang.org  License: Apache-2.0.
   Copyright JetBrains s.r.o. and Kotlin Programming Language contributors.
 
   rustls-platform-verifier and its Android support library, which check HTTPS certificates with Android's own trust

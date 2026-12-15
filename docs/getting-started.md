@@ -2,7 +2,7 @@
 
 1. Start Pyxee and use the search box to find a song, video, artist or playlist.
 2. Add what you find to your queue and let it play.
-3. Open **Settings** (the gear icon, top right) to change how Pyxee looks and behaves.
+3. Open **Settings** (at the bottom of the sidebar, or the gear icon at the top right of a narrow window) to change how Pyxee looks and behaves.
 
 | Where in Settings | What you find there |
 |---|---|
@@ -16,7 +16,7 @@
 
 **Library** -> **Offline** keeps the songs you play on this PC, so they play again without the network. It is **off until you pick a size** (from 64 MB up to 4 GB); the songs played longest ago are removed first when it is full.
 
-Discord, Last.fm and SponsorBlock are optional and **off until you switch them on**. Both only work in builds that include the matching application ID or key, which the official releases do. See [What leaves your computer](privacy.md).
+Discord, Last.fm and SponsorBlock are optional and **off until you switch them on**. Discord and Last.fm only work in builds that include the matching application ID or key, which the official releases do. See [What leaves your computer](privacy.md).
 
 Your library, queue and the yt-dlp you installed (if any) are kept in Pyxee's data folder: see [Where Pyxee keeps its files](data-folder.md).
 
