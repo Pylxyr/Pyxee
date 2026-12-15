@@ -100,6 +100,8 @@ fn resolve_app(key: Option<&str>, secret: Option<&str>) -> Result<Option<App>, S
 
 /// Last.fm's request signature: the parameters sorted by name, each written as its name followed by its value,
 /// then the shared secret, all hashed with MD5. `format` and `callback` are not part of it.
+// Last.fm mandates MD5 over sorted parameters plus the shared secret. Finding a collision for
+// two attacker-chosen inputs does not give the signature of a chosen request with that unknown suffix.
 fn sign(params: &[(String, String)], secret: &str) -> String {
     let mut sorted: Vec<&(String, String)> = params
         .iter()
