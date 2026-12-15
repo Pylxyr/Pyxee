@@ -1,0 +1,33 @@
+name: Check player clients
+on:
+  schedule:
+    - cron: '41 5 * * 2'
+  workflow_dispatch:
+permissions:
+  contents: read
+  issues: write
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: yt-dlp/yt-dlp
+          persist-credentials: false
+          path: upstream
+          sparse-checkout: yt_dlp/extractor/youtube
+      - run: python -I scripts/sync_innertube_clients.py upstream/yt_dlp/extractor/youtube/_base.py > client-diff.txt
+      - name: Report drift once
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test -s client-diff.txt || exit 0
+          title='Review upstream player profiles'
+          existing=$(gh issue list --state open --search "in:title $title" --json title --jq '.[].title')
+          if ! rg -Fxq "$title" <<< "$existing"; then
+            gh issue create --title "$title" --body-file client-diff.txt
+          fi

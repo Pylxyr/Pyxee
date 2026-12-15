@@ -19,3 +19,9 @@ The release workflow selects ARM64 and ARMv7. Keep the local x86_64 emulator opt
 ## 2026-12-15 - Request budget
 
 Count each direct player attempt, including retries and optional volume lookups. Sharing a successful resolution and looking up volume only on a miss protects the budget without delaying an already resolved song. Use a two-minute expiry margin, a 256 KiB opening range and 2 MiB subsequent ranges. A 12-second gap limits batch bursts. Server limits can still apply, especially on a shared IP. The Appendix arrived with blank context lines missing. Restoring those lines gave the three specified Git blob IDs before the subsequent work.
+
+## 2026-12-15 - Public player fallback
+
+Keep the two Vision profiles first, then TV within the existing three-attempt cap. Rest failing profiles for 2, 4, 8, 16 then 30 minutes and reset after success or two quiet hours. The weekly comparison reads primary shared client versions, IDs and JS requirements with Python AST. Historical VR versions remain deliberate probes. Check policy changes manually. No live player in CI.
+
+The Windows source tree grew from 77 to 85 distinct cargo tree lines (prefix none, sorted unique). An in-process JS runtime avoids requiring a second desktop installation. Android needs target-specific bindgen because rquickjs-sys 0.15.0 ships no Android bindings. Its ARM64 source tree has 121 lines including build tools. Use the NDK libclang and sysroot. Verify Linux and ARMv7 on CI. Player compatibility remains unverified against a live service.

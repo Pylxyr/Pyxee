@@ -90,6 +90,11 @@ abstract class CargoJniLibs @Inject constructor(private val exec: ExecOperations
         environment("AR_$under", bin.resolve("llvm-ar$exe").path)
         environment("CARGO_TARGET_${under.uppercase()}_LINKER", clang)
         environment("ANDROID_NDK_HOME", ndkPath.get())
+        val llvm = bin.parentFile
+        if (windows) environment("PATH", bin.path + File.pathSeparator + System.getenv("PATH"))
+        environment("LIBCLANG_PATH", if (windows) bin.path else llvm.resolve("lib").path)
+        val sysroot = llvm.resolve("sysroot").invariantSeparatorsPath
+        environment("BINDGEN_EXTRA_CLANG_ARGS", "--target=$clangTarget${minApi.get()} --sysroot=\"$sysroot\"")
         commandLine("cargo", "build", "--locked", "-p", "pyxee-ffi", "--target", target, "--profile", profile.get())
       }
       fs.copy {
@@ -117,7 +122,7 @@ androidComponents.onVariants { variant ->
       workspace.set(root)
       sources.from(
         fileTree(root.resolve("crates")) {
-          include("**/*.rs", "**/Cargo.toml", "**/*.c", "**/*.h", "**/build.rs")
+          include("**/*.rs", "**/ejs/*.js", "**/Cargo.toml", "**/*.c", "**/*.h", "**/build.rs")
         },
         root.resolve("Cargo.lock"),
         root.resolve("Cargo.toml"),

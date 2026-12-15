@@ -144,6 +144,7 @@ jobs:
       # main carries the user docs only; the maintainer docs live on the dev branch (scripts/check_docs.py).
       - name: Docs links
         run: python scripts/check_docs.py
+      - run: python scripts/update_ejs.py --check
       # The Android app links the shared crates and must not pull Tauri in (cargo is preinstalled on the runner).
       - name: Shared crates are Tauri-free
         run: python scripts/check_tauri_free.py

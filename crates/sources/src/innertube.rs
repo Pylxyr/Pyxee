@@ -69,12 +69,26 @@ pub struct Client {
     pub android_sdk: &'static str,
     /// Asked at `music.youtube.com` instead of `www.youtube.com`.
     pub music_host: bool,
-    /// Tried when a song is played. The clients left out (the web and TV ones) answer with addresses that need the
-    /// player's JavaScript or a proof-of-origin token; they are only asked by the probe tool, to see whether that
-    /// has changed.
+    /// Plain stream candidates. Add JS and token clients only when their requirements are met.
     pub ladder: bool,
+    pub javascript: bool,
+    pub token: TokenContext,
+    pub cookies_required: bool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TokenContext {
+    None,
+    Player,
+    Streaming,
+    Both,
+}
+
+impl Client {
+    fn eligible(&self, tokens: bool) -> bool {
+        !self.cookies_required && (self.token == TokenContext::None || tokens)
+    }
+}
 const EMPTY: Client = Client {
     key: "",
     name: "",
@@ -88,6 +102,9 @@ const EMPTY: Client = Client {
     android_sdk: "",
     music_host: false,
     ladder: true,
+    javascript: false,
+    token: TokenContext::None,
+    cookies_required: false,
 };
 
 const UA_WEB: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36";
@@ -113,33 +130,38 @@ pub const CLIENTS: &[Client] = &[
     VISIONOS,
     Client {
         key: "IOS",
+        token: TokenContext::Both,
         name: "IOS",
-        version: "19.29.1",
+        version: "21.26.4",
         id: "5",
         device_make: "Apple",
         device_model: "iPhone16,2",
         os_name: "iOS",
         os_version: "17.5.1.21F90",
-        user_agent: "com.google.ios.youtube/19.29.1 (iPhone16,2; U; CPU iOS 17_5_1 like Mac OS X;)",
+        user_agent: "com.google.ios.youtube/21.26.4 (iPhone16,2; U; CPU iOS 17_5_1 like Mac OS X;)",
         ladder: false,
         ..EMPTY
     },
     Client {
         key: "ANDROID",
+        token: TokenContext::Both,
         name: "ANDROID",
-        version: "21.10.38",
+        version: "21.26.364",
         id: "3",
         device_make: "Google",
         device_model: "Pixel 9 Pro",
         os_name: "Android",
         os_version: "15",
         android_sdk: "35",
-        user_agent: "com.google.android.youtube/21.10.38 (Linux; U; Android 15; en_US; Pixel 9 Pro; Build/AP4A.250205.002; Cronet/132.0.6834.79) gzip",
+        user_agent: "com.google.android.youtube/21.26.364 (Linux; U; Android 15; en_US; Pixel 9 Pro; Build/AP4A.250205.002; Cronet/132.0.6834.79) gzip",
         ladder: false,
         ..EMPTY
     },
     Client {
         key: "ANDROID_MUSIC",
+        javascript: false,
+        cookies_required: false,
+        token: TokenContext::Both,
         name: "ANDROID_MUSIC",
         version: "7.27.52",
         id: "21",
@@ -154,6 +176,7 @@ pub const CLIENTS: &[Client] = &[
     },
     Client {
         key: "IOS_MUSIC",
+        token: TokenContext::Both,
         name: "IOS_MUSIC",
         version: "7.27.0",
         id: "26",
@@ -219,6 +242,8 @@ pub const CLIENTS: &[Client] = &[
     },
     Client {
         key: "ANDROID_CREATOR",
+        token: TokenContext::Both,
+        cookies_required: true,
         name: "ANDROID_CREATOR",
         version: "23.47.101",
         id: "14",
@@ -233,6 +258,7 @@ pub const CLIENTS: &[Client] = &[
     },
     Client {
         key: "ANDROID_TESTSUITE",
+        token: TokenContext::Both,
         name: "ANDROID_TESTSUITE",
         version: "1.9",
         id: "30",
@@ -247,6 +273,7 @@ pub const CLIENTS: &[Client] = &[
     },
     Client {
         key: "ANDROID_UNPLUGGED",
+        token: TokenContext::Both,
         name: "ANDROID_UNPLUGGED",
         version: "8.49.0",
         id: "29",
@@ -261,6 +288,7 @@ pub const CLIENTS: &[Client] = &[
     },
     Client {
         key: "IPADOS",
+        token: TokenContext::Both,
         name: "IOS",
         version: "19.22.3",
         id: "5",
@@ -275,6 +303,8 @@ pub const CLIENTS: &[Client] = &[
     // The clients below are not tried when a song plays; see `Client::ladder`.
     Client {
         key: "WEB",
+        javascript: true,
+        token: TokenContext::Streaming,
         name: "WEB",
         version: "2.20260708.00.00",
         id: "1",
@@ -284,8 +314,10 @@ pub const CLIENTS: &[Client] = &[
     },
     Client {
         key: "WEB_REMIX",
+        javascript: true,
+        token: TokenContext::Streaming,
         name: "WEB_REMIX",
-        version: "1.20260213.01.00",
+        version: "1.20260707.12.00",
         id: "67",
         user_agent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0",
         music_host: true,
@@ -294,8 +326,11 @@ pub const CLIENTS: &[Client] = &[
     },
     Client {
         key: "WEB_CREATOR",
+        javascript: true,
+        token: TokenContext::Streaming,
+        cookies_required: true,
         name: "WEB_CREATOR",
-        version: "1.20260114.00.00",
+        version: "1.20260708.06.00",
         id: "62",
         user_agent: UA_WEB,
         ladder: false,
@@ -303,8 +338,9 @@ pub const CLIENTS: &[Client] = &[
     },
     Client {
         key: "TVHTML5",
+        javascript: true,
         name: "TVHTML5",
-        version: "7.20260114.00.00",
+        version: "7.20260707.07.00",
         id: "7",
         user_agent: "Mozilla/5.0(SMART-TV; Linux; Tizen 4.0.0.2) AppleWebkit/605.1.15 (KHTML, like Gecko) SamsungBrowser/9.2 TV Safari/605.1.15",
         ladder: false,
@@ -312,6 +348,7 @@ pub const CLIENTS: &[Client] = &[
     },
     Client {
         key: "TVHTML5_SIMPLY_EMBEDDED_PLAYER",
+        javascript: true,
         name: "TVHTML5_SIMPLY_EMBEDDED_PLAYER",
         version: "2.0",
         id: "85",
@@ -373,19 +410,29 @@ pub fn ladder_from(setting: Option<&str>) -> Vec<&'static Client> {
 #[derive(Default)]
 struct Memory {
     last_good: Option<&'static str>,
+    strikes: std::collections::HashMap<&'static str, (u32, Instant)>,
     cooling: Vec<(&'static str, Instant)>,
 }
 
 impl Memory {
     /// `key` gave a stream.
     fn served(&mut self, key: &'static str) {
+        self.strikes.remove(key);
+        self.cooling.retain(|(k, _)| *k != key);
         self.last_good = Some(key);
     }
 
     /// `key` was refused: it rests until `until`, and is no longer the one tried first.
     fn refused(&mut self, key: &'static str, until: Instant) {
         self.cooling.retain(|(k, _)| *k != key);
-        self.cooling.push((key, until));
+        let now = until.checked_sub(COOLDOWN).unwrap_or(until);
+        let entry = self.strikes.entry(key).or_insert((0, now));
+        if now.saturating_duration_since(entry.1) > Duration::from_hours(2) {
+            entry.0 = 0;
+        }
+        let delay = Duration::from_mins((2u64 << entry.0).min(30));
+        *entry = ((entry.0 + 1).min(4), now);
+        self.cooling.push((key, now + delay));
         if self.last_good == Some(key) {
             self.last_good = None;
         }
@@ -797,7 +844,7 @@ fn https_host(url: &str) -> Option<String> {
 
 /// A stream address that may be handed to the player: `https`, on `YouTube`'s media hosts. The answer is trusted, but
 /// not so far that whatever it names gets fetched.
-fn is_media_url(url: &str) -> bool {
+pub(crate) fn is_media_url(url: &str) -> bool {
     https_host(url).is_some_and(|h| h.ends_with(".googlevideo.com"))
 }
 
@@ -840,6 +887,10 @@ fn is_preview(format: &Value, length_ms: Option<u64>) -> bool {
 /// stereo or mono, the best bitrate of the best kind. Formats without a plain `url` (a `signatureCipher` needs the
 /// player's JavaScript), the loudness-boosted copies and the dubbed audio tracks are left out. Anything else the build
 /// could decode is not offered by `YouTube` in practice, and yt-dlp is there if it ever is.
+pub(crate) fn best_url(formats: &[Value], ms: Option<u64>) -> Option<&str> {
+    choose(formats, ms).map(|p| p.url)
+}
+
 fn choose(formats: &[Value], length_ms: Option<u64>) -> Option<Pick<'_>> {
     let mut picks: Vec<Pick<'_>> = formats
         .iter()
@@ -1295,12 +1346,16 @@ pub(crate) fn fetch_counted(
     id: &str,
     gate: &Gate,
 ) -> Result<StreamInfo, SourceError> {
-    fetch_stream_from(
-        gate,
-        &ladder_from(std::env::var(CLIENTS_VAR).ok().as_deref()),
-        endpoint,
-        id,
-    )
+    let setting = std::env::var(CLIENTS_VAR).ok();
+    let mut clients = ladder_from(setting.as_deref());
+    if endpoint == ENDPOINT
+        && setting.as_deref().is_none_or(|v| v.trim().is_empty())
+        && let Some(tv) = CLIENTS.iter().find(|c| c.key == "TVHTML5")
+    {
+        clients.insert(2, tv);
+    }
+    clients.retain(|c| c.eligible(false));
+    fetch_stream_from(gate, &clients, endpoint, id)
 }
 
 fn fetch_stream_from(
@@ -1331,6 +1386,14 @@ fn fetch_stream_from(
     for (attempt, client) in tries.into_iter().enumerate() {
         let found = gate.player(if attempt == 0 { "resolve" } else { "retry" }, 1, || {
             let body = post_checked(client, endpoint, id, Some(gate))?;
+            let body = if client.javascript {
+                if endpoint != ENDPOINT {
+                    return Err(SourceError::Parse("Local player script disabled".into()));
+                }
+                crate::player_js::prepare(&body, id, VISITOR_PATH.get().and_then(|p| p.parent()))?
+            } else {
+                body
+            };
             let stream = parse_player_as(client, &body, id)?;
             probe(&stream)?;
             Ok(stream)
@@ -2252,6 +2315,35 @@ mod tests {
                     .contains(&format!("{after} player requests · 0 refused"))
             );
         }
+    }
+
+    #[test]
+    fn unsupported_script_continues_to_the_next_permitted_client() {
+        let (url, calls) = testserver::many(&[(200, "{}"), (429, "{}")]);
+        let gate = Gate::new(GateConfig::DEFAULT);
+        assert_eq!(
+            fetch_stream_from(&gate, &[client("TVHTML5"), client("VISIONOS")], &url, ID),
+            Err(SourceError::RateLimited)
+        );
+        assert_eq!(calls.try_iter().count(), 2);
+    }
+
+    #[test]
+    fn fallback_requirements_and_reprobe() {
+        assert!(client("TVHTML5").eligible(false));
+        assert!(!client("WEB").eligible(false));
+        assert!(!client("WEB_CREATOR").eligible(true));
+        let mut m = Memory::default();
+        let now = Instant::now();
+        m.refused("TVHTML5", now + COOLDOWN);
+        assert_eq!(m.cooling[0].1, now + Duration::from_mins(2));
+        m.refused("TVHTML5", now + COOLDOWN);
+        assert_eq!(m.cooling[0].1, now + Duration::from_mins(4));
+        m.refused("TVHTML5", now + COOLDOWN + Duration::from_hours(3));
+        assert_eq!(
+            m.cooling[0].1,
+            now + Duration::from_hours(3) + Duration::from_mins(2)
+        );
     }
 
     #[test]

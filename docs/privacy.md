@@ -56,3 +56,7 @@ The phone app uses the services described above with the following differences.
 - **Export** (on a playlist) and **Import playlist** (in **Library** -> **Playlists**) use a `.json` file in a place you choose in the system's own dialog, and send nothing. An exported file holds the YouTube id, title, artist and length of each song, and no songs from your own folders (so no file paths are handed out). An imported Pyxee file is not trusted: it is size-limited and every entry is checked, and only plain YouTube songs are taken. Importing a song list (`.csv`, `.m3u`, `.txt`) sends one YouTube Music songs search per listed song (the artist and title words, at most 500 of them) and nothing else.
 
 Back to the [README](../README.md). Pyxee's own files on your computer are described in [Where Pyxee keeps its files](data-folder.md).
+
+## Player fallback
+
+If the ordinary clients fail, Pyxee may ask www.youtube.com for its iframe API and a player script under /s/player/. The embedded JS engine has no file, network or device functions. Pyxee may save a processed copy as `ejs-090-<player id>.js` in its data folder. Copies older than five days are ignored. Deleting them while Pyxee is closed is safe. No JavaScript service receives your song choices.

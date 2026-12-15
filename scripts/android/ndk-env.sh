@@ -23,6 +23,8 @@ esac
 under="${target//-/_}"
 upper="$(printf '%s' "$under" | tr '[:lower:]' '[:upper:]')"
 vars=(
+  "LIBCLANG_PATH=$bin/../lib"
+  "BINDGEN_EXTRA_CLANG_ARGS=--target=${clang%-clang} --sysroot=$bin/../sysroot"
   "CC_$under=$bin/$clang"
   "CXX_$under=$bin/$clang++"
   "AR_$under=$bin/llvm-ar"
