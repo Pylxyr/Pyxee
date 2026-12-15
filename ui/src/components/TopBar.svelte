@@ -80,7 +80,17 @@
         placeholder="Search songs, albums, artists"
         aria-label="Search"
       />
-      <kbd class="search-kbd" aria-hidden="true">/</kbd>
+      {#if text}
+        <button type="button" class="clear-query" aria-label="Clear search" onclick={(e) => {
+          const input = e.currentTarget.parentElement?.querySelector('input');
+          text = '';
+          oninput();
+          search.clearSuggestions();
+          input?.focus();
+        }}><Icon name="close" size={16} /></button>
+      {:else}
+        <kbd class="search-kbd" aria-hidden="true">/</kbd>
+      {/if}
     </div>
     {#if open}
       <ul id="search-suggestions" role="listbox" aria-label="Suggestions" class="popover absolute inset-x-0 top-11 z-20 overflow-hidden bg-solid-2 py-1">

@@ -282,3 +282,12 @@ describe('Now Playing: focus', () => {
     expect(root.contains(document.activeElement)).toBe(true);
   });
 });
+
+it('clears a draft without losing the keyboard search target', async () => {
+  await openApp();
+  const box = screen.getByRole('combobox', { name: 'Search' });
+  await fireEvent.input(box, { target: { value: 'harbor' } });
+  await fireEvent.click(screen.getByRole('button', { name: 'Clear search' }));
+  expect((box as HTMLInputElement).value).toBe('');
+  expect(document.activeElement).toBe(box);
+});

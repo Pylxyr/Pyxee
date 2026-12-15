@@ -1,0 +1,12 @@
+.clear-query {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  color: var(--fg);
+  border-radius: var(--r-sm);
+}
+.clear-query:hover { background: var(--hover); }
+.shell .topbar .search-box:focus-within { box-shadow: 0 0 0 2px var(--accent-ink); }
+.shell .side:not([data-folded]) .side-lib-head { letter-spacing: .08em; font-weight: 650; }
+.shell .rail-item[aria-current='page'] { font-weight: 700; }

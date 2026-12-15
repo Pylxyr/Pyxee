@@ -60,6 +60,9 @@
   --font-display: 'Figtree Variable', 'Segoe UI Variable Display', 'Segoe UI', system-ui, 'Inter', 'Noto Sans', 'Cantarell', 'Roboto', 'DejaVu Sans', sans-serif;
 
   /* Geometry: 6 px for small controls and thumbnails, 10 px for buttons, cards and tiles, 16 px for the big cover and the hero panel. */
+  --unit: 4px;
+  --section-gap: calc(6 * var(--unit));
+  --section-size: 20px;
   --r-sm: 6px;
   --r-md: 10px;
   --r-lg: 16px;
