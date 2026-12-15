@@ -47,9 +47,18 @@ class SecretFlow(unittest.TestCase):
         declared = block(block(RELEASE, "workflow_call:"), "secrets:")
         names = re.findall(r"(?m)^\s{6}([A-Z0-9_]+):\s*$", declared)
         self.assertEqual(sorted(names), sorted(SECRETS))
-        self.assertEqual(declared.count("required: false"), len(SECRETS), "optional: unset behaves as before")
+        for name in SECRETS:
+            required = "true" if name == "PYXEE_UPDATE_SIGNING_SEED" else "false"
+            self.assertEqual(re.findall(r"(?m)^ +required: (\w+)$", block(declared, name + ":")), [required], name)
         used = set(re.findall(r"secrets\.([A-Z0-9_]+)", RELEASE))
         self.assertEqual(used, set(SECRETS), "release.yml uses a secret that is not declared, or declares one it never uses")
+
+    def test_official_release_requires_both_update_keys_before_signing(self):
+        step = block(RELEASE, "- name: Sign the checksum list")
+        self.assertIn("PYXEE_UPDATE_PUBLIC_KEY: ${{ vars.PYXEE_UPDATE_PUBLIC_KEY }}", step)
+        check = 'if [ -z "$PYXEE_UPDATE_SIGNING_SEED" ] || [ -z "$PYXEE_UPDATE_PUBLIC_KEY" ]; then'
+        self.assertLess(step.index(check), step.index("exit 1"))
+        self.assertLess(step.index("exit 1"), step.index("cargo xtask sign-sums release/SHA256SUMS.txt"))
 
     def test_cut_release_passes_each_declared_secret_explicitly(self):
         passed = block(CUT, "secrets:")
@@ -103,3 +112,29 @@ class AndroidRelease(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AndroidBuildMatchesTheNativeApp(unittest.TestCase):
+    """The release build once still ran the Tauri Android project, which the native app replaced."""
+
+    def test_the_release_build_does_not_build_a_tauri_project(self):
+        for stale in ("tauri android", "gen/android", "tauri.conf.json)"):
+            self.assertNotIn(stale, ANDROID_BUILD)
+        self.assertIn(":app:assembleRelease", ANDROID_BUILD)
+
+    def test_every_workflow_builds_ffmpeg_with_the_ndk_gradle_uses(self):
+        toml = (ROOT / "android/gradle/libs.versions.toml").read_text(encoding="utf-8")
+        gradle_ndk = re.search(r'(?m)^ndk = "([^"]+)"', toml).group(1)
+        for name in ("android-build.yml", "android-dev.yml"):
+            text = (ROOT / ".github/workflows" / name).read_text(encoding="utf-8")
+            self.assertEqual(re.search(r'(?m)^\s*NDK_VERSION: "([^"]+)"', text).group(1), gradle_ndk, name)
+
+    def test_the_release_build_type_is_signed_with_the_release_key_when_there_is_one(self):
+        gradle = (ROOT / "android/app/build.gradle.kts").read_text(encoding="utf-8")
+        release = block(block(gradle, "buildTypes {"), "release {")
+        self.assertIn('signingConfigs.findByName("ci")', release)
+
+    def test_the_apps_version_comes_from_the_file_bump_version_writes(self):
+        gradle = (ROOT / "android/app/build.gradle.kts").read_text(encoding="utf-8")
+        self.assertIn('versionProps.getProperty("versionName")', gradle)
+        self.assertNotIn("0.0.0-proto", gradle)

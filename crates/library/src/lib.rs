@@ -4,8 +4,8 @@
 
 mod backup;
 pub use backup::{
-    BACKUP_FORMAT, BACKUP_KIND, Backup, BackupEntry, BackupLike, BackupPlay, BackupPlaylist,
-    BackupRelease, BackupSummary,
+    BACKUP_FORMAT, BACKUP_KIND, Backup, BackupEntry, BackupHidden, BackupLike, BackupPlay,
+    BackupPlaylist, BackupRelease, BackupSummary,
 };
 use pyxee_core::{Album, Track};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
@@ -196,7 +196,7 @@ pub struct Library {
 }
 
 /// The schema version this build understands (`PRAGMA user_version`).
-const SCHEMA_VERSION: i64 = 5;
+const SCHEMA_VERSION: i64 = 7;
 
 const SCHEMA_V1: &str = "
 CREATE TABLE tracks (
@@ -249,6 +249,21 @@ CREATE TABLE saved_releases (
     id TEXT PRIMARY KEY, title TEXT NOT NULL, artist TEXT NOT NULL, subtitle TEXT NOT NULL,
     thumbnail TEXT, saved_at INTEGER NOT NULL
 );
+";
+
+/// Version 6: songs the listener took out of the quick picks. They stay out (plays and likes do not bring them back)
+/// until put back with Undo; the rows of songs the library forgets go with them.
+const SCHEMA_V6: &str = "
+CREATE TABLE picks_hidden (track_key TEXT PRIMARY KEY, hidden_at INTEGER NOT NULL);
+";
+
+/// Version 7: a portable random identity for each playlist. A restore also retains the displaced library's
+/// mappings until the next replacement, so Undo can recover its local ids and offline selections.
+const SCHEMA_V7: &str = "
+CREATE TABLE playlist_identity (
+    id INTEGER PRIMARY KEY, token TEXT NOT NULL UNIQUE DEFAULT (hex(randomblob(16)))
+);
+INSERT INTO playlist_identity (id) SELECT id FROM playlists;
 ";
 
 fn track_from_row(r: &rusqlite::Row<'_>, at: usize) -> rusqlite::Result<Track> {
@@ -496,6 +511,8 @@ impl Library {
             (3, SCHEMA_V3),
             (4, SCHEMA_V4),
             (5, SCHEMA_V5),
+            (6, SCHEMA_V6),
+            (7, SCHEMA_V7),
         ] {
             if version < target
                 && let Err(e) = conn.execute_batch(&format!(
@@ -518,12 +535,33 @@ impl Library {
     /// from nowhere (every restore writes the song's details again anyway). Without it a cleared history still left the
     /// title and artist of every song ever played in the file.
     fn forget_unused_tracks(&mut self) -> Result<usize> {
-        Ok(self.conn.execute(
+        let forgotten = self.conn.execute(
             "DELETE FROM tracks WHERE NOT EXISTS (SELECT 1 FROM likes l WHERE l.track_key = tracks.key)
                 AND NOT EXISTS (SELECT 1 FROM history h WHERE h.track_key = tracks.key)
                 AND key NOT IN (SELECT track_key FROM playlist_entries)",
             [],
-        )?)
+        )?;
+        // A song the library no longer knows cannot be a quick pick: its "taken out" mark goes too.
+        self.conn.execute(
+            "DELETE FROM picks_hidden WHERE track_key NOT IN (SELECT key FROM tracks)",
+            [],
+        )?;
+        Ok(forgotten)
+    }
+
+    /// Takes a song out of the quick picks for good (its plays and its like stay). True when it was in them before.
+    pub fn hide_from_picks(&mut self, key: &str, now: i64) -> Result<bool> {
+        Ok(self.conn.execute(
+            "INSERT OR IGNORE INTO picks_hidden (track_key, hidden_at) VALUES (?1, ?2)",
+            rusqlite::params![key, now],
+        )? > 0)
+    }
+
+    /// Puts a song taken out of the quick picks back (Undo).
+    pub fn unhide_from_picks(&mut self, key: &str) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM picks_hidden WHERE track_key = ?1", [key])?;
+        Ok(())
     }
 
     /// A song already in the library learned its real artist, length or cover (from its stream's
@@ -655,6 +693,15 @@ impl Library {
     }
 
     // ------------------------------------------------------------ playlists
+    /// A missing playlist with a known identity is set aside by a restore. Its offline pin can still be used by Undo.
+    pub fn knows_playlist(&self, id: i64) -> Result<bool> {
+        Ok(self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM playlist_identity WHERE id = ?1)",
+            [id],
+            |r| r.get(0),
+        )?)
+    }
+
     /// Creates a playlist, optionally filled with `tracks` (kept as given, repeats included).
     pub fn create_playlist(&mut self, name: &str, tracks: &[Track], now: i64) -> Result<i64> {
         let name = clean_name(name)?;
@@ -664,6 +711,7 @@ impl Library {
             params![name, now],
         )?;
         let id = tx.last_insert_rowid();
+        tx.execute("INSERT INTO playlist_identity (id) VALUES (?1)", [id])?;
         for (i, t) in tracks.iter().enumerate() {
             upsert_track(&tx, t)?;
             tx.execute(
@@ -738,6 +786,7 @@ impl Library {
         let p = self.playlist(id)?;
         let tx = self.conn.transaction()?;
         tx.execute("DELETE FROM playlists WHERE id = ?1", [id])?;
+        tx.execute("DELETE FROM playlist_identity WHERE id = ?1", [id])?;
         tx.commit()?;
         Ok(PlaylistSnapshot {
             id: p.id,
@@ -757,6 +806,7 @@ impl Library {
             "INSERT INTO playlists (id, name, created_at, updated_at) VALUES (?1, ?2, ?3, ?4)",
             params![s.id, name, s.created_at, s.updated_at],
         )?;
+        tx.execute("INSERT INTO playlist_identity (id) VALUES (?1)", [s.id])?;
         for (i, e) in s.entries.iter().enumerate() {
             upsert_track(&tx, &e.track)?;
             insert_entry(&tx, Some(e.entry_id), s.id, &e.track.key, i, e.added_at)?;
@@ -1143,6 +1193,35 @@ impl Library {
             as usize)
     }
 
+    /// Keep just the original ids, keys and times on this connection. Track metadata survives until next open.
+    pub fn park_history(&mut self) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        tx.execute_batch(
+            "DROP TABLE IF EXISTS temp.history_undo;
+            CREATE TEMP TABLE history_undo AS SELECT id, track_key, played_at FROM history;
+            DELETE FROM history;",
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn unpark_history(&mut self) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        tx.execute_batch(
+            "INSERT INTO history (id, track_key, played_at)
+                          SELECT id, track_key, played_at FROM temp.history_undo;
+                          DROP TABLE temp.history_undo;",
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn discard_parked_history(&mut self) -> Result<()> {
+        self.conn
+            .execute_batch("DROP TABLE IF EXISTS temp.history_undo;")?;
+        Ok(())
+    }
+
     /// Empties the history and returns it so it can be restored (Undo).
     pub fn clear_history(&mut self) -> Result<Vec<HistoryItem>> {
         let all = self.history(usize::MAX >> 1)?;
@@ -1195,7 +1274,8 @@ impl Library {
                     COALESCE((SELECT COUNT(*) FROM history h WHERE h.track_key = t.key AND h.played_at >= ?1), 0),
                     COALESCE((SELECT MAX(played_at) FROM history h WHERE h.track_key = t.key), 0),
                     EXISTS(SELECT 1 FROM likes l WHERE l.track_key = t.key)
-             FROM tracks t"
+             FROM tracks t
+             WHERE NOT EXISTS (SELECT 1 FROM picks_hidden p WHERE p.track_key = t.key)"
         );
         let mut st = self.conn.prepare(&sql)?;
         let mut scored: Vec<(f64, i64, Track)> = st

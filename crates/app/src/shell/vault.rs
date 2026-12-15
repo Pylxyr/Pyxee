@@ -109,10 +109,19 @@ mod imp {
     }
 
     /// Forgets the key (nothing happens when there is none).
-    pub fn forget(target: &str) {
+    pub fn forget(target: &str) -> Result<(), String> {
         let target = wide(target);
         // SAFETY: `target` is NUL-terminated.
-        unsafe { CredDeleteW(target.as_ptr(), CRED_TYPE_GENERIC, 0) };
+        if unsafe { CredDeleteW(target.as_ptr(), CRED_TYPE_GENERIC, 0) } == 0 {
+            let e = std::io::Error::last_os_error();
+            if e.raw_os_error() != Some(1168) {
+                // ERROR_NOT_FOUND
+                return Err(format!(
+                    "Could not delete the saved sign-in from Credential Manager: {e}"
+                ));
+            }
+        }
+        Ok(())
     }
 }
 
@@ -124,7 +133,10 @@ mod imp {
     pub fn load(_target: &str) -> Option<String> {
         None
     }
-    pub fn forget(_target: &str) {}
+    #[allow(clippy::unnecessary_wraps)] // the same signature as on Windows, where deleting can fail
+    pub fn forget(_target: &str) -> Result<(), String> {
+        Ok(())
+    }
 }
 
 pub use imp::{forget, load, store};

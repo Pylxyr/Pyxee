@@ -16,4 +16,4 @@ skipped: number,
 /**
  * Why a song list was only matched in part (`YouTube` limited the requests or could not be reached), else `None`.
  */
-stopped: string | null, };
+stopped: string | null, retryable?: boolean, };

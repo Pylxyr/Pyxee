@@ -111,7 +111,7 @@ fn mime_of(name: &Path) -> &'static str {
 fn url_for(path: &Path) -> String {
     let (modified, len) = content::stamp(path).unwrap_or((0, 0));
     let version = format!("{len:x}-{modified:x}");
-    if cfg!(any(windows, target_os = "android")) {
+    if cfg!(windows) {
         format!("http://{VIDEO_SCHEME}.localhost/video?v={version}")
     } else {
         format!("{VIDEO_SCHEME}://localhost/video?v={version}")
@@ -233,7 +233,6 @@ pub fn load(data_dir: Option<&Path>) {
 static VIDEO: picker::Filter = picker::Filter {
     name: "Video",
     extensions: VIDEO_EXTENSIONS,
-    mime_types: &["video/mp4", "video/webm"],
 };
 
 /// The chosen video, if there is one.
@@ -266,21 +265,8 @@ pub async fn backdrop_video_pick(
     }
     let previous = chosen();
     set_chosen(Some(choice.clone()));
-    #[cfg(mobile)]
-    forget(previous.filter(|p| p.path != choice.path)).await;
-    #[cfg(desktop)]
     drop(previous);
     Ok(Some(dto_for(&choice)))
-}
-
-/// Gives back the permission to read a video that is no longer the one chosen (Android keeps one for each document).
-#[cfg(mobile)]
-async fn forget(previous: Option<Choice>) {
-    if let Some(old) = previous
-        && let Some(uri) = old.path.to_str().filter(|_| content::is_content(&old.path))
-    {
-        crate::shell::android::release_document(uri).await;
-    }
 }
 
 /// Forgets the chosen video.
@@ -289,9 +275,6 @@ async fn forget(previous: Option<Choice>) {
 pub async fn backdrop_video_clear(state: State<'_, AppState>) -> Result<(), String> {
     let previous = chosen();
     set_chosen(None);
-    #[cfg(mobile)]
-    forget(previous).await;
-    #[cfg(desktop)]
     drop(previous);
     if let Some(file) = choice_file(&state) {
         match std::fs::remove_file(&file) {

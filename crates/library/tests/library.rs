@@ -808,7 +808,8 @@ fn a_version_1_library_gains_the_history_index_and_keeps_its_data() {
         raw.execute_batch(
             "DROP INDEX idx_history_track;
              ALTER TABLE tracks DROP COLUMN album; ALTER TABLE tracks DROP COLUMN album_id;
-             ALTER TABLE playlist_entries DROP COLUMN added_at; DROP TABLE saved_releases;",
+             ALTER TABLE playlist_entries DROP COLUMN added_at; DROP TABLE saved_releases;
+             DROP TABLE picks_hidden; DROP TABLE playlist_identity;",
         )
         .unwrap();
         raw.pragma_update(None, "user_version", 1).unwrap();
@@ -820,7 +821,7 @@ fn a_version_1_library_gains_the_history_index_and_keeps_its_data() {
     let v: i64 = raw
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(v, 5);
+    assert_eq!(v, 7);
     let n: i64 = raw
         .query_row(
             "SELECT COUNT(*) FROM sqlite_master WHERE name = 'idx_history_track'",
@@ -914,7 +915,8 @@ fn a_version_2_library_gains_albums_and_keeps_its_songs() {
         let raw = rusqlite::Connection::open(&path).unwrap();
         raw.execute_batch(
             "ALTER TABLE tracks DROP COLUMN album; ALTER TABLE tracks DROP COLUMN album_id;
-             ALTER TABLE playlist_entries DROP COLUMN added_at; DROP TABLE saved_releases;",
+             ALTER TABLE playlist_entries DROP COLUMN added_at; DROP TABLE saved_releases;
+             DROP TABLE picks_hidden; DROP TABLE playlist_identity;",
         )
         .unwrap();
         raw.pragma_update(None, "user_version", 2).unwrap();
@@ -1090,6 +1092,51 @@ fn a_backup_restored_elsewhere_is_the_same_library() {
 }
 
 #[test]
+fn backup_preserves_duplicate_playlist_identities_hidden_picks_and_undo_across_restart() {
+    let path = std::env::temp_dir().join(format!("pyxee-restore-{}.db", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    let mut l = Library::open(&path).unwrap();
+    let a = l.create_playlist("Same", &[t("a")], 1).unwrap();
+    let b = l.create_playlist("Same", &[t("b")], 1).unwrap();
+    let before = l.backup(2).unwrap();
+    l.hide_from_picks("yt:a", 3).unwrap();
+    let hidden = l.backup(4).unwrap();
+    assert_eq!(hidden.hidden_picks.len(), 1);
+    l.restore(&before).unwrap();
+    assert_eq!(l.backup(5).unwrap().hidden_picks, []);
+    assert_eq!(titles(&l, a), ["Title a"]);
+    assert_eq!(titles(&l, b), ["Title b"]);
+    let mut foreign = lib();
+    foreign.create_playlist("Same", &[t("x")], 1).unwrap();
+    l.restore(&foreign.backup(6).unwrap()).unwrap();
+    assert!(l.playlist(a).is_err() && l.knows_playlist(a).unwrap());
+    assert!(l.playlist(b).is_err() && l.knows_playlist(b).unwrap());
+    drop(l);
+    let mut l = Library::open(&path).unwrap();
+    l.restore(&hidden).unwrap();
+    assert_eq!(titles(&l, a), ["Title a"]);
+    assert_eq!(titles(&l, b), ["Title b"]);
+    assert_eq!(l.backup(4).unwrap(), hidden);
+    let mut invalid = hidden.clone();
+    invalid.playlists[0].token = invalid.playlists[1].token.clone();
+    assert!(l.restore(&invalid).is_err());
+    assert_eq!(l.backup(4).unwrap(), hidden);
+    // Old backups have no stable identity. Never guess from a matching name.
+    let mut legacy = serde_json::to_value(&before).unwrap();
+    legacy["format"] = 1.into();
+    legacy.as_object_mut().unwrap().remove("hidden_picks");
+    for p in legacy["playlists"].as_array_mut().unwrap() {
+        p.as_object_mut().unwrap().remove("token");
+    }
+    l.restore(&pyxee_library::Backup::from_json(&legacy.to_string()).unwrap())
+        .unwrap();
+    assert!(l.playlist(a).is_err());
+    assert_eq!(l.playlists().unwrap().len(), 2);
+    drop(l);
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
 fn a_backup_that_does_not_hold_together_changes_nothing() {
     let mut l = filled();
     let before = l.backup(1).unwrap();
@@ -1167,9 +1214,31 @@ fn only_a_backup_of_a_library_this_pyxee_can_read_is_read() {
         words("not json"),
         "This file is not a backup of a Pyxee library."
     );
-    assert!(words("{\"kind\": \"pyxee-library\", \"format\": 2}").contains("newer Pyxee"));
+    assert!(words("{\"kind\": \"pyxee-library\", \"format\": 3}").contains("newer Pyxee"));
     assert!(
         words("{\"kind\": \"pyxee-library\", \"format\": 1}")
             .starts_with("This backup could not be read")
     );
+}
+
+#[test]
+fn a_song_taken_out_of_the_quick_picks_stays_out_until_put_back() {
+    let mut l = lib();
+    let now = 400 * DAY;
+    l.record_play(&t("a"), now - DAY).unwrap();
+    l.record_play(&t("b"), now - DAY).unwrap();
+    let picks = |l: &Library| names(&l.home(now, 10).unwrap().quick_picks);
+    assert_eq!(picks(&l).len(), 2);
+
+    assert!(l.hide_from_picks(&t("a").key, now).unwrap());
+    assert!(!l.hide_from_picks(&t("a").key, now).unwrap(), "already out");
+    assert_eq!(picks(&l), ["Title b"]);
+    // Played again and liked, it still stays out; Played lately still has it.
+    l.record_play(&t("a"), now).unwrap();
+    l.like(&t("a"), now).unwrap();
+    assert_eq!(picks(&l), ["Title b"]);
+    assert!(names(&l.home(now, 10).unwrap().recent).contains(&"Title a".to_string()));
+
+    l.unhide_from_picks(&t("a").key).unwrap();
+    assert_eq!(picks(&l).len(), 2);
 }

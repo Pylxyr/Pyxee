@@ -216,7 +216,15 @@ describe('Now Playing background follows the top card look', () => {
     return screen.findByTestId('np-root');
   }
 
-  it('is the blurred cover by default', async () => {
+  it('starts with Vinyl and one cover wash', async () => {
+    const root = await openNowPlaying();
+    expect(root.getAttribute('data-wash')).toBe('vinyl');
+    expect(root.querySelector('canvas.np-bg')).toBeNull();
+    expect(root.querySelectorAll('.np-wash')).toHaveLength(1);
+  });
+
+  it('uses the blurred cover when selected', async () => {
+    look.set('hero', 'blur');
     const root = await openNowPlaying();
     expect(root.getAttribute('data-wash')).toBe('blur');
     expect(root.querySelector('canvas.np-bg')).not.toBeNull();
@@ -251,5 +259,26 @@ describe('Now Playing background follows the top card look', () => {
     expect(root.querySelector('.np-wash')).toBeNull();
     look.set('surfaces', 'vivid');
     await waitFor(() => expect(root.getAttribute('data-wash')).toBe('aurora'));
+  });
+});
+
+describe('Now Playing: focus', () => {
+  async function openNowPlaying() {
+    await openApp();
+    await fireEvent.click(await screen.findByRole('button', { name: /^Neon Harbor/ }));
+    await fireEvent.click(await screen.findByRole('button', { name: 'Open Now Playing' }));
+    return screen.findByTestId('np-root');
+  }
+
+  it('takes the focus when it opens, so it does not fall to the page behind it', async () => {
+    const root = await openNowPlaying();
+    expect(root.getAttribute('tabindex')).toBe('-1');
+    expect(document.activeElement).toBe(root);
+  });
+
+  it('keeps the focus off the buttons, so Space still plays and pauses', async () => {
+    const root = await openNowPlaying();
+    expect(document.activeElement?.closest('button')).toBeNull();
+    expect(root.contains(document.activeElement)).toBe(true);
   });
 });

@@ -5,7 +5,6 @@ import { creditedArtists } from './featured';
 import { titleOf } from './format';
 import { library } from './library.svelte';
 import { nav, type MenuExtra, type MenuPoint } from './nav.svelte';
-import { feel } from './haptics';
 import { popupMenus } from './menu';
 import { player } from './player.svelte';
 import { search } from './search.svelte';
@@ -44,7 +43,6 @@ interface SavedPlaylist {
  */
 export function openPlaylistMenu(p: SavedPlaylist, { event, button }: { event?: MouseEvent; button?: HTMLElement | null } = {}) {
   event?.preventDefault();
-  if (event?.type === 'contextmenu') feel('press');
   let at: MenuPoint | null = null;
   if (popupMenus() && event) at = { x: event.clientX, y: event.clientY, align: 'start' };
   else if (popupMenus() && button) {
@@ -223,7 +221,6 @@ export async function toggleSavedRelease(r: ReleaseRef) {
     if (library.isSaved(r.id)) await forgetRelease(r.id, r.title);
     else {
       await b.releaseSave({ id: r.id, title: r.title, artist: r.artist, subtitle: r.subtitle, thumbnail: r.thumbnail });
-      feel('confirm');
       snackbar.push(`Saved “${r.title}” to your library`);
     }
   } catch (e) {

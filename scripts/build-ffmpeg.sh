@@ -58,7 +58,8 @@ if [ -n "${PYXEE_FF_TARGET:-}" ]; then
   case "$(uname -s)" in
     Linux) host_tag=linux-x86_64 ;;
     Darwin) host_tag=darwin-x86_64 ;;
-    MINGW* | MSYS*) host_tag=windows-x86_64 ;;
+    # make hands the compiler's path to sh, which would eat a Windows path's backslashes.
+    MINGW* | MSYS*) host_tag=windows-x86_64; ndk="$(cygpath -u "$ndk")" ;;
     *) echo "error: no NDK toolchain for $(uname -s)" >&2; exit 1 ;;
   esac
   ndk_bin="$ndk/toolchains/llvm/prebuilt/$host_tag/bin"
@@ -79,6 +80,9 @@ if [ -n "${PYXEE_FF_TARGET:-}" ]; then
     --ranlib="$ndk_bin/llvm-ranlib" --strip="$ndk_bin/llvm-strip"
     "${extra[@]}"
   )
+  # configure also checks a compiler for the build machine. MSYS2 has none, and nothing this build makes runs on the
+  # build machine, so the target clang (with its own headers) is enough to pass that check.
+  case "$(uname -s)" in MINGW* | MSYS*) flags+=(--host-cc="$ndk_bin/$clang") ;; esac
 fi
 if [ "${PYXEE_FF_TOOLCHAIN:-}" = "msvc" ]; then
   flags+=(--toolchain=msvc)

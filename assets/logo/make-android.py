@@ -24,7 +24,7 @@ from svgpathtools import parse_path
 
 ROOT = Path(__file__).resolve().parents[2]
 SVG = ROOT / "assets/logo/logo.svg"
-RES = ROOT / "crates/app/gen/android/app/src/main/res"
+RES = ROOT / "android/app/src/main/res"
 
 # The logo's view box: 96 69 1085 1085.
 VIEW_X, VIEW_Y, VIEW = 96.0, 69.0, 1085.0

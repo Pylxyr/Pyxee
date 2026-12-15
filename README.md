@@ -4,7 +4,7 @@
 
 # Pyxee
 
-A gapless music player for Windows and Android (Linux is experimental) that plays music found online and the music on your PC or phone.
+A gapless music player for Windows and Android (Linux is experimental) that plays music found online, and the music on your PC.
 
 [![Latest release](https://img.shields.io/github/v/release/Pylxyr/Pyxee?include_prereleases&color=e8061f&label=release)](https://github.com/Pylxyr/Pyxee/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/Pylxyr/Pyxee/total?color=111111&label=downloads)](https://github.com/Pylxyr/Pyxee/releases)
@@ -16,7 +16,9 @@ A gapless music player for Windows and Android (Linux is experimental) that play
 
 </div>
 
-<br />
+## Screenshots
+
+### Windows
 
 <a href="docs/screenshots/real/home-1280-light.webp"><picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/real/home-1280-dark.webp" />
@@ -25,7 +27,7 @@ A gapless music player for Windows and Android (Linux is experimental) that play
 
 <a href="docs/screenshots/real/now-playing-1280-light.webp"><picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/real/now-playing-1280-dark.webp" />
-  <img src="docs/screenshots/real/now-playing-1280-light.webp" alt="Pyxee's Now Playing: the cover and the controls, with Up next, Lyrics and Related beside them" width="1280" />
+  <img src="docs/screenshots/real/now-playing-1280-light.webp" alt="Pyxee's Now Playing: the cover and the controls, with Up next, Lyrics and About beside them" width="1280" />
 </picture></a>
 
 <p>
@@ -43,7 +45,22 @@ A gapless music player for Windows and Android (Linux is experimental) that play
 </picture></a>
 </p>
 
-<sub>Album art and artist images shown belong to their respective owners and appear only to show the app. More screenshots in [docs/screenshots/real](docs/screenshots/real).</sub>
+### Android
+
+<p>
+<a href="docs/screenshots/android/home.webp"><img src="docs/screenshots/android/home.webp" alt="Pyxee on Android, Home: Quick picks, Your artists and a mix made from them, with the player above the navigation bar" width="24%" /></a>
+<a href="docs/screenshots/android/now-playing-glass.webp"><img src="docs/screenshots/android/now-playing-glass.webp" alt="Now Playing in the Liquid Glass look: the cover fills the top, a line of the lyrics, the moving seek line and glass controls" width="24%" /></a>
+<a href="docs/screenshots/android/lyrics.webp"><img src="docs/screenshots/android/lyrics.webp" alt="Now Playing with the lyrics in place of the cover, the line being sung lit up" width="24%" /></a>
+<a href="docs/screenshots/android/artist.webp"><img src="docs/screenshots/android/artist.webp" alt="An artist page: the artist picture, Play, Shuffle and Radio, and their songs" width="24%" /></a>
+</p>
+<p>
+<a href="docs/screenshots/android/now-playing-bloom.webp"><img src="docs/screenshots/android/now-playing-bloom.webp" alt="Now Playing in the Bloom look: the cover in a soft rounded shape and tonal colours" width="24%" /></a>
+<a href="docs/screenshots/android/now-playing-vinyl.webp"><img src="docs/screenshots/android/now-playing-vinyl.webp" alt="Now Playing in the Vinyl look: a turning record with the progress around its edge" width="24%" /></a>
+<a href="docs/screenshots/android/now-playing-ink.webp"><img src="docs/screenshots/android/now-playing-ink.webp" alt="Now Playing in the Ink look: black, hairline borders and one colour" width="24%" /></a>
+<a href="docs/screenshots/android/settings.webp"><img src="docs/screenshots/android/settings.webp" alt="Settings: the four looks shown as small previews, colour, true black and light effects" width="24%" /></a>
+</p>
+
+<sub>Taken from the current builds of both apps. Album art and artist images shown belong to their respective owners and appear only to show the app; the Android screenshots play songs by NoCopyrightSounds. More screenshots in [docs/screenshots/real](docs/screenshots/real) and [docs/screenshots/android](docs/screenshots/android).</sub>
 
 > [!NOTE]
 > Pyxee is a hobby project, not affiliated with YouTube or Google. It streams music from YouTube directly; [yt-dlp](https://github.com/yt-dlp/yt-dlp) is an optional fallback you can install from **Settings** -> **Updates**.
@@ -51,12 +68,13 @@ A gapless music player for Windows and Android (Linux is experimental) that play
 ## Features
 
 - **Find and play:** search songs, albums, artists and playlists; artist pages, Explore, charts and radios.
-- **Your own music:** MP3, FLAC, Ogg, Opus, M4A, AAC and WAV from your folders, side by side with music online.
+- **Your own music (Windows):** MP3, FLAC, Ogg, Opus, M4A, AAC and WAV from your folders, side by side with music online.
 - **Sound:** gapless playback, crossfade and automix, volume levelling, a 10-band equalizer, tempo and pitch.
 - **Lyrics:** synced line by line, or word by word when the lyrics have word timing.
 - **Library:** likes, playlists, albums and history, kept on your own computer; import a playlist from a YouTube or Deezer link, from Spotify, or from a file.
-- **Look:** themes, light and dark, colours taken from the cover, and an optional video behind Now Playing.
+- **Look:** themes, light and dark, colours taken from the cover, and an optional video behind Now Playing; on Android, four looks to choose from (Liquid Glass, Bloom, Vinyl and Ink).
 - **Extras:** SponsorBlock, sleep timer, tray controls and mini player, Discord and Last.fm.
+- **On Android:** the same engine (search, gapless playback, crossfade and automix, volume levelling, the equalizer, tempo and pitch, synced lyrics, likes and playlists) with an interface of its own. Not in the Android app: music stored on the phone, Last.fm, SponsorBlock, the sleep timer, Spotify import and update checks. See [docs/android.md](docs/android.md).
 
 Discord, Last.fm, SponsorBlock, Spotify and the music video are off until you turn them on. See [what leaves your computer](docs/privacy.md).
 

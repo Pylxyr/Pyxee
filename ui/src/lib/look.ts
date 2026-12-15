@@ -68,7 +68,7 @@ export interface Look {
   tune: Tune;
 }
 
-export const DEFAULT_LOOK: Look = { corners: 'round', surfaces: 'vivid', panels: 'docked', covers: 'rounded', hero: 'blur', tune: 'cover' };
+export const DEFAULT_LOOK: Look = { corners: 'round', surfaces: 'vivid', panels: 'docked', covers: 'rounded', hero: 'vinyl', tune: 'cover' };
 
 const CHOICES: { [K in keyof Look]: readonly { id: Look[K] }[] } = {
   corners: CORNERS,

@@ -4,6 +4,7 @@
 //! development only). `cargo xtask portable` makes the portable zip; both it and the installer are code-signed when a
 //! certificate is configured (see `release.rs`).
 
+mod kotlin_dtos;
 mod release;
 
 use release::{
@@ -78,6 +79,7 @@ fn main() {
         Some("signing-config") => signing_config(),
         Some("update-keygen") => update_keygen(),
         Some("sign-sums") => sign_sums(&args[1..]),
+        Some("kotlin-dtos") => kotlin_dtos(),
         _ => Err("usage:\n  cargo xtask tools [--update] [--dir <folder>]   development only: download the newest yt-dlp into crates/app/binaries (not shipped)\n  cargo xtask ffmpeg [--target <android triple>]  build the minimal static FFmpeg (once per FFmpeg change); --target aarch64-linux-android, armv7-linux-androideabi or x86_64-linux-android cross-compiles it with the NDK (ANDROID_NDK_HOME)\n  cargo xtask installer                           build the Windows installer (signed when a certificate is configured)\n  cargo xtask portable                            build the portable zip (signed program when a certificate is configured)\n  cargo xtask signing-config                      print the tauri bundle config to use (CI builds the installer with it)\n  cargo xtask sign-file <file>                    sign one file with the configured certificate (used by tauri build)\n  cargo xtask update-keygen                       make the key pair that signs release checksum lists (once; see docs/releasing.md)\n  cargo xtask sign-sums <SHA256SUMS.txt>          write <file>.sig, signed with PYXEE_UPDATE_SIGNING_SEED (used by the release workflow)".into()),
     };
     if let Err(e) = result {
@@ -139,12 +141,24 @@ fn update_keygen() -> Res<()> {
     Ok(())
 }
 
+fn check_update_key(seed: &str, public: &str) -> Res<()> {
+    use ring::signature::KeyPair;
+    let expected = to_hex(keypair_from_seed(seed)?.public_key().as_ref());
+    if !expected.eq_ignore_ascii_case(public.trim()) {
+        return Err("PYXEE_UPDATE_PUBLIC_KEY does not match the signing seed".into());
+    }
+    Ok(())
+}
+
 fn sign_sums(args: &[String]) -> Res<()> {
     let file = args
         .first()
         .ok_or("usage: cargo xtask sign-sums <SHA256SUMS.txt>")?;
     let seed = std::env::var("PYXEE_UPDATE_SIGNING_SEED")
         .map_err(|_| "PYXEE_UPDATE_SIGNING_SEED is not set")?;
+    let public = std::env::var("PYXEE_UPDATE_PUBLIC_KEY")
+        .map_err(|_| "PYXEE_UPDATE_PUBLIC_KEY is not set")?;
+    check_update_key(&seed, &public)?;
     // The exact bytes that are published: the app verifies the file as downloaded.
     let bytes = std::fs::read(file).map_err(|e| format!("could not read {file}: {e}"))?;
     let signature = sign_hex(&seed, &bytes)?;
@@ -230,7 +244,7 @@ pub const ANDROID_TARGETS: [&str; 3] = [
     "armv7-linux-androideabi",
     "x86_64-linux-android",
 ];
-/// The lowest Android API level the app runs on: `minSdk` in `crates/app/gen/android/app/build.gradle.kts`.
+/// The lowest Android API level the app runs on: `minSdk` in `android/app/build.gradle.kts`.
 pub const ANDROID_MIN_API: u32 = 26;
 
 /// What `cargo xtask ffmpeg` was asked to build for: `None` for this computer, or an Android target triple.
@@ -457,7 +471,18 @@ fn ffmpeg(args: &[String]) -> Res<()> {
     let script = root.join("scripts/build-ffmpeg.sh");
     let mut cmd;
     if let Some(target) = &target {
-        cmd = Command::new("bash");
+        // On Windows the NDK's own clang does the compiling; MSYS2 gives configure and make their shell.
+        cmd = if cfg!(windows) {
+            let mut c = Command::new(locate_bash(
+                std::env::var("PYXEE_BASH").ok(),
+                std::path::Path::is_file,
+            )?);
+            c.env("MSYS2_PATH_TYPE", "inherit")
+                .env("CHERE_INVOKING", "1");
+            c
+        } else {
+            Command::new("bash")
+        };
         cmd.env("PYXEE_FF_TARGET", target)
             .env("PYXEE_FF_NDK", android_ndk()?)
             .env("PYXEE_FF_API", ANDROID_MIN_API.to_string());
@@ -493,6 +518,19 @@ fn ffmpeg(args: &[String]) -> Res<()> {
     }
     cmd.args(bash_args(cfg!(windows), &script, &prefix));
     run(cmd.current_dir(&root), "build the minimal static FFmpeg")
+}
+
+/// Writes the Android app's DTOs (see `kotlin_dtos`).
+fn kotlin_dtos() -> Res<()> {
+    let root = workspace_root();
+    let text = kotlin_dtos::generate_from(&root)?;
+    let out = root.join(kotlin_dtos::OUTPUT);
+    if let Some(dir) = out.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    }
+    std::fs::write(&out, text).map_err(|e| format!("{}: {e}", out.display()))?;
+    println!("wrote {}", kotlin_dtos::OUTPUT);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------- network
@@ -942,6 +980,9 @@ mod tests {
             .as_ref()
             .to_vec();
         let sums = b"abc  Pyxee_1.0.0_x64-setup.exe\n";
+        assert!(check_update_key(&seed, "").is_err());
+        assert!(check_update_key(&seed, &"00".repeat(32)).is_err());
+        assert!(check_update_key(&seed, &to_hex(&public)).is_ok());
         let sig = from_hex(&sign_hex(&seed, sums).unwrap()).unwrap();
         let key = UnparsedPublicKey::new(&ED25519, &public);
         assert!(key.verify(sums, &sig).is_ok());
@@ -1076,12 +1117,23 @@ mod tests {
 
     #[test]
     fn the_ffmpeg_api_level_is_the_apps_minimum() {
-        let gradle = include_str!("../../crates/app/gen/android/app/build.gradle.kts");
-        // Line by line: a Windows checkout may have turned the file's line ends into CRLF.
-        let wanted = format!("minSdk = {ANDROID_MIN_API}");
+        // FFmpeg, the engine's Rust (linked in android/engine) and the app must agree on the
+        // lowest API level: code built for a newer one fails to load on older phones.
+        // Whole lines, trimmed: a Windows checkout may end them with CRLF.
+        let has = |text: &str, line: String| text.lines().any(|l| l.trim() == line);
         assert!(
-            gradle.lines().any(|l| l.trim() == wanted),
-            "minSdk in build.gradle.kts and ANDROID_MIN_API must agree"
+            has(
+                include_str!("../../android/app/build.gradle.kts"),
+                format!("minSdk = {ANDROID_MIN_API}")
+            ),
+            "android/app/build.gradle.kts: minSdk is not {ANDROID_MIN_API}"
+        );
+        assert!(
+            has(
+                include_str!("../../android/engine/build.gradle.kts"),
+                format!("val minApi = {ANDROID_MIN_API}")
+            ),
+            "android/engine/build.gradle.kts: minApi is not {ANDROID_MIN_API}"
         );
     }
 

@@ -3,7 +3,6 @@
   import { snackbar } from '$lib/snackbar.svelte';
   import { messageOf } from '$lib/backend';
   import { count } from '$lib/format';
-  import { feel } from '$lib/haptics';
   import type { BackupSummaryDto } from '$lib/bindings/BackupSummaryDto';
   import Button from './Button.svelte';
   import Sheet from './Sheet.svelte';
@@ -37,7 +36,6 @@
     try {
       const note = await library.backend!.libraryBackup(fileName());
       if (note) {
-        feel('confirm');
         snackbar.push(note);
       }
     } catch (e) {
@@ -69,7 +67,6 @@
     try {
       await b.libraryRestoreApply();
       chosen = null;
-      feel('confirm');
       snackbar.push('Your library was restored from the backup', { action: { label: 'Undo', run: () => void b.libraryRestoreUndo().catch((e) => snackbar.push(messageOf(e))) } });
     } catch (e) {
       snackbar.push(messageOf(e));

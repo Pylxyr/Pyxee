@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { wallpaper } from '$lib/wallpaper.svelte';
   import { fly } from 'svelte/transition';
   import { cubicIn, expoOut } from 'svelte/easing';
   import { player, describeFailure } from '$lib/player.svelte';
@@ -33,10 +34,17 @@
   import Thumb from './Thumb.svelte';
   import VolumeSlider from './VolumeSlider.svelte';
 
+
+  /** Gives Now Playing the focus when it opens. It takes over the whole window and the page under it goes inert, so the
+   *  focus that stayed on the button that opened it would fall to <body>, and a screen reader would say nothing. The
+   *  region itself takes it, not a button in it: Space still plays and pauses, and Tab starts at the close button. */
+  function takeFocus(node: HTMLElement) {
+    node.focus({ preventScroll: true });
+  }
   const entry = $derived(player.shown);
   // The page behind the player follows the choice for Home's top card (Settings > Look); Flat surfaces give a plain page.
   // The looks painted in the cover's colors read them only while this page is open (Home has usually read them already).
-  const wash = $derived(look.value.surfaces === 'flat' ? 'plain' : look.value.hero);
+  const wash = $derived(wallpaper.src || look.value.surfaces === 'flat' ? 'plain' : look.value.hero);
   const washColors = coverColorsOf(() => (nav.nowPlayingOpen && (wash === 'aurora' || wash === 'gradient' || wash === 'vinyl') ? (entry?.track.thumbnail ?? null) : null));
   const washStyle = $derived.by(() => {
     const t = washColors.value ? heroTones(washColors.value) : null;
@@ -45,6 +53,10 @@
   // The colored looks are one opaque layer each (Wash): new colors fade a new layer in over the old one, no repaint per frame.
   const painted = $derived(wash === 'aurora' || wash === 'gradient' || wash === 'vinyl');
   let scrub = $state<number | null>(null);
+  let focusLyrics = $state(false);
+  $effect(() => {
+    if (!nav.nowPlayingOpen || nav.tab !== 'lyrics') focusLyrics = false;
+  });
   const tabs: { id: NowPlayingTab; label: string }[] = [
     { id: 'upnext', label: 'Up next' },
     { id: 'lyrics', label: 'Lyrics' },
@@ -60,12 +72,18 @@
 
 {#if nav.nowPlayingOpen && entry}
   <div
-    class="np-root fixed inset-0 z-40 flex flex-col overflow-hidden"
+    class="np-root fixed inset-0 z-40 flex flex-col overflow-hidden outline-none"
     data-wash={wash}
+    data-wallpaper={wallpaper.src ? '' : undefined}
+    style:--wallpaper={wallpaper.src ? `url("${wallpaper.src}")` : undefined}
+    style:--visibility={wallpaper.visibility / 100}
+    data-lyric-focus={focusLyrics && nav.tab === 'lyrics' ? '' : undefined}
     data-testid="np-root"
     data-np-sheet
     use:dismissByDrag
+    use:takeFocus
     role="region"
+    tabindex="-1"
     aria-label="Now Playing"
     onintroend={() => (nav.npCovering = nav.nowPlayingOpen && !nav.sheetBusy)}
     onoutrostart={() => (nav.npCovering = false)}
@@ -79,6 +97,11 @@
     <div class="page-pad flex shrink-0 items-center gap-2 py-3" data-testid="np-header" data-sheet-grab>
       <IconButton icon="down" label="Close Now Playing" size="lg" strong onclick={() => nav.closeNowPlaying()} />
       <span class="t-strong muted">Now playing</span>
+      {#if nav.tab === 'lyrics'}
+        <Button size="sm" class="lyric-focus" aria-pressed={focusLyrics} onclick={() => (focusLyrics = !focusLyrics)}>
+          <Icon name="lyrics" size={16} />Focus lyrics
+        </Button>
+      {/if}
     </div>
 
     <div class="np-grid grid min-h-0 w-full flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)] gap-4 px-6 pb-4 lg:grid-cols-[minmax(0,1fr)_28rem] lg:grid-rows-1 lg:gap-10 lg:pb-8 xl:grid-cols-[minmax(0,1fr)_34rem] 2xl:grid-cols-[minmax(0,1fr)_44rem] 2xl:gap-16 2xl:px-10">
@@ -91,7 +114,7 @@
         </div>
         <div class="np-w flex w-[min(80vw,22rem)] items-center justify-between gap-3 xl:w-[min(80vw,30rem)] 2xl:w-[min(80vw,40rem)]">
           <div class="min-w-0" role="presentation" oncontextmenu={(ev) => openTrackMenu(entry.track, { event: ev, extras: queueMenu(entry), queue: true })}>
-            <h1 class="t-title truncate" dir="auto">{titleOf(entry.track)}</h1>
+            <h1 class="t-title line-clamp-2 break-words" title={titleOf(entry.track)} dir="auto">{titleOf(entry.track)}</h1>
             <p class="np-artist truncate" dir="auto">{artistOf(entry.track)}</p>
           </div>
           <div class="flex items-center">
@@ -115,7 +138,7 @@
             <button class="btn-link ml-2" onclick={player.retry}>{player.revival ? 'Retry now' : 'Retry'}</button>
           </p>
         {/if}
-        <div class="flex items-center gap-4">
+        <div class="np-transport flex items-center gap-4">
           <span class="inline-flex" use:swapOnChange={player.state.shuffle}>
             <IconButton icon="shuffle" label="Shuffle" size="lg" pressed={player.state.shuffle} onclick={player.toggleShuffle} />
           </span>
@@ -133,9 +156,11 @@
       </section>
 
       <section class="np-panel flex min-h-0 min-w-0 flex-col">
-        <div class="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1" data-testid="np-tabs">
-          <Segmented items={tabs} value={nav.tab} onselect={(id) => (nav.tab = id)} label="Now Playing sections" class="min-w-0 flex-nowrap [&_.segment]:whitespace-nowrap [&_.segment]:px-2.5" />
-          <Button variant="quiet" size="sm" class="shrink-0" onclick={() => nav.closeNowPlaying('queue')}>Open queue</Button>
+        <div class="grid shrink-0 grid-cols-[minmax(36px,1fr)_auto_minmax(36px,1fr)] items-center" data-testid="np-tabs">
+          <Segmented items={tabs} value={nav.tab} onselect={(id) => (nav.tab = id)} label="Now Playing sections" class="col-start-2 min-w-0 flex-nowrap [&_.segment]:whitespace-nowrap [&_.segment]:px-2.5" />
+          {#if nav.tab === 'upnext'}
+            <IconButton class="justify-self-end" icon="expand" iconSize={17} label="Open queue" title="Open full queue" onclick={() => nav.closeNowPlaying('queue')} />
+          {/if}
         </div>
         <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
         <div class="mt-3 min-h-0 flex-1 overflow-y-auto" role="tabpanel" data-testid="np-scroll" data-scroll tabindex="0">
@@ -190,7 +215,7 @@
               {/each}
             </ul>
           {:else if nav.tab === 'lyrics'}
-            <LyricsPanel active={nav.tab === 'lyrics'} />
+            <LyricsPanel active={nav.tab === 'lyrics'} focused={focusLyrics} />
           {:else}
             <div class="px-3 py-2"><ArtistAbout track={entry.track} large /></div>
           {/if}

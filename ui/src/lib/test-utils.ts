@@ -19,7 +19,8 @@ export const noLibrary: LibraryBackend = {
   playlistMoveEntry: async () => {},
   playlistSetOrder: async () => [],
   historyGet: async () => [],
-  historyClear: async () => [],
+  historyClear: async () => 1,
+  historyUndoClear: async () => {},
   libraryRefreshCovers: async () => ({ checked: 0, updated: 0, albums: 0, stopped: null }),
   libraryAlbums: async () => ({ albums: [], withoutAlbum: 0 }),
   libraryArtists: async () => ({ artists: [] }),
@@ -46,9 +47,6 @@ export const noLibrary: LibraryBackend = {
   localTracks: async () => [],
   localAddFolder: async () => ({ revision: 1, folders: [], trackCount: 0, scanning: false, unreachable: [], picked: [], musicAccess: null }),
   localRemoveFolder: async () => ({ revision: 1, folders: [], trackCount: 0, scanning: false, unreachable: [], picked: [], musicAccess: null }),
-  localAllowMusic: async () => ({ revision: 1, folders: [], trackCount: 0, scanning: false, unreachable: [], picked: [], musicAccess: 'granted' }),
-  localAddFiles: async () => ({ revision: 1, folders: [], trackCount: 0, scanning: false, unreachable: [], picked: [], musicAccess: null }),
-  localRemoveFile: async () => ({ revision: 1, folders: [], trackCount: 0, scanning: false, unreachable: [], picked: [], musicAccess: null }),
   localRescan: async () => ({ revision: 1, folders: [], trackCount: 0, scanning: false, unreachable: [], picked: [], musicAccess: null }),
   audioCacheGet: async () => ({ songs: 0, usedMb: 0, limitMb: 1024 }),
   audioCacheSetLimit: async (limitMb: number) => ({ songs: 0, usedMb: 0, limitMb }),
@@ -62,8 +60,6 @@ export const noLibrary: LibraryBackend = {
 /** Diagnostics methods for test backends that do not care about them. */
 export const noDiagnostics = {
   setWindowTheme: async () => {},
-  setBackEnabled: async () => {},
-  haptic: async () => {},
   setWindowTint: async () => {},
   logInfo: async () => ({ dir: '', file: '', enabled: false, error: null }),
   openLogFolder: async () => {},
@@ -81,8 +77,6 @@ export const noDiagnostics = {
   perfEnabled: async () => false,
   seekMode: async () => 'step',
   platform: async () => 'windows',
-  setFetchAheadOnMetered: async () => {},
-  onNetwork: async () => () => {},
   perfLog: async () => {},
 };
 
@@ -129,6 +123,8 @@ export const noShell = {
     throw 'Choose a backup to restore first.';
   },
   libraryRestoreUndo: async () => {},
+  importCancel: async () => {},
+  importRetry: async () => { throw new Error('No import to retry.'); },
   playlistImport: async () => null,
   playlistImportLink: async (): Promise<never> => {
     throw 'Importing from a link is not available here.';

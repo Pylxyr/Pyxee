@@ -7,7 +7,8 @@ python scripts/bump_version.py --next patch   print the next version (patch, min
 python scripts/bump_version.py --current      print the current version
 
 Files: Cargo.toml ([workspace.package]), Cargo.lock (the pyxee-* and xtask entries),
-ui/package.json, ui/package-lock.json, crates/app/tauri.conf.json and, for final releases only,
+ui/package.json, ui/package-lock.json, crates/app/tauri.conf.json, android/version.properties (the Android app's
+versionName, and the versionCode derived from it: see android_version_code) and, for final releases only,
 packaging/arch/PKGBUILD (its pkgver; a pre-release such as 0.5.2-rc1 leaves it on the last final release,
 because pkgver cannot contain a hyphen and the Arch package builds from a release tag) and README.md (the installer's
 file name, `Pyxee_<version>_x64-setup.exe`, in the install line: it points to the latest release, a final one).
@@ -29,6 +30,12 @@ PACKAGE_LOCK = ROOT / "ui" / "package-lock.json"
 TAURI_CONF = ROOT / "crates" / "app" / "tauri.conf.json"
 PKGBUILD = ROOT / "packaging" / "arch" / "PKGBUILD"
 README = ROOT / "README.md"
+# The Android app's version, read by android/app/build.gradle.kts (versionName and versionCode).
+ANDROID_VERSION = ROOT / "android" / "version.properties"
+ANDROID_HEADER = (
+    "# The Android app's version. Written by scripts/bump_version.py, which keeps it in step with every other\n"
+    "# version file; read by app/build.gradle.kts. Do not edit by hand.\n"
+)
 
 # How big a release each bump kind is, so a pre-release can tell whether a requested bump is already covered.
 _LEVEL = {"patch": 0, "minor": 1, "major": 2}
@@ -41,6 +48,38 @@ PKGVER = re.compile(r"(^pkgver=)([^\s#]*)", re.MULTILINE)
 README_INSTALLER = re.compile(r"(Pyxee_)(\d+\.\d+\.\d+)(_x64-setup\.exe)")
 # Cargo.lock entries for our own crates (pyxee-* and xtask); third-party crates are never touched.
 LOCK_ENTRY = re.compile(r'(^name = "(?:pyxee-[\w-]+|xtask)"\nversion = ")([^"]*)(")', re.MULTILINE)
+
+
+def android_version_code(version: str) -> int:
+    """The Android versionCode: it must rise with every release, and a final release must beat its own candidates.
+    MAJOR * 1_000_000 + MINOR * 10_000 + PATCH * 100 + stage, where stage is N for X.Y.Z-rcN (1 to 98) and 99 for the
+    final X.Y.Z. So 0.9.7-rc1 is 90701, 0.9.7 is 90799 and 0.9.8-rc1 is 90801. Only X.Y.Z and X.Y.Z-rcN have an
+    order; MINOR and PATCH stay below 100."""
+    match = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)(?:-(.+))?", version)
+    if not match:
+        raise ValueError(f"'{version}' is not MAJOR.MINOR.PATCH[-rcN].")
+    major, minor, patch = (int(part) for part in match.group(1, 2, 3))
+    suffix = match.group(4)
+    if suffix is None:
+        stage = 99
+    else:
+        candidate = re.fullmatch(r"rc(\d{1,2})", suffix)
+        if not candidate or not 1 <= int(candidate.group(1)) <= 98:
+            raise ValueError(f"The Android app takes X.Y.Z or X.Y.Z-rcN (1 to 98), not '{version}': its versionCode needs an order.")
+        stage = int(candidate.group(1))
+    if major > 2000 or minor > 99 or patch > 99:
+        raise ValueError(f"'{version}' does not fit the Android versionCode scheme (MAJOR up to 2000, MINOR and PATCH up to 99).")
+    return major * 1_000_000 + minor * 10_000 + patch * 100 + stage
+
+
+def _android_properties() -> dict[str, str]:
+    props: dict[str, str] = {}
+    for line in _read(ANDROID_VERSION).splitlines():
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            key, value = line.split("=", 1)
+            props[key.strip()] = value.strip()
+    return props
 
 
 def _read(path: Path) -> str:
@@ -84,6 +123,8 @@ def read_versions() -> dict[str, str | None]:
         found["ui/package-lock.json"] = lock.get("version")
         found["ui/package-lock.json (root package)"] = (lock.get("packages", {}).get("") or {}).get("version")
     found["crates/app/tauri.conf.json"] = _json(TAURI_CONF).get("version")
+    if ANDROID_VERSION.exists():
+        found["android/version.properties versionName"] = _android_properties().get("versionName")
     return found
 
 
@@ -121,7 +162,13 @@ def check(tag: str) -> int:
     versions = read_versions()
     for label, found in versions.items():
         print(f"{'ok  ' if found == expected else 'FAIL'} {label}: {found}")
-    if any(found != expected for found in versions.values()):
+    failed = any(found != expected for found in versions.values())
+    if ANDROID_VERSION.exists():
+        # The code is derived from the version, so it is checked against the scheme, not against the tag's text.
+        code, want = _android_properties().get("versionCode"), str(android_version_code(expected))
+        print(f"{'ok  ' if code == want else 'FAIL'} android/version.properties versionCode: {code} (expected {want})")
+        failed = failed or code != want
+    if failed:
         print(
             f"\nThe tag says {expected} but the files above disagree. Run: python scripts/bump_version.py {expected}",
             file=sys.stderr,
@@ -134,6 +181,8 @@ def bump(version: str) -> int:
     if not SEMVER.match(version):
         print(f"'{version}' is not MAJOR.MINOR.PATCH (optionally -rc1 etc.).", file=sys.stderr)
         return 1
+    # Worked out before anything is written, so a version the Android app cannot carry leaves every file as it was.
+    android_code = android_version_code(version) if ANDROID_VERSION.parent.is_dir() else None
     text, count = WORKSPACE_VERSION.subn(lambda m: f"{m.group(1)}{version}{m.group(3)}", _read(CARGO_TOML), count=1)
     if not count:
         print("[workspace.package] version not found in Cargo.toml", file=sys.stderr)
@@ -152,13 +201,17 @@ def bump(version: str) -> int:
     conf["version"] = version
     _write_json(TAURI_CONF, conf)
     files = "Cargo.toml, Cargo.lock, ui/package.json, ui/package-lock.json and tauri.conf.json"
+    if android_code is not None:
+        _write(ANDROID_VERSION, f"{ANDROID_HEADER}versionName={version}\nversionCode={android_code}\n")
+        files = files.replace(" and tauri.conf.json", ", tauri.conf.json and android/version.properties")
     if PKGBUILD.exists() and "-" not in version:
         pkg, pkg_count = PKGVER.subn(lambda m: f"{m.group(1)}{version}", _read(PKGBUILD), count=1)
         if not pkg_count:
             print("pkgver not found in packaging/arch/PKGBUILD", file=sys.stderr)
             return 1
         _write(PKGBUILD, pkg)
-        files = "Cargo.toml, Cargo.lock, ui/package.json, ui/package-lock.json, tauri.conf.json and packaging/arch/PKGBUILD"
+        files = files.replace(" and android/version.properties", ", android/version.properties") if android_code is not None else files
+        files = files.replace(" and tauri.conf.json", ", tauri.conf.json") + " and packaging/arch/PKGBUILD"
     if README.exists() and "-" not in version:
         readme, readme_count = README_INSTALLER.subn(lambda m: f"{m.group(1)}{version}{m.group(3)}", _read(README))
         if not readme_count:

@@ -41,7 +41,7 @@
       if (!made) return;
       const left = made.skipped > 0 ? ` ${made.skipped} could not be found on YouTube Music.` : '';
       const stopped = made.stopped ? ` ${made.stopped}` : '';
-      snackbar.push(`Imported “${made.name}” with ${songs(made.songs)}.${left}${stopped}`);
+      importing.announce(made, `Imported “${made.name}” with ${songs(made.songs)}.${left}${stopped}`);
       link = '';
       onclose();
       nav.openPlaylist(made.id);
@@ -71,6 +71,7 @@
     <p class="setting-hint mt-2">A public playlist on YouTube, YouTube Music or Deezer. Copy its link with Share, then paste it here. Deezer's songs are found on YouTube Music.</p>
     {#if working}
       <TaskProgress class="mt-3" label={progress ? 'Finding the songs on YouTube Music' : 'Reading the playlist'} done={progress?.done} total={progress?.total ?? null} />
+      {#if progress}<Button size="sm" onclick={() => void importing.cancel()}>Stop matching</Button>{/if}
     {:else if error}
       <p class="accent-text mt-2" role="alert">{error}</p>
     {/if}

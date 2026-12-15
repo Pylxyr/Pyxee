@@ -27,6 +27,8 @@ pyxee-audio.workspace = true
 pyxee-sources.workspace = true
 anyhow = "1.0.105"
 log.workspace = true
+serde_json.workspace = true
+ureq.workspace = true
 
 # cpal uses WASAPI on Windows. These are unconditional only so the spike also compiles in CI/sandbox.
 cpal.workspace = true

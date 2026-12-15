@@ -4,7 +4,7 @@
   import { currentLine, currentWord } from '$lib/lyrics';
   import { prefersReducedMotion } from '$lib/motion';
 
-  let { active }: { active: boolean } = $props();
+  let { active, focused = false }: { active: boolean; focused?: boolean } = $props();
 
   const track = $derived(player.shown?.track ?? null);
   // Looked up when the tab is showing (and again when the song changes while it is).
@@ -70,14 +70,25 @@
   let box = $state<HTMLElement>();
   let handScrolledAt = 0;
   const byHand = () => (handScrolledAt = Date.now());
-  $effect(() => {
+  function centerLine(instant: boolean) {
     if (index < 0 || !box || Date.now() - handScrolledAt < 4000) return;
     // Scrolls this box only (scrollIntoView would scroll every ancestor too), and jumps when motion is reduced.
     const line = box.querySelector<HTMLElement>('[data-current="true"]');
     if (!line || typeof box.scrollTo !== 'function') return;
     const b = box.getBoundingClientRect();
     const r = line.getBoundingClientRect();
-    box.scrollTo({ top: box.scrollTop + (r.top - b.top) - (box.clientHeight - r.height) / 2, behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
+    box.scrollTo({ top: box.scrollTop + (r.top - b.top) - (box.clientHeight - r.height) / 2, behavior: instant || prefersReducedMotion() ? 'instant' : 'smooth' });
+  }
+  $effect(() => {
+    void focused;
+    centerLine(false);
+  });
+  // Reflow can move the current line even when the playback clock is paused.
+  $effect(() => {
+    if (!box || lyrics?.kind !== 'synced' || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => centerLine(true));
+    observer.observe(box);
+    return () => observer.disconnect();
   });
 </script>
 
@@ -101,7 +112,7 @@
       {#each lyrics.lines as line, i (i)}
         <li>
           <button
-            class="lyric t-subtitle text-left {i === index ? 'text-fg' : i < index ? 'text-muted/60' : 'text-muted'}"
+            class="lyric t-subtitle text-left text-fg"
             style="--d:{index < 0 ? 0 : Math.min(Math.abs(i - index), 4)}"
             data-current={i === index}
             onclick={() => player.seek(line.timeMs)}

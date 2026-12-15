@@ -622,16 +622,20 @@ impl Player {
                 | Transport::Loading { .. } => self.on_command(Command::Pause),
                 _ => self.on_command(Command::Resume),
             },
+            // A pause saves where the song is: on a phone the process may be ended while paused, with no quit to save
+            // it, and playing again must start there.
             Command::Pause => match self.transport.clone() {
                 Transport::Playing { id } | Transport::Stalled { id } => {
                     self.effects.push(Effect::Pause);
                     self.transport = Transport::Paused { id, loaded: true };
+                    self.dirty = true;
                 }
                 Transport::Loading { id } => {
                     self.effects.push(Effect::Stop);
                     self.prefetch = None;
                     self.pending_advance = false;
                     self.transport = Transport::Paused { id, loaded: false };
+                    self.dirty = true;
                 }
                 // Waiting to try again by itself: the listener wants quiet, so it stops trying. Play opens the song
                 // where it was.

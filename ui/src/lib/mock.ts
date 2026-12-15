@@ -1,4 +1,3 @@
-import type { NetworkDto } from './backend';
 import type { WindowTint } from './color';
 import type { Backend } from './backend';
 import { MockLibrary } from './mock-library';
@@ -156,10 +155,6 @@ export class MockBackend extends MockLibrary implements Backend {
   /** The last window theme the UI asked for (`null` = follow the system), so tests can check it arrived. */
   windowTheme: 'dark' | 'light' | null | undefined = undefined;
   async setWindowTheme(theme: 'dark' | 'light' | null) { this.windowTheme = theme; }
-  backEnabled = false;
-  async setBackEnabled(enabled: boolean) { this.backEnabled = enabled; }
-  haptics: string[] = [];
-  async haptic(kind: 'tick' | 'confirm' | 'reject' | 'press') { this.haptics.push(kind); }
   /** The last native window tint the UI asked for (`null` = the system's), so tests can check it arrived. */
   windowTint: WindowTint | null | undefined = undefined;
   async setWindowTint(tint: WindowTint | null) { this.windowTint = tint; }
@@ -172,14 +167,6 @@ export class MockBackend extends MockLibrary implements Backend {
   /** The last automix choice the UI sent. */
   automix = false;
   async setAutomix(on: boolean) { this.automix = on; }
-  /** The last fetch-ahead-on-metered choice the UI sent. */
-  fetchAheadOnMetered = false;
-  async setFetchAheadOnMetered(on: boolean) { this.fetchAheadOnMetered = on; }
-  /** A phone's network: `?metered=1` in the address previews mobile data. */
-  async onNetwork(cb: (n: NetworkDto) => void) {
-    if (typeof location !== 'undefined' && new URLSearchParams(location.search).get('metered') === '1') cb({ online: true, metered: true });
-    return () => {};
-  }
   /** The last volume levelling choice the UI sent. */
   leveling = true;
   async setLeveling(on: boolean) { this.leveling = on; }
@@ -379,6 +366,8 @@ export class MockBackend extends MockLibrary implements Backend {
     this.exported.push(id);
     return 'Saved 2 songs to Demo.json.';
   }
+  async importCancel() {}
+  async importRetry(_id: number): Promise<ImportedPlaylistDto> { throw new Error('No import to retry.'); }
   async playlistImport() {
     return this.importResult;
   }

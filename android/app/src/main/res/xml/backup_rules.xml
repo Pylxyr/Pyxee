@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Android 11 and older (API 30 and below): what Auto Backup takes. The same allowlist as data_extraction_rules.xml,
+  which explains each choice; keep the two the same.
+-->
+<full-backup-content>
+    <include domain="file" path="library.db" />
+    <include domain="file" path="library.db-wal" />
+    <include domain="file" path="library.db-shm" />
+    <include domain="file" path="session.json" />
+</full-backup-content>

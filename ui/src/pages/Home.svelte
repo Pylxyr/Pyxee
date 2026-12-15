@@ -10,13 +10,14 @@
   import { Loaded } from '$lib/loaded.svelte';
   import { heroTones } from '$lib/color';
   import { coverColorsOf } from '$lib/covercolors.svelte';
-  import { artistOf, titleOf } from '$lib/format';
+  import { artistOf, titleOf, formatTime } from '$lib/format';
   import { look } from '$lib/look.svelte';
+  import { wallpaper } from '$lib/wallpaper.svelte';
   import type { HomeDto } from '$lib/bindings/HomeDto';
   import type { TrackDto } from '$lib/bindings/TrackDto';
   import Backdrop from '../components/Backdrop.svelte';
   import Button from '../components/Button.svelte';
-  import EmptyState from '../components/EmptyState.svelte';
+
   import Icon from '../components/Icon.svelte';
   import PageHeader from '../components/PageHeader.svelte';
   import ScrollPage from '../components/ScrollPage.svelte';
@@ -66,7 +67,7 @@
     return last ? { track: last, label: 'Last played', action: 'replay' } : null;
   });
   // The feature card's looks other than the blur are painted in the cover's colours. They are read only for those looks.
-  const heroColors = coverColorsOf(() => (look.value.hero === 'blur' || look.value.hero === 'plain' ? null : (hero?.track.thumbnail ?? null)));
+  const heroColors = coverColorsOf(() => (wallpaper.src || ['blur', 'plain'].includes(look.value.hero) ? null : (hero?.track.thumbnail ?? null)));
   const heroStyle = $derived.by(() => {
     const t = heroColors.value ? heroTones(heroColors.value) : null;
     return t ? `--hero-a: ${t.a}; --hero-b: ${t.b}; --hero-c: ${t.c}` : undefined;
@@ -160,7 +161,8 @@
     if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
     e.preventDefault();
     turn(index + (e.key === 'ArrowRight' ? 1 : -1));
-    queueMicrotask(() => (e.currentTarget as HTMLElement | null)?.parentElement?.querySelector<HTMLElement>('[aria-current="true"]')?.focus());
+    const dots = (e.currentTarget as HTMLElement).parentElement;
+    queueMicrotask(() => dots?.querySelector<HTMLElement>('[aria-current="true"]')?.focus());
   }
 
   function playOwnMix(m: Mix) {
@@ -195,12 +197,25 @@
 </script>
 
 {#snippet bannerBack(src: string | null, seed: string)}
-  {#if look.value.hero !== 'plain'}<Backdrop class="hero-bg" {src} {seed} />{/if}
+  {#if !wallpaper.src && look.value.hero !== 'plain'}<Backdrop class="hero-bg" {src} {seed} />{/if}
 {/snippet}
 
 <ScrollPage>
   {#snippet header()}
-    <PageHeader title={greeting} quiet />
+    <PageHeader title={greeting} quiet>
+      {#snippet actions()}
+        {#if home && hasLibrary}
+          <div class="home-shortcuts">
+            {#if home.likedCount > 0}
+              <Button variant="quiet" size="sm" aria-label="Liked songs, {home.likedCount}" title="Liked songs" data-tile="liked" onclick={() => { nav.libraryTab = 'liked'; nav.go('library'); }}>
+                <Icon name="heart" size={16} fill /><span>Liked songs</span><span class="hero-count nums">{home.likedCount}</span>
+              </Button>
+            {/if}
+            <Button variant="quiet" size="sm" aria-label="Surprise me" title="Surprise me" data-tile="surprise" onclick={surprise}><Icon name="shuffle" size={16} /><span>Surprise me</span></Button>
+          </div>
+        {/if}
+      {/snippet}
+    </PageHeader>
   {/snippet}
 
   {#if home === null}
@@ -225,13 +240,15 @@
             {#if slide.kind === 'now' && hero}
               {@const button = HERO_BUTTON[hero.action]}
               {#if look.value.hero === 'blur'}{@render bannerBack(hero.track.thumbnail, hero.track.key)}{/if}
-              {#if look.value.hero === 'aurora' || look.value.hero === 'gradient' || look.value.hero === 'vinyl'}
+              {#if !wallpaper.src && (look.value.hero === 'aurora' || look.value.hero === 'gradient' || look.value.hero === 'vinyl')}
                 <Wash id="{look.value.hero}|{heroStyle ?? ''}" look={look.value.hero} class="hero-wash" style={heroStyle} />
               {/if}
               <div class="hero-main">
                 <p class="banner-kicker">{hero.label}</p>
-                <p class="t-title hero-title" dir="auto">{titleOf(hero.track)}</p>
-                <p class="hero-artist truncate" dir="auto">{artistOf(hero.track)}</p>
+                <p class="t-title hero-title" dir="auto" title={titleOf(hero.track)}>{titleOf(hero.track)}</p>
+                <p class="hero-artist"><span class="truncate" dir="auto">{artistOf(hero.track)}</span>
+                  {#if hero.track.durationMs}<span class="song-length nums">{formatTime(hero.track.durationMs)}</span>{/if}
+                </p>
                 <div class="hero-actions">
                   <Button variant="primary" aria-label="{button.text} {titleOf(hero.track)}" onclick={() => heroClick(hero)}>
                     {#if button.icon}<Icon name={button.icon} size={16} fill={button.icon === 'play'} />{/if}{button.text}
@@ -239,19 +256,19 @@
                   <Button class="hero-save" aria-pressed={heroLiked} data-saved={heroLiked} onclick={() => library.toggleLike(hero.track)}>
                     <Icon name="heart" size={16} fill={heroLiked} />{heroLiked ? 'Saved' : 'Save'}
                   </Button>
-                  {#if home.likedCount > 0}
-                    <Button data-tile="liked" onclick={() => { nav.libraryTab = 'liked'; nav.go('library'); }}>
-                      <Icon name="heart" size={16} fill /><span>Liked songs</span><span class="hero-count nums">{home.likedCount}</span>
-                    </Button>
-                  {/if}
-                  <Button aria-label="Surprise me" data-tile="surprise" onclick={surprise}><Icon name="shuffle" size={16} />Surprise me</Button>
+
                   <Button class="hero-more" aria-label="More about {titleOf(hero.track)}" onclick={(e) => openTrackMenu(hero.track, { button: e.currentTarget })}><Icon name="more" size={18} /></Button>
                 </div>
               </div>
               <div class="hero-stage">
+                {#if player.shown?.track.key === hero.track.key}
+                  <button class="sleeve-open" aria-label="View {titleOf(hero.track)} in Now Playing" onclick={() => nav.openNowPlaying()}>
+                    <Icon name="expand" size={22} />
+                  </button>
+                {/if}
                 {#if look.value.hero === 'vinyl'}
                   {#key hero.track.key}
-                    <span class="hero-disc" aria-hidden="true">
+                    <span class="hero-disc" data-spinning={hero.action === 'pause' && player.isPlaying ? '' : undefined} aria-hidden="true">
                       <span class="hero-disc-label"><Thumb src={hero.track.thumbnail} seed={hero.track.key} size={72} fill rounded="r-full" /></span>
                     </span>
                   {/key}
@@ -267,7 +284,7 @@
                 <div class="hero-actions">
                   <Button variant="primary" aria-label="Play your mix" onclick={() => playMix(false)}><Icon name="play" size={16} fill />Play mix</Button>
                   <Button aria-label="Shuffle your mix" onclick={() => playMix(true)}><Icon name="shuffle" size={16} />Shuffle</Button>
-                  {#if !hero}<Button aria-label="Surprise me" data-tile="surprise" onclick={surprise}><Icon name="shuffle" size={16} />Surprise me</Button>{/if}
+
                 </div>
               </div>
               <div class="hero-stage">
@@ -304,6 +321,18 @@
         {/if}
       </section>
     {/if}
+    {#if recentRows.length > 0}
+      <section class="min-w-0 recent-table">
+        <SectionHead>
+          Recently played
+          {#snippet actions()}
+            <Button variant="quiet" size="sm" class="qa-history" onclick={seeHistory}>See all</Button>
+            <Button size="sm" aria-label="Play recently played songs again" onclick={() => void player.playTracks(recentRows, 0)}>Play recent</Button>
+          {/snippet}
+        </SectionHead>
+        <TrackList sleeves head={false} label="Recently played" extras={recentMenu} tracks={recentRows.slice(0, RECENT_TABLE)} onplay={(i) => void playPick(recentRows, i)} />
+      </section>
+    {/if}
     {#if mixes.length > 0}
       <section class="min-w-0">
         <SectionHead>Your mixes</SectionHead>
@@ -318,10 +347,11 @@
                   {/each}
                   <span class="daily-band" aria-hidden="true">
                     <span class="daily-num nums">{String(i + 1).padStart(2, '0')}</span>
-                    <span class="daily-name" dir="auto">{m.lead} Mix</span>
+
                   </span>
                   <span class="daily-play" aria-hidden="true"><Icon name="play" size={18} fill /></span>
                 </span>
+                <span class="daily-name" dir="auto" title="{m.lead} Mix">{m.lead} Mix</span>
                 <span class="daily-artists" dir="auto">{artistLine(m.artists)}</span>
                 <span class="daily-count nums">{m.tracks.length} songs</span>
               </button>
@@ -330,20 +360,8 @@
         </ul>
       </section>
     {/if}
-    {#if recentRows.length > 0}
-      <section class="min-w-0 recent-table">
-        <SectionHead>
-          Recently played
-          {#snippet actions()}
-            <Button variant="quiet" size="sm" class="qa-history" onclick={seeHistory}>See all</Button>
-            <Button size="sm" aria-label="Play recently played songs again" onclick={() => void player.playTracks(recentRows, 0)}>Play recent</Button>
-          {/snippet}
-        </SectionHead>
-        <TrackList label="Recently played" extras={recentMenu} tracks={recentRows.slice(0, RECENT_TABLE)} onplay={(i) => void playPick(recentRows, i)} />
-      </section>
-    {/if}
     {#if favourites.length > 0}
-      <section class="min-w-0">
+      <section class="min-w-0 repeat-table">
         <SectionHead>
           On repeat
           {#snippet actions()}
@@ -355,11 +373,32 @@
       </section>
     {/if}
     </div>
-  {:else if demo}
-    <SectionHead count={demo.length}>Demo songs</SectionHead>
-    <p class="muted mb-2">Demo tracks with simulated playback. Real picks appear here as you listen and like songs.</p>
-    <TrackList label="Demo tracks" tracks={demo} onplay={(i) => player.playTracks(demo, i)} />
   {:else}
-    <EmptyState icon="music" title="Nothing here yet" text="Search for something to play. Songs you listen to and like will fill this page with quick picks." />
+    <div class="home-body">
+      <section class="banner" aria-label="Start listening">
+        <div class="hero first-listen" data-hero={look.value.hero}>
+          <div class="hero-main">
+            <p class="banner-kicker">Start listening</p>
+            <h2 class="t-title hero-title">Find your first song</h2>
+            <div class="hero-actions">
+              <Button variant="primary" onclick={() => document.querySelector<HTMLInputElement>('input[data-search-input]')?.focus()}><Icon name="search" size={16} />Search music</Button>
+              <Button onclick={() => nav.go('explore')}>Browse music<Icon name="forward" size={16} /></Button>
+            </div>
+          </div>
+          {#if look.value.hero === 'vinyl'}
+            <div class="hero-stage first-record" aria-hidden="true">
+              <span class="hero-disc"><span class="hero-disc-label"></span></span>
+            </div>
+          {/if}
+        </div>
+      </section>
+      {#if demo}
+        <SectionHead count={demo.length}>Demo songs</SectionHead>
+        <p class="muted mb-2">Demo tracks with simulated playback. Real picks appear here as you listen and like songs.</p>
+        <TrackList label="Demo tracks" tracks={demo} onplay={(i) => player.playTracks(demo, i)} />
+      {:else}
+        <p class="muted">Songs you play and like will appear here.</p>
+      {/if}
+    </div>
   {/if}
 </ScrollPage>

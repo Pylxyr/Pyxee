@@ -4,8 +4,8 @@
 //! read it.
 //!
 //! Restoring replaces the library with the backup in one transaction: it is checked whole first, and a backup that does
-//! not hold together (a like of a song it does not list, a playlist with no name) changes nothing. Ids are not kept:
-//! playlists and their entries get new ones, as they would on another device.
+//! not hold together (a like of a song it does not list, a playlist with no name) changes nothing. A portable token reconnects each playlist
+//! to its local id and offline selection. Entries and previously unseen playlists receive new ids.
 
 use crate::{
     LibraryError, MAX_NAME_LEN, RELEASE_TEXT_MAX, Result, TRACK_COLS, track_from_row, upsert_track,
@@ -31,7 +31,7 @@ fn plain_id(id: &str) -> bool {
 /// What the file says it is.
 pub const BACKUP_KIND: &str = "pyxee-library";
 /// The version of the file's layout this build writes and reads (a later one is refused, never half read).
-pub const BACKUP_FORMAT: u32 = 1;
+pub const BACKUP_FORMAT: u32 = 2;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Backup {
@@ -42,6 +42,8 @@ pub struct Backup {
     /// Every song the rest names, once.
     pub tracks: Vec<Track>,
     pub likes: Vec<BackupLike>,
+    #[serde(default)]
+    pub hidden_picks: Vec<BackupHidden>,
     pub playlists: Vec<BackupPlaylist>,
     pub history: Vec<BackupPlay>,
     #[serde(default)]
@@ -55,7 +57,15 @@ pub struct BackupLike {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BackupHidden {
+    pub key: String,
+    pub hidden_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BackupPlaylist {
+    #[serde(default)]
+    pub token: Option<String>,
     pub name: String,
     pub created_at: i64,
     pub updated_at: i64,
@@ -140,8 +150,8 @@ impl Backup {
                     "This backup was made by a newer Pyxee: update Pyxee to restore it.".into(),
                 ));
             }
-            Some(_) => {}
-            None => return Err(not_one()),
+            Some(1..) => {}
+            _ => return Err(not_one()),
         }
         serde_json::from_str(text).map_err(|e| {
             LibraryError::InvalidBackup(format!("This backup could not be read: {e}."))
@@ -202,7 +212,21 @@ impl Backup {
         for l in &self.likes {
             known(&l.key, "a like")?;
         }
+        for pick in &self.hidden_picks {
+            known(&pick.key, "a hidden quick pick")?;
+        }
+        let mut tokens = HashSet::new();
         for p in &self.playlists {
+            match (&p.token, self.format) {
+                (None, 1) => {}
+                (Some(token), BACKUP_FORMAT)
+                    if token.len() == 32
+                        && token
+                            .bytes()
+                            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_lowercase())
+                        && tokens.insert(token) => {}
+                _ => return Err("a playlist identity is missing, invalid or repeated".into()),
+            }
             let n = p.name.trim().chars().count();
             if n == 0 || n > MAX_NAME_LEN {
                 return Err(format!(
@@ -242,22 +266,27 @@ impl crate::Library {
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
+        let hidden_picks = c
+            .prepare("SELECT track_key, hidden_at FROM picks_hidden JOIN tracks ON tracks.key = track_key ORDER BY track_key")?
+            .query_map([], |r| Ok(BackupHidden { key: r.get(0)?, hidden_at: r.get(1)? }))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
         let mut entries = c.prepare(
             "SELECT track_key, added_at FROM playlist_entries WHERE playlist_id = ?1 ORDER BY position",
         )?;
         let playlists = c
-            .prepare("SELECT id, name, created_at, updated_at FROM playlists ORDER BY id")?
+            .prepare("SELECT id, name, created_at, updated_at, token FROM playlists JOIN playlist_identity USING(id) ORDER BY id")?
             .query_map([], |r| {
                 Ok((
                     r.get::<_, i64>(0)?,
                     r.get::<_, String>(1)?,
                     r.get(2)?,
                     r.get(3)?,
+                    r.get(4)?,
                 ))
             })?
-            .collect::<rusqlite::Result<Vec<(i64, String, i64, i64)>>>()?
+            .collect::<rusqlite::Result<Vec<(i64, String, i64, i64, String)>>>()?
             .into_iter()
-            .map(|(id, name, created_at, updated_at)| {
+            .map(|(id, name, created_at, updated_at, token)| {
                 let songs = entries
                     .query_map([id], |r| {
                         Ok(BackupEntry {
@@ -267,6 +296,7 @@ impl crate::Library {
                     })?
                     .collect::<rusqlite::Result<Vec<_>>>()?;
                 Ok(BackupPlaylist {
+                    token: Some(token),
                     name,
                     created_at,
                     updated_at,
@@ -304,6 +334,7 @@ impl crate::Library {
             made_at: now,
             tracks,
             likes,
+            hidden_picks,
             playlists,
             history,
             saved_releases,
@@ -317,7 +348,9 @@ impl crate::Library {
         })?;
         let tx = self.conn.transaction()?;
         tx.execute_batch(
-            "DELETE FROM likes; DELETE FROM playlist_entries; DELETE FROM playlists; DELETE FROM history;
+            "DROP TABLE IF EXISTS temp.history_undo;
+             CREATE TEMP TABLE displaced AS SELECT id FROM playlists;
+             DELETE FROM picks_hidden; DELETE FROM likes; DELETE FROM playlist_entries; DELETE FROM playlists; DELETE FROM history;
              DELETE FROM saved_releases; DELETE FROM tracks;",
         )?;
         for t in &backup.tracks {
@@ -329,12 +362,22 @@ impl crate::Library {
                 params![l.key, l.liked_at],
             )?;
         }
-        for p in &backup.playlists {
+        for pick in &backup.hidden_picks {
             tx.execute(
-                "INSERT INTO playlists (name, created_at, updated_at) VALUES (?1, ?2, ?3)",
-                params![p.name.trim(), p.created_at, p.updated_at],
+                "INSERT INTO picks_hidden VALUES (?1, ?2)",
+                params![pick.key, pick.hidden_at],
+            )?;
+        }
+        for p in &backup.playlists {
+            // A NULL id lets SQLite allocate a fresh one, including for v1 backups without tokens.
+            tx.execute(
+                "INSERT INTO playlists (id, name, created_at, updated_at)
+                 VALUES ((SELECT id FROM playlist_identity WHERE token = ?1), ?2, ?3, ?4)",
+                params![p.token, p.name.trim(), p.created_at, p.updated_at],
             )?;
             let id = tx.last_insert_rowid();
+            tx.execute("INSERT INTO playlist_identity (id, token) VALUES (?1, COALESCE(?2, hex(randomblob(16))))
+                        ON CONFLICT(id) DO NOTHING", params![id, p.token])?;
             for (i, s) in p.songs.iter().enumerate() {
                 tx.execute(
                     "INSERT INTO playlist_entries (playlist_id, track_key, position, added_at) VALUES (?1, ?2, ?3, ?4)",
@@ -342,6 +385,9 @@ impl crate::Library {
                 )?;
             }
         }
+        // Retain only this library and its immediate predecessor (the Undo snapshot).
+        tx.execute_batch("DELETE FROM playlist_identity WHERE id NOT IN (SELECT id FROM playlists UNION SELECT id FROM displaced);
+                          DROP TABLE displaced;")?;
         for h in &backup.history {
             tx.execute(
                 "INSERT INTO history (track_key, played_at) VALUES (?1, ?2)",

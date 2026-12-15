@@ -2,8 +2,6 @@
   import { player, describeFailure } from '$lib/player.svelte';
   import { nav } from '$lib/nav.svelte';
   import { openByDrag } from '$lib/sheet';
-  import { swipeToSkip } from '$lib/swipe';
-  import { isPhone } from '$lib/platform.svelte';
   import { artistOf, titleOf } from '$lib/format';
   import { openTrackMenu } from '$lib/menu';
   import { queueMenu } from '$lib/actions';
@@ -31,9 +29,8 @@
       <Seek positionMs={player.positionMs} durationMs={player.durationMs} onseek={player.seek} accent label="Seek" />
       <SeekWake songKey={entry.track.key} />
     </div>
-    <!-- On a phone the song can be swiped aside: left for the next one, right for the one before (swipe.ts). -->
-    <button class="dock-song flex min-w-0 flex-1 items-center gap-3 text-left" aria-label="Open Now Playing" use:swipeToSkip={{ enabled: () => isPhone() && !player.failure, onskip: (s) => void (s === 'next' ? player.next() : player.previous()) }} onclick={() => nav.openNowPlaying()} oncontextmenu={(ev) => { ev.stopPropagation(); openTrackMenu(entry.track, { event: ev, opener: ev.currentTarget, extras: queueMenu(entry), queue: true }); }}>
-      <span class="flex shrink-0" data-np-source><Thumb src={entry.track.thumbnail} seed={entry.track.key} size={isPhone() ? 48 : 44} rounded="r-md" /></span>
+    <button class="dock-song flex min-w-0 flex-1 items-center gap-3 text-left" aria-label="Open Now Playing" onclick={() => nav.openNowPlaying()} oncontextmenu={(ev) => { ev.stopPropagation(); openTrackMenu(entry.track, { event: ev, opener: ev.currentTarget, extras: queueMenu(entry), queue: true }); }}>
+      <span class="flex shrink-0" data-np-source><Thumb src={entry.track.thumbnail} seed={entry.track.key} size={44} rounded="r-md" /></span>
       <span class="min-w-0">
         <span class="t-strong block truncate" dir="auto">{titleOf(entry.track)}</span>
         {#if player.failure}
@@ -46,8 +43,7 @@
     {#if player.failure}
       <Button variant="primary" size="sm" onclick={player.retry}>{player.revival ? 'Retry now' : 'Retry'}</Button>
     {/if}
-    <!-- A phone swipes the song aside for the one before: the button is left out there to give the title room. -->
-    {#if !isPhone()}<IconButton icon="prev" label="Previous" size="lg" strong iconSize={24} onclick={player.previous} />{/if}
+    <IconButton icon="prev" label="Previous" size="lg" strong iconSize={24} onclick={player.previous} />
     <PlayButton />
     <IconButton icon="next" label="Next" size="lg" strong iconSize={24} onclick={player.next} />
   </div>

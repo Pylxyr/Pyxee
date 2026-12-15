@@ -1,41 +1,74 @@
 // Tauri hands a command its arguments by value (`State`, `AppHandle`, the deserialised payload): the signature is not ours to change.
 #![allow(clippy::needless_pass_by_value)]
 
+//! The window's commands. Each is a thin wrapper over `pyxee_runtime::api`, which the Android app calls too: the work
+//! lives there, here only how Tauri runs it (on its worker pool, off the window's own thread, where it can block).
+
 use crate::dto::{
     AddResultDto, ArtistDto, ChartsDto, CommandDto, ExploreShelfDto, FilterInfoDto, GenreDto,
     HistoryItemDto, HomeDto, LibrarySnapshotDto, LogInfoDto, PerfReportDto, PlayerStateDto,
-    PlaylistDto, PlaylistSnapshotDto, RemovedEntryDto, ReviewDto, SavedReleaseDto, SearchErrorDto,
-    SearchFilterDto, SearchItemDto, SearchResponseDto, SmartListDto, TrackDto, VideoStreamDto,
-    WindowInfoDto, state_dto,
+    PlaylistDto, PlaylistSnapshotDto, RemovedEntryDto, SearchErrorDto, SearchFilterDto,
+    SearchResponseDto, TrackDto, VideoStreamDto, WindowInfoDto,
 };
 use crate::sim::catalog;
-use crate::state::{AppState, now_ms, publish, with_library};
-use pyxee_sources::{MusicSource, SourceError};
-use tauri::{AppHandle, Manager, State};
+use crate::state::AppState;
+use pyxee_runtime::api;
+use tauri::State;
+
+/// Runs `f` on a worker thread with its own handle on the engine: for the calls that wait on the network.
+async fn off_thread<T: Send + 'static>(
+    state: &AppState,
+    f: impl FnOnce(&pyxee_runtime::AppState) -> Result<T, SearchErrorDto> + Send + 'static,
+) -> Result<T, SearchErrorDto> {
+    let state = std::sync::Arc::clone(state);
+    tauri::async_runtime::spawn_blocking(move || f(&state))
+        .await
+        .unwrap_or_else(|e| {
+            Err(SearchErrorDto {
+                kind: crate::dto::SearchErrorKind::Other,
+                message: e.to_string(),
+            })
+        })
+}
 
 #[tauri::command]
-pub fn dispatch(app: AppHandle, command: CommandDto) {
-    publish(&app, |p| p.command(command.into()));
+pub fn dispatch(state: State<AppState>, command: CommandDto) {
+    api::dispatch(&state, command);
 }
 
 #[tauri::command]
 pub fn get_state(state: State<AppState>) -> PlayerStateDto {
-    let p = state.player();
-    let mut dto = state_dto(&p);
-    dto.seq = state.seq.load(std::sync::atomic::Ordering::SeqCst);
-    dto
+    api::player_state(&state)
 }
 
 #[tauri::command]
-pub fn window_info(state: State<AppState>) -> WindowInfoDto {
+pub fn window_info(backdrop: State<crate::state::Backdrop>) -> WindowInfoDto {
     WindowInfoDto {
-        backdrop: state.backdrop.clone(),
+        backdrop: backdrop.0.clone(),
     }
 }
 
-/// Developer tools (the simulated engine, the performance log, the seek-bar fill modes) exist in debug builds and in
-/// builds made with the `dev-tools` feature. A release build ignores their variables and settings.
-pub const DEV_TOOLS: bool = cfg!(any(debug_assertions, feature = "dev-tools"));
+/// The songs kept for playing offline and the room they may take.
+#[tauri::command(async)]
+pub fn audio_cache_get(state: State<AppState>) -> crate::dto::AudioCacheDto {
+    api::audio_cache(&state)
+}
+
+/// 0 turns the cache off and empties it.
+#[tauri::command(async)]
+pub fn audio_cache_set_limit(
+    state: State<AppState>,
+    limit_mb: u32,
+) -> Result<crate::dto::AudioCacheDto, String> {
+    api::audio_cache_set_limit(&state, limit_mb)
+}
+
+#[tauri::command(async)]
+pub fn audio_cache_clear(state: State<AppState>) -> crate::dto::AudioCacheDto {
+    api::audio_cache_clear(&state)
+}
+
+pub use pyxee_runtime::DEV_TOOLS;
 
 /// Demo tracks, only when running against the simulated engine (`PYXEE_SIM=1`, developer builds only); empty otherwise,
 /// since demo keys cannot be resolved by the real sources.
@@ -48,308 +81,262 @@ pub fn dev_catalog() -> Vec<TrackDto> {
     }
 }
 
-/// Runs a call of the music source on a worker thread (it waits on the network), answering what the source answered.
-/// Only a worker that could not finish is an error here.
-async fn source_call<T: Send + 'static>(
-    state: &State<'_, AppState>,
-    call: impl FnOnce(&dyn MusicSource) -> Result<T, SourceError> + Send + 'static,
-) -> Result<Result<T, SourceError>, SearchErrorDto> {
-    let source = std::sync::Arc::clone(&state.source);
-    tauri::async_runtime::spawn_blocking(move || call(&*source))
-        .await
-        .map_err(|e| SearchErrorDto {
-            kind: crate::dto::SearchErrorKind::Other,
-            message: e.to_string(),
-        })
-}
-
-/// `source_call`, with the source's error as the typed error the window branches on (offline, rate limited...).
-async fn on_source<T: Send + 'static>(
-    state: &State<'_, AppState>,
-    call: impl FnOnce(&dyn MusicSource) -> Result<T, SourceError> + Send + 'static,
-) -> Result<T, SearchErrorDto> {
-    source_call(state, call)
-        .await?
-        .map_err(|e| SearchErrorDto::from(&e))
-}
-
-/// Searches the music source. Runs on a worker thread because yt-dlp can take seconds.
 #[tauri::command]
 pub async fn search(
     state: State<'_, AppState>,
     query: String,
     filter: SearchFilterDto,
 ) -> Result<SearchResponseDto, SearchErrorDto> {
-    let items = on_source(&state, move |source| source.search(&query, filter.into())).await?;
-    Ok(SearchResponseDto {
-        items: items.iter().map(SearchItemDto::from).collect(),
-    })
+    off_thread(&state, move |s| api::search(s, &query, filter)).await
 }
 
-/// Names the song behind a pasted `YouTube` link: the video's title, artist, length and cover, from the same lookup
-/// that playing it makes. Only a plain video id is accepted, and the key that is looked up is rebuilt from that id, so
-/// nothing the window sends is ever handed on as an address or a command line of its own.
 #[tauri::command]
 pub async fn link_track(
     state: State<'_, AppState>,
     key: String,
 ) -> Result<TrackDto, SearchErrorDto> {
-    let other = |message: &str| SearchErrorDto {
-        kind: crate::dto::SearchErrorKind::Other,
-        message: message.to_string(),
-    };
-    let Some(pyxee_sources::key::TrackKey::Youtube(id)) = pyxee_sources::key::parse(&key) else {
-        return Err(other("That is not a link to a YouTube video."));
-    };
-    let key = pyxee_sources::key::youtube(id);
-    let wanted = key.clone();
-    let info = on_source(&state, move |source| source.resolve_stream(&wanted)).await?;
-    let meta = info.meta;
-    let text = |t: Option<String>| t.map(|t| t.trim().to_string()).filter(|t| !t.is_empty());
-    let Some(title) = text(meta.title) else {
-        return Err(other("YouTube did not say what that video is."));
-    };
-    Ok(TrackDto {
-        key,
-        title,
-        artist: text(meta.artist).unwrap_or_else(|| pyxee_core::UNKNOWN_ARTIST.to_string()),
-        duration_ms: meta
-            .duration_secs
-            .filter(|s| s.is_finite() && *s > 0.0)
-            .map(|s| (s * 1000.0) as u64),
-        thumbnail: meta.thumbnail,
-        album: None,
-    })
+    off_thread(&state, move |s| api::link_track(s, &key)).await
 }
 
-/// Live suggestions. Failures are quiet: no suggestions is better than an error while typing.
 #[tauri::command]
 pub async fn suggest(state: State<'_, AppState>, prefix: String) -> Result<Vec<String>, ()> {
-    let source = std::sync::Arc::clone(&state.source);
-    Ok(
-        tauri::async_runtime::spawn_blocking(move || source.suggest(&prefix).unwrap_or_default())
-            .await
-            .unwrap_or_default(),
-    )
+    Ok(off_thread(&state, move |s| Ok(api::suggest(s, &prefix)))
+        .await
+        .unwrap_or_default())
 }
 
-/// Songs similar to `key` (a `YouTube` mix), for Explore and the Related tab. At most `count`, never the seed itself.
-/// Like `search` it runs on a worker thread and rejects with a typed error the UI can branch on.
 #[tauri::command]
 pub async fn related_get(
     state: State<'_, AppState>,
     key: String,
     count: u32,
 ) -> Result<Vec<TrackDto>, SearchErrorDto> {
-    let count = count.clamp(1, 30) as usize;
-    on_source(&state, move |source| {
-        pyxee_sources::gate::background(|| source.related(&key, count))
-    })
-    .await
-    .map(|tracks| tracks.iter().map(TrackDto::from).collect())
+    off_thread(&state, move |s| api::related(s, &key, count)).await
 }
 
-/// The video-only streams of a song's music video, at most `max_height` pixels tall, tallest first. Asked only when the
-/// listener turned the video backdrop on: one request to `YouTube`'s player, on a worker thread at background priority.
 #[tauri::command]
 pub async fn video_streams_get(
     state: State<'_, AppState>,
     key: String,
     max_height: u32,
 ) -> Result<Vec<VideoStreamDto>, SearchErrorDto> {
-    let max_height = max_height.clamp(144, 2160);
-    on_source(&state, move |source| {
-        pyxee_sources::gate::background(|| source.video_streams(&key, max_height))
-    })
-    .await
-    .map(|videos| videos.iter().map(VideoStreamDto::from).collect())
+    off_thread(&state, move |s| api::video_streams(s, &key, max_height)).await
 }
 
-/// The shelves of `YouTube` Music's Explore page (trending songs, new releases...). Like `related_get` it runs on a worker
-/// thread at background priority and rejects with a typed error the UI can branch on.
 #[tauri::command]
 pub async fn explore_get(
     state: State<'_, AppState>,
 ) -> Result<Vec<ExploreShelfDto>, SearchErrorDto> {
-    on_source(&state, move |source| {
-        pyxee_sources::gate::background(|| source.explore())
-    })
-    .await
-    .map(|shelves| shelves.iter().map(ExploreShelfDto::from).collect())
+    off_thread(&state, api::explore).await
 }
 
-/// `YouTube` Music's genres and moods (K-Pop, Anime, Chill...), for the chips on Explore. Same worker-thread shape as
-/// `explore_get`.
 #[tauri::command]
 pub async fn genres_get(state: State<'_, AppState>) -> Result<Vec<GenreDto>, SearchErrorDto> {
-    on_source(&state, move |source| {
-        pyxee_sources::gate::background(|| source.genres())
-    })
-    .await
-    .map(|genres| genres.iter().map(GenreDto::from).collect())
+    off_thread(&state, api::genres).await
 }
 
-/// The shelves of one genre (`params` from `genres_get`): `YouTube` Music's playlists and songs for it. The listener
-/// clicked a genre, so unlike the automatic loads it is not run at background priority.
 #[tauri::command]
 pub async fn genre_get(
     state: State<'_, AppState>,
     params: String,
 ) -> Result<Vec<ExploreShelfDto>, SearchErrorDto> {
-    on_source(&state, move |source| source.genre(&params))
-        .await
-        .map(|shelves| shelves.iter().map(ExploreShelfDto::from).collect())
+    off_thread(&state, move |s| api::genre(s, &params)).await
 }
 
-/// The songs of a `YouTube` Music playlist, to play. The listener asked for it, so it is not run at background priority.
 #[tauri::command]
 pub async fn playlist_tracks_get(
     state: State<'_, AppState>,
     id: String,
 ) -> Result<Vec<TrackDto>, SearchErrorDto> {
-    on_source(&state, move |source| source.playlist_tracks(&id))
-        .await
-        .map(|tracks| tracks.iter().map(TrackDto::from).collect())
+    off_thread(&state, move |s| api::playlist_tracks(s, &id)).await
 }
 
-/// The page of a `YouTube` Music artist (`id` from `artist_find` or an artist tile on another artist's page).
 #[tauri::command]
 pub async fn artist_get(
     state: State<'_, AppState>,
     id: String,
 ) -> Result<ArtistDto, SearchErrorDto> {
-    on_source(&state, move |source| source.artist(&id))
-        .await
-        .map(|page| ArtistDto::from(&page))
+    off_thread(&state, move |s| api::artist(s, &id)).await
 }
 
-/// `YouTube` Music's charts for `country` (an ISO code, `ZZ` for the world; none: the country it picks for the network).
-/// The listener opened them, so not at background priority.
 #[tauri::command]
 pub async fn charts_get(
     state: State<'_, AppState>,
     country: Option<String>,
 ) -> Result<ChartsDto, SearchErrorDto> {
-    on_source(&state, move |source| source.charts(country.as_deref()))
-        .await
-        .map(|charts| ChartsDto::from(&charts))
+    off_thread(&state, move |s| api::charts(s, country.as_deref())).await
 }
 
-/// The songs of a station, to play: an artist's (`RDEM...`), or the radio of a playlist or release (its playlist id).
 #[tauri::command]
 pub async fn station_get(
     state: State<'_, AppState>,
     id: String,
     count: u32,
 ) -> Result<Vec<TrackDto>, SearchErrorDto> {
-    let count = count.clamp(1, 50) as usize;
-    on_source(&state, move |source| source.station(&id, count))
-        .await
-        .map(|tracks| tracks.iter().map(TrackDto::from).collect())
+    off_thread(&state, move |s| api::station(s, &id, count)).await
 }
 
-/// The channel id of the artist called `name` (a song's artist is only text), or nothing when `YouTube` Music's song
-/// results have no artist of that name.
 #[tauri::command]
 pub async fn artist_find(
     state: State<'_, AppState>,
     name: String,
 ) -> Result<Option<String>, SearchErrorDto> {
-    on_source(&state, move |source| source.find_artist(&name)).await
+    off_thread(&state, move |s| api::artist_find(s, &name)).await
 }
 
 #[tauri::command]
 pub fn search_filters(state: State<AppState>) -> Vec<FilterInfoDto> {
-    use pyxee_sources::SearchFilter as F;
-    let supported = state.source.supported_filters();
-    [
-        F::All,
-        F::Songs,
-        F::Videos,
-        F::Albums,
-        F::Artists,
-        F::Playlists,
-    ]
-    .into_iter()
-    .map(|f| FilterInfoDto {
-        filter: f.into(),
-        supported: supported.contains(&f),
-    })
-    .collect()
+    api::search_filters(&state)
 }
 
 // ------------------------------------------------------------------ library
 //
 // These are `#[tauri::command(async)]`: Tauri then runs them on its worker pool instead of the thread that handles the
 // window's messages. They lock the library (SQLite on disk, which can take a while behind an antivirus scan or a busy
-// writer) and a sync command would hold the window's own thread for that long. (Not checked on Windows.)
-
-fn read_library<T>(
-    state: &State<AppState>,
-    f: impl FnOnce(&crate::library_service::LibraryService) -> Result<T, String>,
-) -> Result<T, String> {
-    let lib = state
-        .library
-        .lock()
-        .map_err(|_| "The library is unavailable.".to_string())?;
-    f(&lib)
-}
+// writer) and a sync command would hold the window's own thread for that long.
 
 #[tauri::command(async)]
 pub fn get_library(state: State<AppState>) -> Result<LibrarySnapshotDto, String> {
-    read_library(&state, super::library_service::LibraryService::snapshot)
+    api::library(&state)
 }
 
 #[tauri::command(async)]
-pub fn library_set_liked(app: AppHandle, track: TrackDto, liked: bool) -> Result<(), String> {
-    with_library(&app, |l| l.set_liked(&track, liked, now_ms()))
+pub fn library_set_liked(
+    state: State<AppState>,
+    track: TrackDto,
+    liked: bool,
+) -> Result<(), String> {
+    api::set_liked(&state, &track, liked)
 }
 
-/// Library's Albums: the albums of the saved songs and of the songs on this device (see `albums.rs`).
 #[tauri::command(async)]
-pub fn library_albums(app: AppHandle) -> Result<crate::dto::AlbumsDto, String> {
-    let saved = read_library(
-        &app.state::<AppState>(),
-        super::library_service::LibraryService::saved_songs,
-    )?;
-    let device = app
-        .state::<crate::local_library::LocalLibrary>()
-        .all_tracks();
-    Ok(crate::albums::albums(&saved, &device))
+pub fn liked_get(state: State<AppState>) -> Result<Vec<TrackDto>, String> {
+    api::liked(&state)
 }
 
-/// Library's Artists: the artists of the saved songs and of the songs on this device (see `artists.rs`).
 #[tauri::command(async)]
-pub fn library_artists(app: AppHandle) -> Result<crate::dto::ArtistsDto, String> {
-    let saved = read_library(
-        &app.state::<AppState>(),
-        super::library_service::LibraryService::saved_songs,
-    )?;
-    let device = app
-        .state::<crate::local_library::LocalLibrary>()
-        .all_tracks();
-    Ok(crate::artists::artists(&saved, &device))
+pub fn playlist_create(
+    state: State<AppState>,
+    name: String,
+    tracks: Vec<TrackDto>,
+) -> Result<i64, String> {
+    api::playlist_create(&state, &name, &tracks)
+}
+
+#[tauri::command(async)]
+pub fn playlist_rename(state: State<AppState>, id: i64, name: String) -> Result<(), String> {
+    api::playlist_rename(&state, id, &name)
+}
+
+#[tauri::command(async)]
+pub fn playlist_delete(state: State<AppState>, id: i64) -> Result<PlaylistSnapshotDto, String> {
+    api::playlist_delete(&state, id)
+}
+
+#[tauri::command(async)]
+pub fn playlist_restore(
+    state: State<AppState>,
+    snapshot: PlaylistSnapshotDto,
+) -> Result<(), String> {
+    api::playlist_restore(&state, &snapshot)
+}
+
+#[tauri::command(async)]
+pub fn playlist_add(
+    state: State<AppState>,
+    id: i64,
+    tracks: Vec<TrackDto>,
+) -> Result<AddResultDto, String> {
+    api::playlist_add(&state, id, &tracks)
+}
+
+#[tauri::command(async)]
+pub fn playlist_get(state: State<AppState>, id: i64) -> Result<PlaylistDto, String> {
+    api::playlist(&state, id)
+}
+
+#[tauri::command(async)]
+pub fn playlist_remove_entry(
+    state: State<AppState>,
+    entry_id: i64,
+) -> Result<RemovedEntryDto, String> {
+    api::playlist_remove_entry(&state, entry_id)
+}
+
+#[tauri::command(async)]
+pub fn playlist_restore_entry(
+    state: State<AppState>,
+    removed: RemovedEntryDto,
+) -> Result<i64, String> {
+    api::playlist_restore_entry(&state, &removed)
+}
+
+#[tauri::command(async)]
+pub fn playlist_move_entry(state: State<AppState>, entry_id: i64, to: usize) -> Result<(), String> {
+    api::playlist_move_entry(&state, entry_id, to)
+}
+
+#[tauri::command(async)]
+pub fn history_get(state: State<AppState>, limit: usize) -> Result<Vec<HistoryItemDto>, String> {
+    api::history(&state, limit)
+}
+
+/// Removes the selected entries of a playlist together, in this order; `playlist_restore_entries` undoes it.
+#[tauri::command(async)]
+pub fn playlist_remove_entries(
+    state: State<AppState>,
+    entry_ids: Vec<i64>,
+) -> Result<Vec<RemovedEntryDto>, String> {
+    api::playlist_remove_entries(&state, &entry_ids)
+}
+
+#[tauri::command(async)]
+pub fn playlist_restore_entries(
+    state: State<AppState>,
+    removed: Vec<RemovedEntryDto>,
+) -> Result<Vec<i64>, String> {
+    api::playlist_restore_entries(&state, &removed)
+}
+
+/// Puts a playlist in the order the page sorted it to (or back, for Undo); returns the order it had.
+#[tauri::command(async)]
+pub fn playlist_set_order(
+    state: State<AppState>,
+    id: i64,
+    entry_ids: Vec<i64>,
+) -> Result<Vec<i64>, String> {
+    api::playlist_set_order(&state, id, &entry_ids)
+}
+
+/// Library's Albums: the albums of the saved songs and of the songs on this PC.
+#[tauri::command(async)]
+pub fn library_albums(
+    state: State<AppState>,
+    local: State<crate::local_library::LocalLibrary>,
+) -> Result<crate::dto::AlbumsDto, String> {
+    api::albums(&state, &local.all_tracks())
+}
+
+/// Library's Artists: the artists of the saved songs and of the songs on this PC.
+#[tauri::command(async)]
+pub fn library_artists(
+    state: State<AppState>,
+    local: State<crate::local_library::LocalLibrary>,
+) -> Result<crate::dto::ArtistsDto, String> {
+    api::artists(&state, &local.all_tracks())
 }
 
 /// One album of Library's Albums with its songs; `None` when it is gone (its songs unliked, its folder removed).
 #[tauri::command(async)]
 pub fn library_album(
-    app: AppHandle,
+    state: State<AppState>,
+    local: State<crate::local_library::LocalLibrary>,
     key: String,
 ) -> Result<Option<crate::dto::AlbumPageDto>, String> {
-    let saved = read_library(
-        &app.state::<AppState>(),
-        super::library_service::LibraryService::saved_songs,
-    )?;
-    let device = app
-        .state::<crate::local_library::LocalLibrary>()
-        .all_tracks();
-    Ok(crate::albums::album(&key, &saved, &device))
+    api::album(&state, &key, &local.all_tracks())
 }
 
-/// The playlist that plays a song's album whole (`OLAK5uy_...`), for the song menu's Go to album: read from the album's
-/// page when the song names it (`release_id`, `MPREb_...`), else found with an albums search for `title` by `artist`.
-/// `None` when neither finds it.
+/// The playlist that plays a song's album whole, for the song menu's Go to album (see `api::album_playlist`).
 #[tauri::command]
 pub async fn album_playlist(
     state: State<'_, AppState>,
@@ -357,332 +344,149 @@ pub async fn album_playlist(
     artist: String,
     release_id: Option<String>,
 ) -> Result<Option<String>, SearchErrorDto> {
-    if let Some(id) = release_id {
-        match source_call(&state, move |source| source.release_playlist(&id)).await? {
-            Ok(Some(list)) => return Ok(Some(list)),
-            Ok(None) => log::info!("album: its page names no playlist, searching for it"),
-            // No network, or YouTube asked to slow down: a search would fare no better.
-            Err(
-                e @ (pyxee_sources::SourceError::Offline | pyxee_sources::SourceError::RateLimited),
-            ) => {
-                return Err(SearchErrorDto::from(&e));
-            }
-            Err(e) => log::info!("album: its page could not be read ({e}), searching for it"),
-        }
-    }
-    let query = format!("{} {}", title.trim(), artist.trim());
-    let found = on_source(&state, move |source| {
-        source.search(query.trim(), pyxee_sources::SearchFilter::Albums)
+    off_thread(&state, move |s| {
+        api::album_playlist(s, &title, &artist, release_id.as_deref())
     })
-    .await?;
-    Ok(
-        crate::albums::pick_release(&found, &title, &artist).and_then(|item| {
-            let key = item.key();
-            key.split_once(':')
-                .map(|(_, id)| id.to_string())
-                .filter(|id| !id.is_empty())
-        }),
-    )
-}
-
-#[tauri::command(async)]
-pub fn liked_get(state: State<AppState>) -> Result<Vec<TrackDto>, String> {
-    read_library(&state, super::library_service::LibraryService::liked)
-}
-
-#[tauri::command(async)]
-pub fn playlist_create(app: AppHandle, name: String, tracks: Vec<TrackDto>) -> Result<i64, String> {
-    with_library(&app, |l| l.create_playlist(&name, &tracks, now_ms()))
-}
-
-#[tauri::command(async)]
-pub fn playlist_rename(app: AppHandle, id: i64, name: String) -> Result<(), String> {
-    with_library(&app, |l| l.rename_playlist(id, &name, now_ms()))
-}
-
-#[tauri::command(async)]
-pub fn playlist_delete(app: AppHandle, id: i64) -> Result<PlaylistSnapshotDto, String> {
-    with_library(&app, |l| l.delete_playlist(id))
-}
-
-#[tauri::command(async)]
-pub fn playlist_restore(app: AppHandle, snapshot: PlaylistSnapshotDto) -> Result<(), String> {
-    with_library(&app, |l| l.restore_playlist(&snapshot))
-}
-
-#[tauri::command(async)]
-pub fn playlist_add(
-    app: AppHandle,
-    id: i64,
-    tracks: Vec<TrackDto>,
-) -> Result<AddResultDto, String> {
-    with_library(&app, |l| l.add_to_playlist(id, &tracks, now_ms()))
-}
-
-#[tauri::command(async)]
-pub fn playlist_get(state: State<AppState>, id: i64) -> Result<PlaylistDto, String> {
-    read_library(&state, |l| l.playlist(id))
-}
-
-#[tauri::command(async)]
-pub fn playlist_remove_entry(app: AppHandle, entry_id: i64) -> Result<RemovedEntryDto, String> {
-    with_library(&app, |l| l.remove_entry(entry_id, now_ms()))
-}
-
-#[tauri::command(async)]
-pub fn playlist_restore_entry(app: AppHandle, removed: RemovedEntryDto) -> Result<i64, String> {
-    with_library(&app, |l| l.restore_entry(&removed, now_ms()))
-}
-
-/// Removes the selected entries of a playlist together, in this order; `playlist_restore_entries` undoes it.
-#[tauri::command(async)]
-pub fn playlist_remove_entries(
-    app: AppHandle,
-    entry_ids: Vec<i64>,
-) -> Result<Vec<RemovedEntryDto>, String> {
-    with_library(&app, |l| l.remove_entries(&entry_ids, now_ms()))
-}
-
-#[tauri::command(async)]
-pub fn playlist_restore_entries(
-    app: AppHandle,
-    removed: Vec<RemovedEntryDto>,
-) -> Result<Vec<i64>, String> {
-    with_library(&app, |l| l.restore_entries(&removed, now_ms()))
-}
-
-#[tauri::command(async)]
-pub fn playlist_move_entry(app: AppHandle, entry_id: i64, to: usize) -> Result<(), String> {
-    with_library(&app, |l| l.move_entry(entry_id, to, now_ms()))
-}
-
-/// Puts a playlist in the order the page sorted it to (or back, for Undo); returns the order it had.
-#[tauri::command(async)]
-pub fn playlist_set_order(
-    app: AppHandle,
-    id: i64,
-    entry_ids: Vec<i64>,
-) -> Result<Vec<i64>, String> {
-    with_library(&app, |l| l.set_playlist_order(id, &entry_ids, now_ms()))
-}
-
-#[tauri::command(async)]
-pub fn history_get(state: State<AppState>, limit: usize) -> Result<Vec<HistoryItemDto>, String> {
-    read_library(&state, |l| l.history(limit))
-}
-
-/// The event that tells the window how far Refresh covers is (an `ProgressDto`: songs checked of all).
-pub const COVER_PROGRESS_EVENT: &str = "cover-progress";
-
-/// Gives every saved `YouTube` song the cover of its song version, the artist's own release (see `crate::covers`), and
-/// the same cover to the songs in the queue. One song at a time; it stops early if `YouTube` Music asks Pyxee to slow
-/// down or the network is gone.
-#[tauri::command(async)]
-pub fn library_refresh_covers(app: AppHandle) -> Result<crate::dto::CoverRefreshDto, String> {
-    let state = app.state::<AppState>();
-    let songs = state
-        .library
-        .lock()
-        .map_err(|_| "The library is unavailable.".to_string())?
-        .youtube_songs()?;
-    let source = std::sync::Arc::clone(&state.source);
-    let done = crate::covers::refresh(
-        &*source,
-        &songs,
-        crate::covers::PAUSE,
-        |key, cover| {
-            state
-                .library
-                .lock()
-                .ok()
-                .and_then(|mut l| l.set_cover(key, cover).ok())
-                .unwrap_or(false)
-        },
-        |key, album| {
-            state
-                .library
-                .lock()
-                .ok()
-                .and_then(|mut l| l.set_album(key, album).ok())
-                .unwrap_or(false)
-        },
-        |done, total| {
-            let dto = crate::dto::ProgressDto { done, total };
-            if let Err(e) = crate::shell::emit_noted(&app, COVER_PROGRESS_EVENT, dto) {
-                log::warn!("could not send the cover refresh progress: {e}");
-            }
-        },
-    );
-    log::info!(
-        "covers refreshed: {} covers and {} albums of {} saved songs changed{}",
-        done.updated.len(),
-        done.albums.len(),
-        done.checked,
-        done.stopped
-            .as_deref()
-            .map_or_default(|s| format!(", stopped: {s}"))
-    );
-    if !done.albums.is_empty() && done.updated.is_empty() {
-        crate::state::emit_library(&app);
-    }
-    if !done.updated.is_empty() {
-        crate::state::emit_library(&app);
-        let covers: std::collections::HashMap<&str, &str> = done
-            .updated
-            .iter()
-            .map(|(k, c)| (k.as_str(), c.as_str()))
-            .collect();
-        publish(&app, |p| {
-            let changed: Vec<(pyxee_core::EntryId, pyxee_core::Track)> = p
-                .queue()
-                .entries()
-                .iter()
-                .filter_map(|e| {
-                    let cover = covers.get(e.track.key.as_str())?;
-                    let mut t = e.track.clone();
-                    t.thumbnail = Some((*cover).to_string());
-                    Some((e.id, t))
-                })
-                .collect();
-            changed
-                .into_iter()
-                .flat_map(|(id, t)| {
-                    p.engine(pyxee_core::EngineEvent::TrackDetails {
-                        id,
-                        details: pyxee_core::TrackDetails {
-                            version: Some(t),
-                            ..pyxee_core::TrackDetails::default()
-                        },
-                    })
-                })
-                .collect()
-        });
-    }
-    Ok(crate::dto::CoverRefreshDto {
-        checked: u32::try_from(done.checked).unwrap_or(u32::MAX),
-        updated: u32::try_from(done.updated.len()).unwrap_or(u32::MAX),
-        albums: u32::try_from(done.albums.len()).unwrap_or(u32::MAX),
-        stopped: done.stopped,
-    })
-}
-
-#[tauri::command(async)]
-pub fn history_clear(app: AppHandle) -> Result<Vec<HistoryItemDto>, String> {
-    with_library(&app, super::library_service::LibraryService::clear_history)
-}
-
-#[tauri::command(async)]
-pub fn history_remove(app: AppHandle, key: String) -> Result<Vec<HistoryItemDto>, String> {
-    with_library(&app, |l| l.remove_from_history(&key))
-}
-
-#[tauri::command(async)]
-pub fn history_restore(app: AppHandle, items: Vec<HistoryItemDto>) -> Result<(), String> {
-    with_library(&app, |l| l.restore_history(&items))
+    .await
 }
 
 /// Saves an album or playlist of `YouTube` Music to the library (now); true when it was not saved already.
 #[tauri::command(async)]
 pub fn release_save(
-    app: AppHandle,
+    state: State<AppState>,
     id: String,
     title: String,
     artist: String,
     subtitle: String,
     thumbnail: Option<String>,
 ) -> Result<bool, String> {
-    let r = SavedReleaseDto {
-        id,
-        title,
-        artist,
-        subtitle,
-        thumbnail,
-        saved_at: now_ms(),
-    };
-    with_library(&app, |l| l.save_release(&r))
+    api::release_save(&state, id, title, artist, subtitle, thumbnail)
 }
 
 /// Takes a saved release out of the library; hands it back for Undo (`release_restore`).
 #[tauri::command(async)]
-pub fn release_forget(app: AppHandle, id: String) -> Result<Option<SavedReleaseDto>, String> {
-    with_library(&app, |l| l.forget_release(&id))
+pub fn release_forget(
+    state: State<AppState>,
+    id: String,
+) -> Result<Option<crate::dto::SavedReleaseDto>, String> {
+    api::release_forget(&state, &id)
 }
 
 /// Undo of `release_forget`: the release as it was, saved when it was.
 #[tauri::command(async)]
-pub fn release_restore(app: AppHandle, release: SavedReleaseDto) -> Result<bool, String> {
-    with_library(&app, |l| l.save_release(&release))
+pub fn release_restore(
+    state: State<AppState>,
+    release: crate::dto::SavedReleaseDto,
+) -> Result<bool, String> {
+    api::release_restore(&state, &release)
 }
 
 /// "Your year in music": the history between the first and last of `bounds`, with plays and time per stretch.
 #[tauri::command(async)]
-pub fn review_get(state: State<AppState>, bounds: Vec<i64>) -> Result<ReviewDto, String> {
-    read_library(&state, |l| l.review(&bounds))
+pub fn review_get(
+    state: State<AppState>,
+    bounds: Vec<i64>,
+) -> Result<crate::dto::ReviewDto, String> {
+    api::review(&state, &bounds)
 }
 
 /// Library's lists made from the listener's own listening (most played, recently added, ...).
 #[tauri::command(async)]
-pub fn smart_lists_get(state: State<AppState>) -> Result<Vec<SmartListDto>, String> {
-    read_library(&state, |l| l.smart_lists(now_ms()))
+pub fn smart_lists_get(state: State<AppState>) -> Result<Vec<crate::dto::SmartListDto>, String> {
+    api::smart_lists(&state)
+}
+
+/// The lists kept offline and how many of their songs are on this PC.
+#[tauri::command(async)]
+pub fn offline_get(state: State<AppState>) -> crate::dto::OfflineDto {
+    api::offline(&state)
+}
+
+/// Starts (`keep`) or stops keeping `list` (`liked` or `playlist:<id>`) offline.
+#[tauri::command(async)]
+pub fn offline_keep(
+    state: State<AppState>,
+    list: String,
+    keep: bool,
+) -> Result<crate::dto::OfflineDto, String> {
+    api::offline_keep(&state, &list, keep)
+}
+
+#[tauri::command(async)]
+pub fn library_refresh_covers(
+    state: State<AppState>,
+) -> Result<crate::dto::CoverRefreshDto, String> {
+    api::refresh_covers(&state)
+}
+
+#[tauri::command(async)]
+pub fn history_clear(state: State<AppState>) -> Result<u64, String> {
+    let token = pyxee_runtime::state::with_library(
+        &state,
+        pyxee_runtime::library_service::LibraryService::park_history,
+    )?;
+    let weak = std::sync::Arc::downgrade(&state);
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(60));
+        if let Some(state) = weak.upgrade()
+            && let Ok(mut lib) = state.library.lock()
+            && let Err(e) = lib.discard_parked(token)
+        {
+            log::warn!("could not discard history Undo: {e}");
+        }
+    });
+    Ok(token)
+}
+
+#[tauri::command(async)]
+pub fn history_undo_clear(state: State<AppState>, token: u64) -> Result<(), String> {
+    pyxee_runtime::state::with_library(&state, |lib| lib.undo_history_clear(token))
+}
+
+#[tauri::command(async)]
+pub fn history_remove(state: State<AppState>, key: String) -> Result<Vec<HistoryItemDto>, String> {
+    api::history_remove(&state, &key)
+}
+
+#[tauri::command(async)]
+pub fn history_restore(state: State<AppState>, items: Vec<HistoryItemDto>) -> Result<(), String> {
+    api::history_restore(&state, &items)
 }
 
 #[tauri::command(async)]
 pub fn home_get(state: State<AppState>) -> Result<HomeDto, String> {
-    read_library(&state, |l| l.home(now_ms()))
+    api::home(&state)
 }
 
-/// Output volume, 0-100. Takes effect within the next audio buffer, ramped so it never clicks.
 #[tauri::command]
 pub fn set_volume(state: State<AppState>, percent: u8) {
-    state.volume.set_percent(percent);
+    api::set_volume(&state, percent);
 }
 
-/// Turns volume levelling on or off. What is playing follows at once.
 #[tauri::command]
 pub fn set_leveling(state: State<AppState>, on: bool) {
-    state.leveling.set(on);
+    api::set_leveling(&state, on);
 }
 
-/// The loudness (LUFS) levelling brings songs to. What is playing follows at once.
 #[tauri::command]
 pub fn set_level_target(state: State<AppState>, lufs: f64) {
-    state.leveling.set_target(lufs);
+    api::set_level_target(&state, lufs);
 }
 
-/// Lets Pyxee run a yt-dlp that is found (on) or never starts one (off, the default). Read before every run, so a
-/// change applies to the next search or song without a restart. Desktop only: Android cannot run yt-dlp.
-#[cfg(desktop)]
+/// Desktop only in practice: Android cannot run yt-dlp.
 #[tauri::command]
 pub fn set_ytdlp(state: State<AppState>, on: bool) {
-    state.ytdlp.set(on);
+    api::set_ytdlp(&state, on);
 }
 
-/// How many seconds one song fades into the next, 0 (off) to 12. Only songs that follow each other by themselves fade;
-/// a skip, a seek or a stop is always instant. Takes effect from the next song change.
 #[tauri::command]
 pub fn set_crossfade(state: State<AppState>, seconds: u8) {
-    state.crossfade.set_secs(seconds);
+    api::set_crossfade(&state, seconds);
 }
 
-/// Whether automix chooses how each measured pair of songs goes into the next (a gapless join, a beat-matched mix or an
-/// outro mix; see `pyxee_audio::automix`). A pair that is not measured yet uses the crossfade. Read each time the
-/// producer fills its buffer, so it applies from the next song change.
 #[tauri::command]
 pub fn set_automix(state: State<AppState>, on: bool) {
-    state.crossfade.set_automix(on);
-}
-
-/// Whether the next song is downloaded and songs are measured ahead of time on a metered connection too (Settings >
-/// Phone; off by default). Unmetered connections are not affected.
-#[tauri::command]
-pub fn set_fetch_ahead_on_metered(
-    state: State<AppState>,
-    offline: State<std::sync::Arc<crate::offline::Offline>>,
-    on: bool,
-) {
-    state.fetch_ahead.set_on_metered(on);
-    // The lists kept offline may download now, or must wait.
-    offline.poke();
+    api::set_automix(&state, on);
 }
 
 /// Whether the app was started with `PYXEE_PERF=1` (the window then reports what it does; see `perf_log`).
@@ -774,17 +578,17 @@ pub fn get_log_info(state: State<AppState>) -> LogInfoDto {
     }
 }
 
-#[cfg(desktop)]
 #[tauri::command]
 pub fn open_log_folder(state: State<AppState>) -> Result<(), String> {
     if !state.log.enabled {
         return Err("Logging is off, so there is no log folder.".into());
     }
-    crate::logging::open_folder(&state.log.dir)
+    let dir = &state.log.dir;
+    std::fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+    crate::opener::open_folder(dir)
 }
 
 /// Opens the releases page of Pyxee in the default browser (the page's own links do not leave the app window).
-#[cfg(desktop)]
 #[tauri::command]
 pub fn open_release_page() -> Result<(), String> {
     crate::opener::open_url(crate::opener::RELEASES_URL)
@@ -792,7 +596,6 @@ pub fn open_release_page() -> Result<(), String> {
 
 /// Makes the native window (title bar, Mica backdrop) follow the theme the user picked, not only the
 /// Windows setting. `None` follows the system again.
-#[cfg(desktop)]
 #[tauri::command]
 pub fn set_window_theme(window: tauri::WebviewWindow, theme: Option<String>) -> Result<(), String> {
     window
@@ -800,39 +603,8 @@ pub fn set_window_theme(window: tauri::WebviewWindow, theme: Option<String>) -> 
         .map_err(|e| e.to_string())
 }
 
-/// On Android the page draws under the status and navigation bars, so their icons must be dark on a light page and
-/// light on a dark one. `None` follows the system's dark theme setting again.
-#[cfg(mobile)]
-#[tauri::command]
-pub async fn set_window_theme(app: AppHandle, theme: Option<String>) -> Result<(), String> {
-    let dark = parse_window_theme(theme.as_deref())?.map(|t| t == tauri::Theme::Dark);
-    // The Kotlin side runs on the main thread; this waits for it, so it must not be on the main thread itself.
-    tauri::async_runtime::spawn_blocking(move || crate::shell::android::set_bars(&app, dark))
-        .await
-        .map_err(|e| e.to_string())?
-}
-
-/// Whether the page takes the system's Back gesture (see `shell::android::set_back`).
-#[cfg(mobile)]
-#[tauri::command]
-pub async fn set_back_enabled(enabled: bool) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || crate::shell::android::set_back(enabled))
-        .await
-        .map_err(|e| e.to_string())?
-}
-
-/// A short vibration for a gesture that has taken effect (see `shell::android::haptic`).
-#[cfg(mobile)]
-#[tauri::command]
-pub async fn haptic(kind: crate::shell::android::Haptic) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || crate::shell::android::haptic(kind))
-        .await
-        .map_err(|e| e.to_string())?
-}
-
 /// Colours the window's border (and the Windows title bar and its text) like the cover-tinted theme: `#rrggbb`
 /// values, or `None` to give a part back to the system.
-#[cfg(desktop)]
 #[tauri::command]
 pub fn set_window_tint(
     window: tauri::WebviewWindow,

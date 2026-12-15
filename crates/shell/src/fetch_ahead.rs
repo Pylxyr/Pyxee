@@ -24,6 +24,14 @@ impl FetchAhead {
         Self::default()
     }
 
+    /// Android must receive a network report before assuming that data is free.
+    #[must_use]
+    pub fn for_platform(android: bool) -> Self {
+        let policy = Self::new();
+        policy.set_metered(android);
+        policy
+    }
+
     /// Whether downloading and measuring ahead may happen now.
     #[must_use]
     pub fn allowed(&self) -> bool {
@@ -63,10 +71,7 @@ mod tests {
     #[test]
     fn ahead_is_allowed_unless_metered_and_not_allowed_there() {
         let f = FetchAhead::new();
-        assert!(
-            f.allowed(),
-            "the desktop, and a phone before its first report"
-        );
+        assert!(f.allowed(), "the desktop");
         f.set_metered(true);
         assert!(!f.allowed(), "off on metered connections by default");
         f.set_on_metered(true);
@@ -74,6 +79,18 @@ mod tests {
         f.set_on_metered(false);
         f.set_metered(false);
         assert!(f.allowed(), "Wi-Fi again");
+    }
+
+    #[test]
+    fn phones_wait_for_the_first_report_unless_opted_in() {
+        let phone = FetchAhead::for_platform(true);
+        assert!(!phone.allowed());
+        phone.set_on_metered(true);
+        assert!(phone.allowed());
+        phone.set_on_metered(false);
+        phone.set_metered(false);
+        assert!(phone.allowed());
+        assert!(FetchAhead::for_platform(false).allowed());
     }
 
     #[test]

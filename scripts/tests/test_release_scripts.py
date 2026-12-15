@@ -60,6 +60,31 @@ class NextVersion(unittest.TestCase):
         self.assertEqual(len(versions), 1, versions)
 
 
+class AndroidVersionCode(unittest.TestCase):
+    def test_a_final_release_beats_its_candidates_and_the_next_candidate_beats_it(self):
+        codes = [bv.android_version_code(v) for v in ("0.9.7-rc1", "0.9.7-rc2", "0.9.7", "0.9.8-rc1", "0.10.0-rc1", "1.0.0-rc1", "1.0.0")]
+        self.assertEqual(codes, sorted(codes))
+        self.assertEqual(len(set(codes)), len(codes))
+
+    def test_known_values(self):
+        self.assertEqual(bv.android_version_code("0.9.7-rc1"), 90701)
+        self.assertEqual(bv.android_version_code("0.9.7"), 90799)
+        self.assertEqual(bv.android_version_code("1.2.3"), 1020399)
+
+    def test_versions_without_an_order_are_refused(self):
+        for bad in ("1.2.3-beta.2", "1.2.3-rc0", "1.2.3-rc99", "1.2.3-rc", "1.0", "0.100.0", "0.0.100", "2001.0.0"):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                bv.android_version_code(bad)
+
+    def test_the_committed_file_matches_the_workspace_version(self):
+        if not bv.ANDROID_VERSION.exists():
+            self.skipTest("no Android app in this checkout")
+        props = bv._android_properties()
+        workspace = bv.read_versions()["Cargo.toml [workspace.package]"]
+        self.assertEqual(props["versionName"], workspace)
+        self.assertEqual(props["versionCode"], str(bv.android_version_code(workspace)))
+
+
 class PkgverRegex(unittest.TestCase):
     PKGBUILD = "# Maintainer: x\npkgname=pyxee\npkgver=0.5.0\npkgrel=1\n"
 

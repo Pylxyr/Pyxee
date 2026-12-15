@@ -3352,18 +3352,16 @@ dependencies = [
  "base64 0.23.1",
  "discord-rich-presence",
  "getrandom 0.4.3",
- "jni 0.22.4",
  "log",
  "md-5",
- "ndk-context",
  "pyxee-audio",
  "pyxee-core",
  "pyxee-library",
  "pyxee-lyrics",
  "pyxee-net",
+ "pyxee-runtime",
  "pyxee-shell",
  "pyxee-sources",
- "rustls-platform-verifier",
  "serde",
  "serde_json",
  "sha2",
@@ -3408,6 +3406,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "pyxee-ffi"
+version = "0.9.7-rc1"
+dependencies = [
+ "jni 0.22.4",
+ "log",
+ "ndk-context",
+ "pyxee-runtime",
+ "pyxee-shell",
+ "pyxee-sources",
+ "rustls-platform-verifier",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "pyxee-library"
 version = "0.9.7-rc1"
 dependencies = [
@@ -3435,6 +3448,23 @@ version = "0.9.7-rc1"
 dependencies = [
  "log",
  "ureq",
+]
+
+[[package]]
+name = "pyxee-runtime"
+version = "0.9.7-rc1"
+dependencies = [
+ "log",
+ "pyxee-audio",
+ "pyxee-core",
+ "pyxee-library",
+ "pyxee-lyrics",
+ "pyxee-shell",
+ "pyxee-sources",
+ "serde",
+ "serde_json",
+ "sha2",
+ "ts-rs",
 ]
 
 [[package]]
@@ -3474,6 +3504,8 @@ dependencies = [
  "pyxee-audio",
  "pyxee-sources",
  "ringbuf",
+ "serde_json",
+ "ureq",
 ]
 
 [[package]]
@@ -6038,9 +6070,11 @@ name = "xtask"
 version = "0.9.7-rc1"
 dependencies = [
  "pyxee-net",
+ "quote",
  "ring",
  "serde_json",
  "sha2",
+ "syn 2.0.119",
  "ureq",
  "zip",
 ]

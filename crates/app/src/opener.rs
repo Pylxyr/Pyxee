@@ -1,17 +1,13 @@
-//! Starts the system's own programs: the file manager for a folder, the default browser for an address. On Android
-//! the browser is asked for through an intent (`shell::android::open_url`); there is no file manager to show a folder.
+//! Starts the system's own programs: the file manager for a folder, the default browser for an address.
 
-#[cfg(desktop)]
 use std::process::{Command, Stdio};
 
 /// What the "Open release page" button opens. A fixed address, so the page can never ask for another one.
-#[cfg(desktop)]
 pub const RELEASES_URL: &str = "https://github.com/Pylxyr/Pyxee/releases/latest";
 
 /// Starts the program without waiting for it, and reaps it when it ends: a child that is never waited for stays in the
 /// process table as a zombie until Pyxee quits (`xdg-open` ends within moments, so every use would leave one).
 /// Its output is dropped so a chatty `xdg-open` cannot write into the terminal Pyxee was started from.
-#[cfg(desktop)]
 pub fn spawn_reaped(mut command: Command) -> std::io::Result<()> {
     command
         .stdin(Stdio::null())
@@ -25,7 +21,6 @@ pub fn spawn_reaped(mut command: Command) -> std::io::Result<()> {
 }
 
 /// Opens the folder in the system file manager.
-#[cfg(desktop)]
 pub fn open_folder(dir: &std::path::Path) -> Result<(), String> {
     let program = if cfg!(windows) {
         "explorer"
@@ -44,7 +39,6 @@ pub fn open_folder(dir: &std::path::Path) -> Result<(), String> {
 ///
 /// Only a plain `https://` address is opened: the handlers also run programs and open files and network paths, so
 /// nothing else may reach them, whoever made the address.
-#[cfg(desktop)]
 pub fn open_url(url: &str) -> Result<(), String> {
     if !is_web_address(url) {
         return Err("Pyxee only opens web addresses.".into());
@@ -58,15 +52,6 @@ pub fn open_url(url: &str) -> Result<(), String> {
     };
     command.arg(url);
     spawn_reaped(command).map_err(|e| format!("could not start the browser: {e}"))
-}
-
-/// Opens the address in the browser the listener chose on the phone.
-#[cfg(mobile)]
-pub fn open_url(url: &str) -> Result<(), String> {
-    if !is_web_address(url) {
-        return Err("Pyxee only opens web addresses.".into());
-    }
-    crate::shell::android::open_url(url)
 }
 
 /// Whether `url` is a plain `https://` address: a host made of letters, digits, `.` and `-`, and no spaces, quotes or

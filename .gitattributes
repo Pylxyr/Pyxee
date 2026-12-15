@@ -4,3 +4,6 @@ ui/src/lib/bindings/*.ts text eol=lf
 
 # Shell scripts run under bash (MSYS2 on Windows too): CRLF breaks them (\r: command not found).
 *.sh text eol=lf
+# The Gradle wrapper script runs in sh on Linux CI: it must keep LF line ends on every checkout.
+android/gradlew text eol=lf
+*.jar binary

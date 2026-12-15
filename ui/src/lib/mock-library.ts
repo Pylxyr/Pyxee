@@ -73,11 +73,6 @@ function sameRecording(a: TrackDto, b: TrackDto): boolean {
  * `pyxee-library`: names are trimmed and limited, adding skips songs already present, delete / remove /
  * clear return what is needed to undo them. Rust is the source of truth; keep this in step with it.
  */
-/** The system the mock plays (`?os=android` in the address previews the phone). */
-function mockOs(): string {
-  return typeof location !== 'undefined' ? (new URLSearchParams(location.search).get('os') ?? 'windows') : 'windows';
-}
-
 export class MockLibrary implements LibraryBackend {
   #liked: TrackDto[] = [];
   #playlists: Pl[] = [];
@@ -90,9 +85,6 @@ export class MockLibrary implements LibraryBackend {
   #listeners = new Set<(s: LibrarySnapshotDto) => void>();
   #now = () => Date.now();
   #localFolders: string[] = [];
-  /** Android (`?os=android`): whether the phone's music may be read, and the files added from the picker. */
-  #musicAccess: string | null = mockOs() === 'android' ? 'prompt' : null;
-  #picked: string[] = [];
   #localRevision = 1;
   #localListeners = new Set<(s: LocalLibraryDto) => void>();
 
@@ -103,13 +95,13 @@ export class MockLibrary implements LibraryBackend {
       trackCount: this.#hasLocal() ? MOCK_LOCAL.length : 0,
       scanning: false,
       unreachable: [],
-      picked: [...this.#picked],
-      musicAccess: this.#musicAccess,
+      picked: [],
+      musicAccess: null,
     };
   }
 
   #hasLocal(): boolean {
-    return this.#localFolders.length > 0 || this.#musicAccess === 'granted' || this.#picked.length > 0;
+    return this.#localFolders.length > 0;
   }
 
   #localChanged(): LocalLibraryDto {
@@ -252,18 +244,6 @@ export class MockLibrary implements LibraryBackend {
     return this.#localChanged();
   }
   async localRescan() { return this.#localChanged(); }
-  async localAllowMusic() {
-    this.#musicAccess = 'granted';
-    return this.#localChanged();
-  }
-  async localAddFiles() {
-    this.#picked.push(`content://com.android.externalstorage.documents/document/primary%3ADownload%2Fsong-${this.#picked.length + 1}.mp3`);
-    return this.#localChanged();
-  }
-  async localRemoveFile(path: string) {
-    this.#picked = this.#picked.filter((p) => p !== path);
-    return this.#localChanged();
-  }
 
   #cache: AudioCacheDto = { songs: 12, usedMb: 58, limitMb: 1024 };
   async audioCacheGet() { return { ...this.#cache }; }
@@ -449,11 +429,20 @@ export class MockLibrary implements LibraryBackend {
     return releaseId?.startsWith('MPREb_') ? `OLAK5uy_${releaseId.slice(6)}` : null;
   }
   async historyGet(limit: number) { return clone(this.#history.slice(0, limit)); }
+  #undoToken = 0;
+  #cleared: HistoryItemDto[] | null = null;
+  async historyUndoClear(token: number) {
+    if (token !== this.#undoToken || !this.#cleared) throw new Error('History Undo has expired.');
+    const items = this.#cleared;
+    this.#cleared = null;
+    await this.historyRestore(items);
+  }
   async historyClear() {
     const all = this.#history;
     this.#history = [];
     this.#changed();
-    return clone(all);
+    this.#cleared = all;
+    return ++this.#undoToken;
   }
   async historyRemove(key: string) {
     const removed = this.#history.filter((h) => h.track.key === key);

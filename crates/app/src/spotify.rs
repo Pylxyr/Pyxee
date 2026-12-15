@@ -23,7 +23,6 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager, Url};
@@ -686,36 +685,55 @@ pub fn playlist_dto(p: &Playlist) -> SpotifyPlaylistDto {
 /// system without one it lives only here, until Pyxee quits.
 #[derive(Default)]
 pub struct SpotifyState {
-    client: Mutex<Option<Client>>,
-    /// The refresh token where there is no vault.
-    memory: Mutex<Option<String>>,
-    /// A sign-in is waiting for the browser.
-    signing_in: AtomicBool,
+    account: Mutex<Account>,
+    // Serialize refreshes without making disconnect wait for a network request.
+    requests: Mutex<()>,
+}
+
+#[derive(Default)]
+struct Account {
+    generation: u64,
+    client: Option<Client>,
+    memory: Option<String>,
+    signing_in: bool,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-impl SpotifyState {
+impl Account {
     fn saved_refresh(&self) -> Option<String> {
-        vault::load(VAULT_TARGET).or_else(|| lock(&self.memory).clone())
+        self.memory.clone().or_else(|| vault::load(VAULT_TARGET))
     }
 
-    fn save_refresh(&self, token: String) {
-        if vault::store(VAULT_TARGET, &token).is_err() {
-            *lock(&self.memory) = Some(token);
+    fn check(&self, generation: u64) -> Result<(), String> {
+        if self.generation != generation {
+            return Err("The Spotify connection changed. Try again.".into());
         }
+        Ok(())
     }
 
-    fn forget(&self) {
-        vault::forget(VAULT_TARGET);
-        *lock(&self.memory) = None;
-        *lock(&self.client) = None;
+    fn commit(&mut self, generation: u64, mut client: Client) -> Result<(), String> {
+        self.check(generation)?;
+        if let Some(token) = client.take_new_refresh() {
+            self.memory = vault::store(VAULT_TARGET, &token).err().map(|_| token);
+        }
+        self.client = Some(client);
+        Ok(())
     }
 
-    fn connected(&self) -> bool {
-        lock(&self.client).is_some() || self.saved_refresh().is_some()
+    fn forget_with(&mut self, delete: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
+        self.generation += 1;
+        self.signing_in = false;
+        delete()?;
+        self.memory = None;
+        self.client = None;
+        Ok(())
+    }
+
+    fn forget(&mut self) -> Result<(), String> {
+        self.forget_with(|| vault::forget(VAULT_TARGET))
     }
 }
 
@@ -726,12 +744,14 @@ fn saved_client_id(app: &AppHandle) -> Option<String> {
 
 fn status(app: &AppHandle) -> SpotifyStatusDto {
     let state = app.state::<SpotifyState>();
+    let account = lock(&state.account);
     let client_id = saved_client_id(app);
     SpotifyStatusDto {
-        connected: client_id.is_some() && state.connected(),
+        connected: client_id.is_some()
+            && (account.client.is_some() || account.saved_refresh().is_some()),
         client_id,
-        signing_in: state.signing_in.load(Ordering::SeqCst),
-        kept: cfg!(windows),
+        signing_in: account.signing_in,
+        kept: cfg!(windows) && account.memory.is_none(),
     }
 }
 
@@ -753,19 +773,23 @@ pub async fn spotify_connect(
         "A client id is the 32 letters and digits that Spotify's developer dashboard shows for your app.",
     )?;
     let state = app.state::<SpotifyState>();
-    if state.signing_in.swap(true, Ordering::SeqCst) {
-        return Err(
-            "Pyxee is already waiting for you to sign in to Spotify in the browser.".into(),
-        );
-    }
-    if saved_client_id(&app).as_deref() != Some(id.as_str()) {
-        state.forget();
-        let shell = app.state::<ShellState>();
-        if let Ok(mut s) = shell.settings.lock() {
-            s.spotify_client_id = Some(id.clone());
+    let generation = {
+        let mut account = lock(&state.account);
+        if account.signing_in {
+            return Err(
+                "Pyxee is already waiting for you to sign in to Spotify in the browser.".into(),
+            );
         }
-        shell.save_settings();
-    }
+        if saved_client_id(&app).as_deref() != Some(id.as_str()) {
+            account.forget()?;
+            let shell = app.state::<ShellState>();
+            lock(&shell.settings).spotify_client_id = Some(id.clone());
+            shell.save_settings();
+        }
+        account.generation += 1;
+        account.signing_in = true;
+        account.generation
+    };
     let signed = tauri::async_runtime::spawn_blocking(move || {
         Client::sign_in(
             Endpoints::default(),
@@ -776,13 +800,13 @@ pub async fn spotify_connect(
     })
     .await
     .map_err(|e| e.to_string());
-    let state = app.state::<SpotifyState>();
-    state.signing_in.store(false, Ordering::SeqCst);
-    let mut client = signed??;
-    if let Some(token) = client.take_new_refresh() {
-        state.save_refresh(token);
+    {
+        let mut account = lock(&state.account);
+        account.check(generation)?;
+        account.signing_in = false;
+        account.commit(generation, signed??)?;
+        account.generation += 1;
     }
-    *lock(&state.client) = Some(client);
     log::info!("spotify: signed in");
     Ok(status(&app))
 }
@@ -790,10 +814,10 @@ pub async fn spotify_connect(
 /// Forgets the sign-in (the client id stays, so connecting again is one click).
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value)] // Tauri hands commands their handle by value
-pub fn spotify_disconnect(app: AppHandle) -> SpotifyStatusDto {
-    app.state::<SpotifyState>().forget();
+pub fn spotify_disconnect(app: AppHandle) -> Result<SpotifyStatusDto, String> {
+    lock(&app.state::<SpotifyState>().account).forget()?;
     log::info!("spotify: signed out");
-    status(&app)
+    Ok(status(&app))
 }
 
 /// Runs `f` with the sign-in, on a worker thread: the one in memory, else the one kept from before. A sign-in Spotify
@@ -802,34 +826,51 @@ async fn with_client<T: Send + 'static>(
     app: &AppHandle,
     f: impl FnOnce(&mut Client) -> Result<T, ApiError> + Send + 'static,
 ) -> Result<T, String> {
+    let generation = lock(&app.state::<SpotifyState>().account).generation;
     let handle = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let state = handle.state::<SpotifyState>();
-        let mut slot = lock(&state.client);
-        if slot.is_none() {
-            let (Some(id), Some(refresh)) = (saved_client_id(&handle), state.saved_refresh())
-            else {
-                return Err("Connect Spotify first, in Settings > Connections.".to_string());
-            };
-            match Client::resume(Endpoints::default(), &id, &refresh) {
-                Ok(c) => *slot = Some(c),
-                Err(e) => {
-                    drop(slot);
-                    if e == ApiError::SignedOut {
-                        state.forget();
-                    }
-                    return Err(e.to_string());
-                }
+        let _request = lock(&state.requests);
+        let (client, credentials) = {
+            let mut account = lock(&state.account);
+            account.check(generation)?;
+            if account.signing_in {
+                return Err("Finish signing in to Spotify first.".into());
             }
-        }
-        let client = slot.as_mut().ok_or("Connect Spotify first.")?;
-        let result = f(client);
-        if let Some(token) = client.take_new_refresh() {
-            state.save_refresh(token);
-        }
-        drop(slot);
+            let client = account.client.take();
+            let credentials = if client.is_none() {
+                saved_client_id(&handle).zip(account.saved_refresh())
+            } else {
+                None
+            };
+            (client, credentials)
+        };
+        let resumed = if let Some(client) = client {
+            Ok(client)
+        } else {
+            let (id, refresh) =
+                credentials.ok_or("Connect Spotify first, in Settings > Connections.")?;
+            Client::resume(Endpoints::default(), &id, &refresh)
+        };
+        let mut client = match resumed {
+            Ok(c) => c,
+            Err(e) => {
+                let mut account = lock(&state.account);
+                account.check(generation)?;
+                if e == ApiError::SignedOut {
+                    account.forget()?;
+                }
+                return Err(e.to_string());
+            }
+        };
+        lock(&state.account).check(generation)?;
+        let result = f(&mut client);
+        let mut account = lock(&state.account);
+        account.check(generation)?;
         if result.as_ref().err() == Some(&ApiError::SignedOut) {
-            state.forget();
+            account.forget()?;
+        } else {
+            account.commit(generation, client)?;
         }
         result.map_err(|e| e.to_string())
     })
@@ -1058,6 +1099,26 @@ mod tests {
             }
         });
         (root, rx)
+    }
+
+    #[test]
+    fn disconnect_invalidates_pending_clients_even_when_deletion_must_be_retried() {
+        for signing_in in [false, true] {
+            let mut a = Account {
+                signing_in,
+                memory: Some("old".into()),
+                ..Account::default()
+            };
+            let old = a.generation;
+            assert!(a.forget_with(|| Err("locked".into())).is_err());
+            assert_eq!(a.memory.as_deref(), Some("old"));
+            assert!(!a.signing_in);
+            assert!(a.commit(old, client("unused", 1)).is_err());
+            let retry = a.generation;
+            a.forget_with(|| Ok(())).unwrap();
+            assert!(a.commit(retry, client("unused", 1)).is_err());
+            assert!(a.client.is_none() && a.memory.is_none());
+        }
     }
 
     fn client(root: &str, access_for: u64) -> Client {

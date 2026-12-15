@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Main, flyout and mini player windows: core events and commands, dragging the window by its handle, and notifications. Desktop only (android.json is the Android app's).",
+  "description": "Main, flyout and mini player windows: core events and commands, dragging the window by its handle, and notifications..",
   "platforms": [
     "windows",
     "linux",

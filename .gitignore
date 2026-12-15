@@ -19,3 +19,6 @@ probe-report*.md
 # python bytecode from scripts/ and its tests
 __pycache__/
 *.patch
+
+
+.claude/

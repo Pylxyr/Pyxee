@@ -34,7 +34,6 @@ use serde::Serialize;
 use std::collections::VecDeque;
 use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
-#[cfg(desktop)]
 use tauri::WebviewWindow;
 use tauri::{AppHandle, Emitter, EventTarget};
 
@@ -57,11 +56,9 @@ fn note(label: &str, active: bool) -> bool {
 }
 
 /// Per window, how many sleep or wake requests it has had. A delayed check made for an older request is stale.
-#[cfg(desktop)]
 static GENERATION: Mutex<Vec<(String, u64)>> = Mutex::new(Vec::new());
 
 /// Counts a new sleep or wake request for `label` and returns its number.
-#[cfg(desktop)]
 fn next_generation(label: &str) -> u64 {
     let mut all = GENERATION.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some((_, n)) = all.iter_mut().find(|(l, _)| l == label) {
@@ -125,7 +122,7 @@ pub fn emit_noted<S: Serialize + Clone>(
 
 /// Whether the page of the window labelled `label` is asleep. Always false on Linux, where nothing is put to sleep.
 pub fn is_asleep(label: &str) -> bool {
-    cfg!(any(windows, target_os = "android"))
+    cfg!(windows)
         && ASLEEP
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -148,20 +145,7 @@ pub fn emit_awake<S: Serialize + Clone>(
     })
 }
 
-/// Android: the app's screen went away (`false`) or came back (`true`). The system has already paused or resumed the
-/// web view; this only stops or restarts the events pushed to it. Safe to call as often as you like.
-#[cfg(mobile)]
-pub fn set_visible(label: &str, visible: bool) {
-    if note(label, visible) {
-        crate::commands::perf_note(&format!(
-            "{label} page: {}",
-            if visible { "on screen" } else { "off screen" }
-        ));
-    }
-}
-
 /// Wakes (`true`) or sleeps (`false`) the page of `window`. Safe to call as often as you like.
-#[cfg(desktop)]
 pub fn set_active(window: &WebviewWindow, active: bool) {
     if !note(window.label(), active) {
         return;
@@ -359,7 +343,7 @@ mod imp {
     }
 }
 
-#[cfg(all(desktop, not(windows)))]
+#[cfg(not(windows))]
 mod imp {
     use tauri::WebviewWindow;
 
@@ -383,7 +367,7 @@ mod tests {
         assert!(!note("t-awake", true));
     }
 
-    #[cfg(any(windows, target_os = "android"))]
+    #[cfg(windows)]
     #[test]
     fn is_asleep_follows_the_bookkeeping() {
         assert!(!is_asleep("t-asleep"));

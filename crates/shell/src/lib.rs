@@ -1,6 +1,6 @@
 //! Pure logic for the system integration (sleep timer, flyout placement, window geometry, resume/network detection,
-//! taskbar progress, the Android media session, fetching ahead on metered connections, settings). No Windows, Android
-//! or Tauri calls live here, so all of it is tested on any OS.
+//! taskbar progress, fetching ahead on metered connections, settings). No Windows, Android or Tauri calls live here,
+//! so all of it is tested on any OS.
 
 pub mod anchor;
 pub mod atomic;
@@ -9,7 +9,6 @@ pub mod cli;
 pub mod datadir;
 pub mod fetch_ahead;
 pub mod geometry;
-pub mod media_session;
 pub mod power;
 pub mod progress;
 pub mod schema;

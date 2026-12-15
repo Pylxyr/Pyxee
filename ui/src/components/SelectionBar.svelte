@@ -8,7 +8,6 @@
   import { snackbar } from '$lib/snackbar.svelte';
   import { messageOf } from '$lib/backend';
   import { songs } from '$lib/format';
-  import { feel } from '$lib/haptics';
   import { MOTION, motionMs, motionPx } from '$lib/motion';
   import { selection, type SelectAction } from '$lib/selection.svelte';
   import type { TrackDto } from '$lib/bindings/TrackDto';
@@ -36,7 +35,6 @@
   });
 
   function done(message?: string) {
-    feel('confirm');
     if (message) snackbar.push(message);
     selection.clear();
   }
@@ -51,7 +49,6 @@
     const changing = tracks().filter((t) => library.isLiked(t.key) !== on);
     try {
       for (const t of changing) await b.setLiked(t, on);
-      feel('confirm');
       snackbar.push(on ? `Liked ${songs(changing.length)}` : `Unliked ${songs(changing.length)}`, {
         action: { label: 'Undo', run: () => void (async () => { for (const t of changing) await b.setLiked(t, !on); })().catch((e) => snackbar.push(messageOf(e))) },
       });

@@ -2,9 +2,15 @@
 xtask = "run -q -p xtask --"
 
 [env]
-# ts-rs writes the generated TypeScript bindings here (run `cargo test -p pyxee-app`).
+# ts-rs writes the generated TypeScript bindings here (run `cargo test -p pyxee-runtime`).
 TS_RS_EXPORT_DIR = { value = "ui/src/lib/bindings", relative = true }
 # MSVC reports `__cplusplus` as 199711 unless asked not to, so ssstretch's `bridge.h` defines its own C++11
 # `std::make_unique` beside the standard library's, and MSVC 14.5x refuses the ambiguous call. With the real value
 # (C++14, MSVC's default) that fallback is left out. Only the MSVC target reads this variable.
 CXXFLAGS_x86_64_pc_windows_msvc = "/Zc:__cplusplus"
+# Android: libpyxee.so is the app's only native library, so the C++ standard library (ssstretch is C++) is linked into
+# it statically, as the NDK advises for one library, instead of shipping libc++_shared.so beside it. crates/ffi/build.rs
+# adds the ABI library that the static one needs.
+CXXSTDLIB_aarch64_linux_android = "c++_static"
+CXXSTDLIB_armv7_linux_androideabi = "c++_static"
+CXXSTDLIB_x86_64_linux_android = "c++_static"

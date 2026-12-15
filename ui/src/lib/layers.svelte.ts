@@ -1,6 +1,5 @@
 /**
- * What is open over the page, in the order it was opened: sheets, menus, lists. The system's Back (Android) closes the
- * top one first (systemback.svelte.ts), as Escape does for each of them on its own.
+ * What is open over the page, in the order it was opened: sheets, menus, lists. Escape closes each of them on its own.
  *
  * A component adds itself while it is open: `$effect(() => { if (open) return layers.push(close); })`; the function
  * `push` returns takes it off again (when it closes by any other way, or is destroyed).

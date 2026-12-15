@@ -1,28 +1,17 @@
-//! System integration: on the desktop the tray, flyout, mini player, media keys, taskbar, Discord and power events; on
-//! Android the media session, its notification and the phone's connection (`android`); everywhere the sleep timer,
+//! System integration: the tray, flyout, mini player, media keys, taskbar, Discord and power events, the sleep timer,
 //! Last.fm and lyrics. The decisions live in `pyxee-shell` / `pyxee-lyrics` and are unit tested there; this module
-//! only connects them to Tauri. Anything that needs real Windows, a tray, a display or a phone can only be checked on one.
+//! only connects them to Tauri. Anything that needs real Windows, a tray or a display can only be checked on one.
 
-#[cfg(mobile)]
-pub mod android;
-#[cfg(target_os = "android")]
-pub mod android_files;
 pub mod commands;
-#[cfg(desktop)]
 pub mod discord;
 pub mod dto;
-#[cfg(desktop)]
 mod flyout;
 pub mod lastfm;
-#[cfg(desktop)]
 mod media;
-#[cfg(desktop)]
 mod mini;
 mod power;
 mod sleep;
-#[cfg(desktop)]
 mod tray;
-#[cfg(desktop)]
 mod tray_buttons;
 #[cfg(windows)]
 mod trim;
@@ -33,30 +22,24 @@ pub use webview_power::{emit_awake, emit_noted};
 use crate::dto::{PlayerStateDto, TransportDto};
 use crate::state::AppState;
 use pyxee_core::{Command, EngineEvent};
-use pyxee_lyrics::{Cooldown, Lyrics};
-#[cfg(desktop)]
 use pyxee_shell::cli::{CliAction, parse_args};
 use pyxee_shell::progress::Phase;
-#[cfg(desktop)]
 use pyxee_shell::progress::{TaskbarProgress, taskbar_progress};
 use pyxee_shell::settings::{self, ShellSettings};
 use pyxee_shell::sleep::SleepTimer;
-#[cfg(desktop)]
 use pyxee_shell::toast::ToastGate;
 use pyxee_shell::uiprefs::{self, UiPrefs};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Instant;
 use tauri::{AppHandle, Manager};
-#[cfg(desktop)]
 use tauri_plugin_autostart::ManagerExt as _;
 
 pub const MAIN: &str = "main";
 
 /// What was last pushed to the OS, so unchanged values are not sent again on every position tick.
-#[cfg(desktop)]
 #[derive(Default)]
 struct Sent {
     progress: Option<TaskbarProgressKey>,
@@ -66,7 +49,6 @@ struct Sent {
     controls: Option<Phase>,
 }
 
-#[cfg(desktop)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct TaskbarProgressKey(TaskbarProgress);
 
@@ -74,33 +56,24 @@ pub struct ShellState {
     pub settings: Mutex<ShellSettings>,
     pub settings_path: Option<PathBuf>,
     pub sleep: Mutex<SleepTimer>,
-    pub lyrics: Mutex<HashMap<String, Lyrics>>,
-    /// When the lyrics service refused the app, how long to leave it alone (see `pyxee_lyrics::Cooldown`).
-    pub lyrics_cooldown: Mutex<Cooldown>,
-    /// The cooldown's clock: milliseconds since the app started.
+    /// Milliseconds since the app started, for the toast gate.
     pub clock: Instant,
     /// Set by "Quit" so closing the window really ends the app even with close-to-tray on.
-    #[cfg(desktop)]
     pub quitting: AtomicBool,
-    #[cfg(desktop)]
     pub flyout_hidden_at: Mutex<Option<Instant>>,
     /// After a sleep timer fired its fade-out stays at silence until playback starts again.
     restore_fade: AtomicBool,
     /// The song that is audible now (for "a song ended" and for the change toast).
     audible: Mutex<Option<u64>>,
     /// Decides which song changes get a toast (never a pile of them while the listener is away).
-    #[cfg(desktop)]
     toasts: Mutex<ToastGate>,
-    #[cfg(desktop)]
     sent: Mutex<Sent>,
-    #[cfg(desktop)]
     media: Mutex<Option<media::Media>>,
-    #[cfg(desktop)]
     discord: Mutex<Option<discord::Discord>>,
     lastfm: Mutex<Option<lastfm::Lastfm>>,
-    #[cfg(desktop)]
+    lastfm_changes: Mutex<()>,
+    lastfm_generation: AtomicU64,
     mini_dirty: AtomicBool,
-    #[cfg(desktop)]
     mini_saved: Mutex<Option<Instant>>,
 }
 
@@ -120,27 +93,19 @@ impl ShellState {
             settings: Mutex::new(settings),
             settings_path: path,
             sleep: Mutex::new(SleepTimer::new()),
-            lyrics: Mutex::new(HashMap::new()),
-            lyrics_cooldown: Mutex::new(Cooldown::default()),
             clock: Instant::now(),
-            #[cfg(desktop)]
             quitting: AtomicBool::new(false),
-            #[cfg(desktop)]
             flyout_hidden_at: Mutex::new(None),
             restore_fade: AtomicBool::new(false),
             audible: Mutex::new(None),
-            #[cfg(desktop)]
             toasts: Mutex::new(ToastGate::default()),
-            #[cfg(desktop)]
             sent: Mutex::new(Sent::default()),
-            #[cfg(desktop)]
             media: Mutex::new(None),
-            #[cfg(desktop)]
             discord: Mutex::new(None),
             lastfm: Mutex::new(None),
-            #[cfg(desktop)]
+            lastfm_changes: Mutex::new(()),
+            lastfm_generation: AtomicU64::new(0),
             mini_dirty: AtomicBool::new(false),
-            #[cfg(desktop)]
             mini_saved: Mutex::new(None),
         }
     }
@@ -234,7 +199,6 @@ fn apply_saved_sponsorblock(app: &AppHandle) {
 }
 
 /// Called once from `setup`, after `AppState` is managed.
-#[cfg(desktop)]
 pub fn init(app: &AppHandle, args: &[String]) {
     apply_saved_equalizer(app);
     apply_saved_tune(app);
@@ -279,24 +243,10 @@ pub fn init(app: &AppHandle, args: &[String]) {
     run_actions(app, &cli.actions);
 }
 
-/// Called once from `setup`, after `AppState` is managed. The media session's service and notification start with
-/// the first song (`android::on_state`); the phone tells the app when its connection changes (`power::on_network`).
-#[cfg(mobile)]
-pub fn init(app: &AppHandle, _args: &[String]) {
-    apply_saved_equalizer(app);
-    apply_saved_tune(app);
-    apply_saved_sponsorblock(app);
-    sleep::spawn(app.clone());
-    android::init(app);
-    sync_lastfm(app, false);
-}
-
 /// What the `shell-settings` event carries: the settings after a change made outside the window (the tray menu).
-#[cfg(desktop)]
 pub const SHELL_EVENT: &str = "shell-settings";
 
 /// Keeps the main window above other windows, or not, as the saved setting says, and the tray menu's tick in step.
-#[cfg(desktop)]
 pub fn sync_on_top(app: &AppHandle) {
     let want = app
         .state::<ShellState>()
@@ -312,7 +262,6 @@ pub fn sync_on_top(app: &AppHandle) {
 }
 
 /// The tray menu's "Always on top": turns it over, saves it, and tells the window so its Settings switch follows.
-#[cfg(desktop)]
 pub fn toggle_on_top(app: &AppHandle) {
     let shell = app.state::<ShellState>();
     let now = {
@@ -331,7 +280,6 @@ pub fn toggle_on_top(app: &AppHandle) {
 
 /// Makes Discord Rich Presence match the saved setting: starts it when it is on (and an application ID is
 /// configured), and clears the presence and stops it when it is off. Safe to call at any time.
-#[cfg(desktop)]
 pub fn sync_discord(app: &AppHandle) {
     let shell = app.state::<ShellState>();
     let want = shell.settings.lock().is_ok_and(|s| s.discord_presence);
@@ -373,7 +321,11 @@ pub fn sync_lastfm(app: &AppHandle, announce: bool) {
     let (want, legacy) = shell.settings.lock().map_or((false, None), |s| {
         (s.lastfm_scrobbling, s.lastfm_session.clone())
     });
-    let session = lastfm_session(app, legacy);
+    let session = if want {
+        lastfm_session(app, legacy)
+    } else {
+        None
+    };
     let mut refused = None;
     let stopped = {
         let Ok(mut slot) = shell.lastfm.lock() else {
@@ -382,8 +334,9 @@ pub fn sync_lastfm(app: &AppHandle, announce: bool) {
         match (want, slot.is_some()) {
             (true, false) => {
                 let handle = app.clone();
+                let generation = shell.lastfm_generation.load(Ordering::SeqCst);
                 match lastfm::init(session, lastfm_queue_file(app), move |e| {
-                    on_lastfm_event(&handle, e);
+                    on_lastfm_event(&handle, generation, e);
                 }) {
                     Ok(l) => *slot = Some(l),
                     Err(why) => refused = announce.then_some(why),
@@ -429,7 +382,15 @@ fn show_notice(app: &AppHandle, message: String) {
 }
 
 /// What the Last.fm thread reports: something to tell the listener, or a session key to keep or to forget.
-fn on_lastfm_event(app: &AppHandle, e: lastfm::Event) {
+fn on_lastfm_event(app: &AppHandle, generation: u64, e: lastfm::Event) {
+    if app
+        .state::<ShellState>()
+        .lastfm_generation
+        .load(Ordering::SeqCst)
+        != generation
+    {
+        return;
+    }
     match e {
         lastfm::Event::Notice(message) => notify(app, message),
         lastfm::Event::OpenYourself(url) => {
@@ -439,8 +400,8 @@ fn on_lastfm_event(app: &AppHandle, e: lastfm::Event) {
                 format!("Last.fm: open this page to allow Pyxee: {url}"),
             );
         }
-        lastfm::Event::Session(key) => set_lastfm_session(app, Some(key)),
-        lastfm::Event::SessionLost => set_lastfm_session(app, None),
+        lastfm::Event::Session(key) => set_lastfm_session(app, generation, Some(key)),
+        lastfm::Event::SessionLost => set_lastfm_session(app, generation, None),
     }
 }
 
@@ -461,7 +422,7 @@ fn lastfm_session(app: &AppHandle, legacy: Option<String>) -> Option<String> {
     Some(key)
 }
 
-fn set_lastfm_session(app: &AppHandle, key: Option<String>) {
+fn set_lastfm_session(app: &AppHandle, generation: u64, key: Option<String>) {
     let Some(shell) = app.try_state::<ShellState>() else {
         return;
     };
@@ -472,17 +433,20 @@ fn set_lastfm_session(app: &AppHandle, key: Option<String>) {
         let Ok(mut s) = shell.settings.lock() else {
             return;
         };
+        // Recheck under the lock. Scrobbling could already be back on with a new worker.
+        if !s.lastfm_scrobbling || shell.lastfm_generation.load(Ordering::SeqCst) != generation {
+            return;
+        }
         // The key goes into the vault; only where that is not possible does it stay in the settings file.
         s.lastfm_session = if let Some(k) = key {
-            if !s.lastfm_scrobbling {
-                return;
-            }
             match lastfm::vault::store(&k) {
                 Ok(()) => None,
                 Err(_) => Some(k),
             }
         } else {
-            lastfm::vault::forget();
+            if let Err(e) = lastfm::vault::forget() {
+                log::warn!("{e}");
+            }
             None
         };
     }
@@ -493,26 +457,61 @@ fn set_lastfm_session(app: &AppHandle, key: Option<String>) {
 /// waiting to be sent and forgets the saved sign-in (the Credential Manager entry and, from an older version, the copy
 /// in the settings file). What Last.fm already has stays on the user's Last.fm account. Turning scrobbling on again
 /// opens the browser to sign in again.
-pub fn clear_lastfm(app: &AppHandle) {
-    let Some(shell) = app.try_state::<ShellState>() else {
-        return;
-    };
-    // The settings file's copy goes first: `sync_lastfm` would otherwise move it into the vault again.
-    if let Ok(mut s) = shell.settings.lock() {
+pub fn clear_lastfm(app: &AppHandle) -> Result<(), String> {
+    let shell = app.state::<ShellState>();
+    let _change = shell
+        .lastfm_changes
+        .lock()
+        .map_err(|_| "Settings are unavailable.")?;
+    let saved = {
+        let mut s = shell
+            .settings
+            .lock()
+            .map_err(|_| "Settings are unavailable.")?;
+        shell.lastfm_generation.fetch_add(1, Ordering::SeqCst);
         s.lastfm_scrobbling = false;
         s.lastfm_session = None;
+        shell
+            .settings_path
+            .as_ref()
+            .map_or(Ok(()), |path| settings::save(path, &s))
+    };
+    let stopped = shell
+        .lastfm
+        .lock()
+        .map_err(|_| "Last.fm is unavailable.")?
+        .take();
+    let finished = stopped.is_none_or(|worker| worker.forget());
+    // Attempt every removal even when one of the destinations is locked.
+    let credential = lastfm::vault::forget();
+    let queue = lastfm_queue_file(app).map_or(Ok(()), |file| remove_queue(&file));
+    saved.map_err(|e| format!("Could not save Last.fm settings: {e}"))?;
+    credential?;
+    queue?;
+    if !finished {
+        return Err("Last.fm is still stopping. Try clearing its data again in a moment.".into());
     }
-    shell.save_settings();
-    sync_lastfm(app, false);
-    // After the thread has stopped, so a sign-in that finished a moment ago cannot put the key back.
-    lastfm::vault::forget();
-    if let Some(file) = lastfm_queue_file(app) {
-        let _ = std::fs::remove_file(file);
+    Ok(())
+}
+
+fn remove_queue(path: &std::path::Path) -> Result<(), String> {
+    match std::fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(format!("Could not remove queued Last.fm scrobbles: {e}")),
     }
 }
 
+#[test]
+fn clearing_a_missing_queue_succeeds_but_a_blocked_path_fails() {
+    let path = std::env::temp_dir().join(format!("pyxee-queue-test-{}", std::process::id()));
+    std::fs::create_dir_all(&path).unwrap();
+    assert!(remove_queue(&path).is_err());
+    std::fs::remove_dir(&path).unwrap();
+    assert!(remove_queue(&path).is_ok());
+}
+
 /// Makes Windows' start-with-sign-in match the saved setting (the user may have removed it in Task Manager).
-#[cfg(desktop)]
 pub fn sync_autostart(app: &AppHandle) {
     let want = app
         .state::<ShellState>()
@@ -540,7 +539,6 @@ pub fn sync_autostart(app: &AppHandle) {
 }
 
 /// A second launch or a jump-list task: forward its actions to the running player.
-#[cfg(desktop)]
 pub fn on_second_launch(app: &AppHandle, argv: &[String]) {
     let cli = parse_args(argv);
     if cli.actions.is_empty() {
@@ -549,7 +547,6 @@ pub fn on_second_launch(app: &AppHandle, argv: &[String]) {
     run_actions(app, &cli.actions);
 }
 
-#[cfg(desktop)]
 pub(crate) fn run_actions(app: &AppHandle, actions: &[CliAction]) {
     for a in actions {
         match a {
@@ -567,7 +564,6 @@ pub fn command(app: &AppHandle, c: Command) {
     crate::state::publish(app, |p| p.command(c));
 }
 
-#[cfg(desktop)]
 pub fn show_main(app: &AppHandle) {
     if let Some(w) = app.get_webview_window(MAIN) {
         webview_power::set_active(&w, true);
@@ -578,7 +574,6 @@ pub fn show_main(app: &AppHandle) {
 }
 
 /// Really ends the app: saves, flushes settings, and exits even if close-to-tray is on.
-#[cfg(desktop)]
 pub fn quit(app: &AppHandle) {
     let shell = app.state::<ShellState>();
     shell.quitting.store(true, Ordering::Relaxed);
@@ -598,7 +593,6 @@ pub fn quit(app: &AppHandle) {
 }
 
 /// Window events from `main.rs`.
-#[cfg(desktop)]
 pub fn on_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
     let app = window.app_handle();
     match (window.label(), event) {
@@ -645,11 +639,6 @@ pub fn on_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
     }
 }
 
-/// The window's events on Android: the app has one window, which the system closes and opens again as it likes; the
-/// music and its notification carry on without it.
-#[cfg(mobile)]
-pub fn on_window_event(_window: &tauri::Window, _event: &tauri::WindowEvent) {}
-
 /// The transport as the system's media controls see it, and the song it is about.
 fn phase_of(t: &TransportDto) -> (Phase, Option<u64>) {
     match t {
@@ -662,26 +651,6 @@ fn phase_of(t: &TransportDto) -> (Phase, Option<u64>) {
 }
 
 /// After every state change the player publishes. Cheap: it only touches the OS when something visible changed.
-#[cfg(mobile)]
-pub fn on_state(app: &AppHandle, s: &PlayerStateDto) {
-    let Some(shell) = app.try_state::<ShellState>() else {
-        return;
-    };
-    let entry = s.current.and_then(|id| s.queue.iter().find(|e| e.id == id));
-    let (phase, id) = phase_of(&s.transport);
-    if phase == Phase::Playing && shell.restore_fade.swap(false, Ordering::Relaxed) {
-        app.state::<AppState>().volume.set_fade(1.0);
-    }
-    android::on_state(app, s, phase);
-    if let Ok(guard) = shell.lastfm.lock()
-        && let Some(lastfm) = guard.as_ref()
-    {
-        lastfm.on_state(phase, id, entry.map(|e| &e.track), s.position_ms);
-    }
-}
-
-/// After every state change the player publishes. Cheap: it only touches the OS when something visible changed.
-#[cfg(desktop)]
 pub fn on_state(app: &AppHandle, s: &PlayerStateDto) {
     let Some(shell) = app.try_state::<ShellState>() else {
         return;
@@ -759,7 +728,6 @@ pub fn on_state(app: &AppHandle, s: &PlayerStateDto) {
     }
 }
 
-#[cfg(desktop)]
 fn apply_taskbar_progress(app: &AppHandle, p: TaskbarProgress) {
     use tauri::window::{ProgressBarState, ProgressBarStatus};
     let Some(w) = app.get_webview_window(MAIN) else {
@@ -791,12 +759,9 @@ pub fn on_engine_event(app: &AppHandle, e: &EngineEvent) {
                 .audible
                 .lock()
                 .is_ok_and(|mut a| a.replace(id.0) != Some(id.0));
-            #[cfg(desktop)]
             if changed {
                 toast_for(app, id.0);
             }
-            #[cfg(mobile)]
-            let _ = changed;
         }
         EngineEvent::Ended { id } => {
             let genuine = shell
@@ -811,7 +776,6 @@ pub fn on_engine_event(app: &AppHandle, e: &EngineEvent) {
     }
 }
 
-#[cfg(desktop)]
 fn toast_for(app: &AppHandle, id: u64) {
     use tauri_plugin_notification::NotificationExt;
     let shell = app.state::<ShellState>();
@@ -850,7 +814,6 @@ fn toast_for(app: &AppHandle, id: u64) {
 }
 
 /// The player's phase right now (for code that is not handed a state, like the taskbar button callback).
-#[cfg(desktop)]
 pub(crate) fn current_phase(app: &AppHandle) -> (Phase, bool) {
     let Some(state) = app.try_state::<AppState>() else {
         return (Phase::Idle, false);

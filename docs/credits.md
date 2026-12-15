@@ -27,7 +27,7 @@ list. The full licence notices of everything bundled ship with the installer and
 |---|---|
 | [AndroidX Media3](https://github.com/androidx/media) (Apache-2.0) | The media session that the lock screen, the notification, headsets and watches control; Pyxee's engine stays the player (`EnginePlayer.kt`). |
 | [AndroidX](https://developer.android.com/jetpack/androidx) core, appcompat, activity, lifecycle and webkit (Apache-2.0) | The activity, edge-to-edge system bars, predictive Back, and the safe-area insets handed to the page. |
-| [Kotlin](https://kotlinlang.org) (Apache-2.0) | The language of the Android plugin (`crates/app/gen/android`). |
+| [Kotlin](https://kotlinlang.org) (Apache-2.0) | The language of the Android app (`android/`). |
 | [rustls-platform-verifier](https://github.com/rustls/rustls-platform-verifier) (MIT or Apache-2.0, used under MIT) | Checking HTTPS certificates against Android's own trust store. |
 | [jni](https://github.com/jni-rs/jni-rs) and [ndk-context](https://github.com/rust-mobile/ndk-context) (MIT or Apache-2.0, used under MIT) | Rust's calls into Android: opening the documents the system's picker and media store hand over (`content://`). |
 | [LLVM libc++](https://libcxx.llvm.org) (Apache-2.0 with LLVM exception), from the Android NDK | The C++ runtime of the tempo and pitch code, shipped in the APK. |

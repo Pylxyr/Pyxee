@@ -1,0 +1,36 @@
+[package]
+name = "pyxee-ffi"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Pyxee music player: the engine as a native library for the Android app (C ABI and JNI)"
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+publish = false
+
+[lib]
+name = "pyxee"
+# cdylib: libpyxee.so, loaded by the Android app. rlib: the tests.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+log = { workspace = true, features = ["std"] }
+pyxee-runtime.workspace = true
+pyxee-sources.workspace = true
+pyxee-shell.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+# The JVM, for what Rust asks of Android directly: the certificate check of every HTTPS connection
+# (rustls-platform-verifier, which ureq uses), the audio output's context (cpal reads ndk-context) and opening
+# `content://` songs. The versions are the ones cpal and ureq use.
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.22.4"
+ndk-context = "0.1.1"
+rustls-platform-verifier = "0.7.1"
+
+[lints]
+workspace = true
