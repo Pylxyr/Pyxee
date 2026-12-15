@@ -7,7 +7,7 @@ This release also has the **Android** app, for phones with Android 8.0 or later.
 
 ### Windows
 
-Download **`Pyxee_{VERSION}_x64-setup.exe`** below and run it. Audio is decoded inside Pyxee itself, and yt-dlp is optional and not included (Settings > Updates installs it if you want video, artist and playlist search). The installer downloads the WebView2 runtime if your PC does not have it yet.
+Download **`Pyxee_{VERSION}_x64-setup.exe`** below and run it. Audio is decoded inside Pyxee itself, and yt-dlp is optional and not included (Settings > Updates installs it as a fallback for when YouTube does not answer Pyxee directly). The installer downloads the WebView2 runtime if your PC does not have it yet.
 
 **Windows SmartScreen:** the installer is not code-signed yet, so Windows may show "Windows protected your PC". Choose **More info**, then **Run anyway**. To check the file first, compare its SHA-256 with `SHA256SUMS.txt` (`Get-FileHash <file>` in PowerShell).
 
