@@ -122,7 +122,7 @@ fun HomeScreen(onDrawn: () -> Unit) {
         }
       }
       h.recent.firstOrNull()?.let { latest ->
-        item(key = "replay") { Replay(latest) }
+        item(key = "replay") { Replay(h.recent, outOfLately(latest)) }
       }
       val artists = yourArtists(h.recent + h.quickPicks)
       // Artists of one song share its seed, and so its mix: show that mix once (and keep the list's keys unique).
@@ -150,7 +150,10 @@ fun HomeScreen(onDrawn: () -> Unit) {
 }
 
 @Composable
-private fun Replay(track: TrackDto) {
+private fun Replay(recent: List<TrackDto>, remove: MenuAction) {
+  val track = recent.first()
+  var showMenu by remember { mutableStateOf(false) }
+  if (showMenu) TrackMenu(track, onDismiss = { showMenu = false }, extra = listOf(remove))
   val player = LocalPlayer.current
   val room = Pyxee.room
   Row(
@@ -159,12 +162,17 @@ private fun Replay(track: TrackDto) {
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(16.dp),
   ) {
-    Cover(track.thumbnail, 104.dp, Modifier.size(104.dp), shape = Pyxee.Shape.cover)
+    Cover(track.thumbnail, 104.dp, Modifier.size(104.dp).press(
+      label = "Play ${track.title}", onLongClick = { showMenu = true },
+    ) { player.play(recent) }, shape = Pyxee.Shape.cover)
     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
       Text("Last played", style = Pyxee.Type.label, color = room.accent)
       Text(track.title, style = Pyxee.Type.section, color = room.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
       Text(track.artist, style = Pyxee.Type.body, color = room.textDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
-      Pill("Replay", onClick = { player.play(listOf(track)) }, strong = true, icon = Icons.Play)
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        Pill("Replay", onClick = { player.play(recent) }, strong = true)
+        RoundIcon(Icons.More, "More for ${track.title}", onClick = { showMenu = true })
+      }
     }
   }
 }

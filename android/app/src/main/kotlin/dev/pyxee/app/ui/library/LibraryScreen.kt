@@ -71,6 +71,9 @@ fun LibraryScreen() {
   LaunchedEffect(navigation) { navigation.reselected.collect { if (it == LibraryRoute) list.animateScrollToItem(0) } }
   LaunchedEffect(Unit) { quietly("library") { engine.librarySnapshot() } }
   val snapshot = library
+  var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+  val all = snapshot?.playlists.orEmpty()
+  val playlists = remember(all, query) { all.filter { it.name.contains(query.trim(), ignoreCase = true) } }
 
   LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = screenPadding(top = 12.dp)) {
     item(key = "title") {
@@ -86,10 +89,14 @@ fun LibraryScreen() {
       }
     }
     item(key = "playlists:title") { SectionTitle("Playlists") { Pill("New", onClick = { naming = true }, icon = Icons.Plus) } }
-    val playlists = snapshot?.playlists.orEmpty()
+    if (all.size >= 6 || query.isNotEmpty()) item(key = "playlists:filter") {
+      OutlinedTextField(query, { query = it }, singleLine = true, label = { Text("Filter playlists") },
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+        trailingIcon = if (query.isEmpty()) null else ({ RoundIcon(Icons.Close, "Clear filter", onClick = { query = "" }) }))
+    }
     if (playlists.isEmpty())
       item(key = "playlists:none") {
-        Text("Playlists you make show here. Add a song to one from its menu.", style = Pyxee.Type.body, color = room.textDim, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+        Text(if (query.isNotBlank()) "No matching playlists." else "Playlists you make show here. Add a song to one from its menu.", style = Pyxee.Type.body, color = room.textDim, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
       }
     items(playlists, key = { "p" + it.id }) { p ->
       Row(Modifier.fillMaxWidth().press(pressed = 0.98f) { navigation.open(PlaylistRoute(p.id, p.name)) }.padding(horizontal = 20.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {

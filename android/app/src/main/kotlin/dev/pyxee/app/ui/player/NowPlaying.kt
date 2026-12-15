@@ -63,6 +63,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
@@ -354,7 +356,13 @@ fun NowPlaying(
     val settings = LocalSettings.current
     val lyrics by produceState<LyricsDto?>(null, track.key, settings.lyrics || lyricsView) {
       value = null
-      if (settings.lyrics || lyricsView) value = runCatching { engine.lyrics(track.key, track.title, track.artist, track.durationMs) }.getOrNull()
+      if (settings.lyrics || lyricsView) value = try {
+        engine.lyrics(track.key, track.title, track.artist, track.durationMs)
+      } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+      } catch (_: Exception) {
+        LyricsDto.NotFound
+      }
     }
     val smooth = rememberSmoothPosition(position, playing)
     val statusTop = with(LocalDensity.current) { WindowInsets.statusBars.getTop(this).toDp() }
@@ -483,7 +491,7 @@ private fun FullLyrics(lyrics: LyricsDto?, position: () -> Long, onSeek: (Long) 
       LazyColumn(modifier.then(fade).onSizeChanged { height = it.height }, state = list, contentPadding = PaddingValues(vertical = 40.dp)) {
         itemsIndexed(lines, key = { i, _ -> i }) { i, line ->
           val now = i == at
-          val alpha by animateFloatAsState(if (now) 1f else if (i < at) 0.34f else 0.62f, Pyxee.Motion.fade(), label = "line")
+          val alpha by animateFloatAsState(if (now) 1f else if (i < at) 0.82f else 0.94f, Pyxee.Motion.fade(), label = "line")
           Text(
             line.text.ifBlank { "♪" },
             style = Pyxee.Type.song.copy(fontSize = 26.sp, lineHeight = 33.sp),
@@ -492,8 +500,10 @@ private fun FullLyrics(lyrics: LyricsDto?, position: () -> Long, onSeek: (Long) 
               Modifier.fillMaxWidth()
                 .graphicsLayer { this.alpha = alpha }
                 .clip(RoundedCornerShape(10.dp))
+                .semantics { selected = now }
+                .background(if (now) room.raised else Color.Transparent)
                 .press(pressed = 0.98f, label = "Play from this line") { onSeek(line.timeMs) }
-                .padding(vertical = 7.dp),
+                .padding(horizontal = 12.dp, vertical = 9.dp),
           )
         }
       }

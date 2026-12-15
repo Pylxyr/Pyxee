@@ -1,5 +1,7 @@
 package dev.pyxee.app.ui.player
 
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import dev.pyxee.engine.EntryDto
 import dev.pyxee.app.ui.common.press
@@ -76,7 +78,8 @@ fun QueueSheet(state: PlayerStateDto, onDismiss: () -> Unit) {
   val sheet = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
   val list = rememberLazyListState()
   val currentIndex = state.queue.indexOfFirst { it.id == state.current }.coerceAtLeast(0)
-  LaunchedEffect(Unit) { list.scrollToItem(currentIndex) }
+  val scope = rememberCoroutineScope()
+  LaunchedEffect(Unit) { if (state.queue.isNotEmpty()) list.scrollToItem(currentIndex) }
   val rowPx = with(LocalDensity.current) { 64.dp.toPx() }
   var dragging by remember { mutableStateOf<Long?>(null) }
   var dragOffset by remember { mutableFloatStateOf(0f) }
@@ -97,9 +100,11 @@ fun QueueSheet(state: PlayerStateDto, onDismiss: () -> Unit) {
   ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, containerColor = room.surface, contentColor = room.text) {
     Column(Modifier.fillMaxHeight(0.88f)) {
       Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 16.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f).press(label = "Jump to current song") {
+          if (state.queue.isNotEmpty()) scope.launch { list.animateScrollToItem(currentIndex) }
+        }.padding(vertical = 6.dp)) {
           Text("Queue", style = Pyxee.Type.section, color = room.text)
-          Text("${state.queue.size} songs", style = Pyxee.Type.small, color = room.textDim)
+          Text(queuePosition(state.queue.size, state.queue.indexOfFirst { it.id == state.current }), style = Pyxee.Type.small, color = room.accent)
         }
         Text("Autoplay", style = Pyxee.Type.label, color = room.textDim, modifier = Modifier.padding(end = 8.dp))
         Switch(
@@ -221,3 +226,6 @@ fun QueueSheet(state: PlayerStateDto, onDismiss: () -> Unit) {
     }
   }
 }
+
+internal fun queuePosition(size: Int, index: Int): String =
+  if (index in 0 until size) "Now playing · ${index + 1} of $size" else if (size == 1) "1 song" else "$size songs"

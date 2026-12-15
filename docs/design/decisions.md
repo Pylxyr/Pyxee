@@ -11,3 +11,7 @@ Use the existing record artwork and a short history instead of adding an endless
 ## 2026-12-15 · Distribution
 
 Owner approval covers Pyxee. Keep third-party licences and historical releases intact. Scope cargo-deny exceptions to the twelve workspace packages. Preserve the LGPL-only decoder configuration and ship the pinned source alongside future binaries for relinking. The repository already ships its build scripts. Verify the archive, notices and actual relink before release. No CLA.
+
+## 2026-12-15 · Android
+
+The release workflow selects ARM64 and ARMv7. Keep the local x86_64 emulator option and min SDK 26. Use existing Compose gestures, system motion and lazy lists with labelled alternatives. Keep per-song actions on the latest play. No third-party ports or added shaders. No attached device, emulator or existing screenshot tests. Verify visual fit and frame times on hardware before release.

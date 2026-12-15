@@ -135,7 +135,7 @@ fun SettingsScreen() {
       val context = LocalContext.current
       val version = remember { runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "" }
       Text(
-        "Pyxee $version\nNo account, no tracking. Music from YouTube Music; lyrics from LRCLIB.",
+        "Pyxee $version · GPL-3.0-only\nNo account, no tracking. Music from YouTube Music; lyrics from LRCLIB.",
         style = Pyxee.Type.body,
         color = room.textDim,
         modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
@@ -147,8 +147,8 @@ fun SettingsScreen() {
 @Composable
 private fun Section(title: String) {
   Text(
-    title.uppercase(),
-    style = Pyxee.Type.label.copy(fontWeight = FontWeight.Bold),
+    title,
+    style = Pyxee.Type.section,
     color = Pyxee.room.accent,
     modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 28.dp, bottom = 6.dp),
   )

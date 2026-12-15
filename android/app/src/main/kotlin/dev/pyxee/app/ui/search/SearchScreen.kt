@@ -1,5 +1,7 @@
 package dev.pyxee.app.ui.search
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -200,7 +202,7 @@ fun SearchScreen() {
             label,
             style = Pyxee.Type.label,
             color = if (on) room.onAccent else room.text,
-            modifier = Modifier.clip(Pyxee.Shape.pill).background(if (on) room.accent else room.surface).press(pressed = 0.94f) { filter = f }.padding(horizontal = 16.dp, vertical = 9.dp),
+            modifier = Modifier.semantics { selected = on }.clip(Pyxee.Shape.pill).background(if (on) room.accent else room.surface).press(pressed = 0.94f) { filter = f }.padding(horizontal = 16.dp, vertical = 15.dp),
           )
         }
       }

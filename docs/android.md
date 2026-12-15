@@ -24,6 +24,10 @@ long as both are signed with the same key. Release APKs are signed with the proj
 yourself is signed with another key (or Android's debug key), so Android refuses to install it over a release: uninstall
 first, which removes the app's data.
 
+## Listening
+
+Replay on Home starts with your last song. Long-press the cover or tap More to manage it. Quick picks use one to three columns as the window grows. With six or more playlists, type part of a name in Library to filter on the phone. Tap the queue heading to return to the current song. Tap a timed lyric to seek.
+
 ## What is different on a phone
 
 - **Looks.** Four looks to choose from in **Settings** (Liquid Glass, Bloom, Vinyl and Ink), with the colours taken from
