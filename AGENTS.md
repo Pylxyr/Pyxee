@@ -11,3 +11,7 @@ Use `rg`, never `grep`. Tests must never contact the real network. Live probes r
 ## Pull requests
 
 Use small commits with plain messages and no attribution trailers on separate `codex/` branches. Stack dependent PRs. Describe changes, evidence and outstanding checks. Never push main, force push or rewrite history.
+
+## Pushing from this machine
+
+Rung 5 on 2026-12-15. Public reads worked but Windows denied Credential Manager, elevation was unavailable, neither token variable was set and gh had no usable login. Keep local branches and hand off `git push -u origin codex/<name>` in the checkout that owns them.

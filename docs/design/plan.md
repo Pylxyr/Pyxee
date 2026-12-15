@@ -2,7 +2,7 @@
 
 Stack each branch on the previous one. Verify each diff, commit locally, then publish by the working push method or document the handoff. Never tag or merge.
 
-- [ ] A · ground-work. Verify base and tools, split both FFmpeg caches, document signing and agent rules. Check workflow pairs and test Git access once.
+- [x] A · ground-work. Verify base and tools, split both FFmpeg caches, document signing and agent rules. Check workflow pairs and test Git access once.
 - [ ] B · desktop. Research players and accessibility, inspect three sizes, choose a direction, implement in tested phases. Compare screenshots, 5,000 rows and idle motion. Run UI CI and docs checks.
 - [ ] C · license. Preserve MIT history, align sources, packaging and About with GPL-3.0-only. Review FFmpeg, notices, deny and docs.
 - [ ] D · android. Research phone and adaptive patterns, inspect app, implement Compose changes in phases. Run Gradle tests, build and device checks where available.
