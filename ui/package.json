@@ -3,7 +3,7 @@
   "private": true,
   "license": "GPL-3.0-only",
   "type": "module",
-  "version": "0.9.7",
+  "version": "0.9.8-rc1",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
