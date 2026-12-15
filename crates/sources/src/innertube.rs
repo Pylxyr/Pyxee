@@ -807,12 +807,7 @@ fn post_authorized(
             if status == 429
                 && let Some(gate) = gate
             {
-                let seconds = r
-                    .headers()
-                    .get("Retry-After")
-                    .and_then(|v| v.to_str().ok())
-                    .and_then(|v| v.trim().parse().ok())
-                    .unwrap_or(120);
+                let seconds = pyxee_net::retry_after(r.headers());
                 gate.retry_after(seconds);
                 return Err(SourceError::RateLimited);
             }
@@ -1078,7 +1073,7 @@ fn range_get(url: &str, headers: &[(String, String)], range: &str) -> Result<(),
         for (k, v) in headers {
             req = req.header(k.as_str(), v.as_str());
         }
-        req.header(RANGE, range).call()
+        pyxee_net::media_get(url, req.header(RANGE, range), true)
     });
     match answer {
         Ok(_) => Ok(()),

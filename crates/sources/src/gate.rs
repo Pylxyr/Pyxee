@@ -213,6 +213,7 @@ impl State {
     /// Time left on the cooldown, if one is on.
     fn cooling(&self, now: Instant) -> Option<Duration> {
         self.cooldown_until
+            .max(pyxee_net::media_until())
             .and_then(|t| t.checked_duration_since(now))
             .filter(|d| !d.is_zero())
     }
@@ -506,6 +507,7 @@ impl Gate {
         if let Some(until) = st
             .cooldown_until
             .max(st.background_until)
+            .max(pyxee_net::media_until())
             .filter(|t| *t > now)
         {
             let mins = (until - now).as_millis().div_ceil(60_000);

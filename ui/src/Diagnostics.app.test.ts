@@ -100,16 +100,11 @@ describe('Diagnostics (where the log is)', () => {
     await waitFor(() => expect(mock.logFolderOpens).toBe(1));
   });
 
-  it('is not in Settings at all while logging is off (the default in the app)', async () => {
+  it('shows request counts while logging is off without exposing file controls', async () => {
     mock.logEnabled = false;
-    await openApp();
-    await fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
-    await screen.findByRole('dialog', { name: 'Settings' });
-    // Give the lookup of the log state time to answer before saying the section is not there.
-    await waitFor(() => expect(screen.getByRole('region', { name: 'Appearance' })).toBeTruthy());
-    await new Promise((r) => setTimeout(r, 20));
-    expect(screen.queryByRole('region', { name: 'Diagnostics' })).toBeNull();
-    expect(screen.queryByRole('tab', { name: 'Diagnostics' })).toBeNull();
+    const section = await openAppearance();
+    await waitFor(() => expect(section.textContent).toContain('player requests'));
+    expect(section.textContent).toContain('Logging is off');
     expect(screen.queryByTestId('log-path')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Open log folder' })).toBeNull();
   });

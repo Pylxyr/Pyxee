@@ -47,7 +47,7 @@
   let { backend }: { backend: Backend | null } = $props();
   let logInfo = $state<LogInfoDto | null>(null);
 
-  // The log location is looked up when the sheet opens. Logging is off by default: the Diagnostics section is only there when it is on.
+  // The log location is looked up when the sheet opens. The file controls appear only while logging is enabled.
   $effect(() => {
     if (nav.themeSheetOpen && backend) void backend.logInfo().then((i) => (logInfo = i));
   });
@@ -66,10 +66,10 @@
     { id: 'connections', label: 'Connections', icon: 'plug', blurb: 'Discord, Last.fm and Spotify import' },
     { id: 'library', label: 'Library', icon: 'library', blurb: 'Back up and restore' },
     { id: 'updates', label: 'Updates', icon: 'refresh', blurb: 'Pyxee and its tools' },
-    { id: 'diagnostics', label: 'Diagnostics', icon: 'bug', blurb: 'The log file' },
+    { id: 'diagnostics', label: 'Diagnostics', icon: 'bug', blurb: 'Playback requests and logs' },
   ]);
   const tabs = $derived(
-    TABS.filter((t) => (t.id === 'updates' ? backend !== null : t.id === 'diagnostics' ? logInfo?.enabled === true : true)),
+    TABS.filter((t) => t.id !== 'updates' || backend !== null),
   );
   const tab = $derived(tabs.find((t) => t.id === nav.settingsTab) ?? tabs[0]!);
 
@@ -303,9 +303,10 @@
           <LibraryBackupSection />
         {:else if tab.id === 'updates'}
           {#if backend}<UpdatesSection {backend} />{/if}
-        {:else if tab.id === 'diagnostics' && logInfo?.enabled}
+        {:else if tab.id === 'diagnostics'}
           <section class="settings-section px-3" aria-label="Diagnostics">
             {#if requestStatus}<p class="muted mb-3" role="status">{requestStatus}</p>{/if}
+            {#if logInfo?.enabled}
             <p class="muted">Pyxee keeps a log of what it does. If a song won't play or keeps skipping, the log says why.</p>
             <p class="well t-caption mt-2 select-all break-all" data-testid="log-path">{logInfo.file}</p>
             {#if logInfo.error}<p class="accent-text mt-1" role="alert">{logInfo.error}</p>{/if}
@@ -313,6 +314,9 @@
               <Button variant="primary" size="sm" onclick={() => backend?.openLogFolder().catch((e) => snackbar.push(messageOf(e)))}>Open log folder</Button>
               <Button size="sm" onclick={copyLogPath}>Copy path</Button>
             </div>
+            {:else}
+              <p class="muted">Logging is off. Request counts stay on this device and reset when Pyxee quits.</p>
+            {/if}
           </section>
         {/if}
         </div>

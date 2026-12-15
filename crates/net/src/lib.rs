@@ -12,6 +12,82 @@
 //!   caller's to judge.
 
 use std::io::ErrorKind;
+use std::time::{Duration, Instant, SystemTime};
+static MEDIA_UNTIL: std::sync::Mutex<Option<Instant>> = std::sync::Mutex::new(None);
+
+fn delay(raw: &str, now: SystemTime) -> Option<u64> {
+    let raw = raw.trim();
+    raw.parse().ok().or_else(|| {
+        let end = httpdate::parse_http_date(raw).ok()?;
+        Some(
+            end.duration_since(now)
+                .unwrap_or_default()
+                .as_millis()
+                .div_ceil(1000)
+                .try_into()
+                .unwrap_or(u64::MAX),
+        )
+    })
+}
+
+#[must_use]
+pub fn retry_after(headers: &ureq::http::HeaderMap) -> u64 {
+    headers
+        .get("Retry-After")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| delay(s, SystemTime::now()))
+        .unwrap_or(120)
+}
+
+#[must_use]
+pub fn media_until() -> Option<Instant> {
+    *MEDIA_UNTIL
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Finish existing transfers. Defer new media opens after a host limit, even with a cached address.
+pub fn media_get(
+    url: &str,
+    req: ureq::RequestBuilder<ureq::typestate::WithoutBody>,
+    opening: bool,
+) -> Result<ureq::http::Response<ureq::Body>, ureq::Error> {
+    let media = url
+        .strip_prefix("https://")
+        .and_then(|v| v.split('/').next())
+        .is_some_and(|h| h.ends_with(".googlevideo.com"));
+    if media && opening && media_until().is_some_and(|until| until > Instant::now()) {
+        return Err(ureq::Error::StatusCode(429));
+    }
+    let answer = req.config().http_status_as_error(false).build().call()?;
+    let status = answer.status().as_u16();
+    if media && status == 429 {
+        let jitter = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .unwrap_or_default()
+            .subsec_millis();
+        let until = Instant::now()
+            + Duration::from_secs(retry_after(answer.headers()).clamp(120, 86400))
+            + Duration::from_millis(u64::from(jitter) + 1);
+        let mut next = MEDIA_UNTIL
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *next = Some(next.map_or(until, |old| old.max(until)));
+    }
+    if status >= 400 {
+        return Err(ureq::Error::StatusCode(status));
+    }
+    Ok(answer)
+}
+
+#[test]
+fn retry_after_seconds_and_dates_round_up() {
+    let start = SystemTime::UNIX_EPOCH + Duration::from_millis(501);
+    assert_eq!(delay(" 300 ", start), Some(300));
+    assert_eq!(delay("Thu, 01 Jan 1970 00:05:00 GMT", start), Some(300));
+    assert_eq!(delay("bad", start), None);
+}
+
 use ureq::config::ConfigBuilder;
 use ureq::tls::{RootCerts, TlsConfig};
 use ureq::typestate::AgentScope;

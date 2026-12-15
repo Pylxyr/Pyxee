@@ -97,6 +97,12 @@ fn outage_server(
                 part.len()
             );
             let _ = s.write_all(head.as_bytes());
+            if limit == 0 {
+                // Opt-in timing fixture. Model one MiB per second, plus ten ms per response.
+                std::thread::sleep(Duration::from_millis(
+                    10 + part.len() as u64 * 1000 / 1_048_576,
+                ));
+            }
             let _ = s.write_all(part);
         }
     });
@@ -241,4 +247,31 @@ fn a_track_is_never_read_into_a_part_that_has_not_arrived_and_plays_on_whole_onc
         !events.iter().any(|e| matches!(e, Event::Failed { .. })),
         "{events:?}"
     );
+}
+
+/// Run on both range implementations with the same 128 kbps, mono PCM fixture.
+#[test]
+#[ignore = "local timing comparison"]
+fn first_pcm() {
+    use pyxee_audio::decode::SampleSource;
+    let mut body = wav(12);
+    body[22..24].copy_from_slice(&1u16.to_le_bytes());
+    body[24..28].copy_from_slice(&8000u32.to_le_bytes());
+    body[28..32].copy_from_slice(&16000u32.to_le_bytes());
+    body[32..34].copy_from_slice(&2u16.to_le_bytes());
+
+    let mut samples = Vec::new();
+    for _ in 0..7 {
+        let url = outage_server(body.clone(), 0, Arc::default(), Arc::default());
+        let start = Instant::now();
+        let http = HttpRangeSource::open(&url).unwrap();
+        let mut decoder = LibavSource::open(Box::new(http)).unwrap();
+        let mut pcm = Vec::new();
+        while !pcm.iter().any(|x: &f32| x.abs() > 0.01) {
+            assert!(decoder.read(&mut pcm).unwrap());
+        }
+        samples.push(start.elapsed().as_millis());
+    }
+    samples.sort_unstable();
+    println!("first PCM ms {samples:?}");
 }

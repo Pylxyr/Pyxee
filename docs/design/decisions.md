@@ -29,3 +29,11 @@ The Windows source tree grew from 77 to 85 distinct cargo tree lines (prefix non
 ## 2026-12-15 - Optional helper
 
 Keep rustypipe-botguard external and opt in for one desktop session. The published program uses Deno and JSDOM. The unpacked Windows x64 program is 42,729,472 bytes and Linux x64 is 46,849,416 bytes, compared with 150,987 bytes for both EJS scripts. The upstream v0.1.2 release offers desktop archives only. Pin hashes calculated from the upstream archives and the single executable in each, restrict extraction to that member via system tar, and keep installation separate from consent. These pins detect changes since review, without independently establishing authorship. No mobile download or automatic activation. No tokens on a bot check, access restriction or rate limit. Verify actual end-to-end playback with consent outside CI.
+
+## 2026-12-15 - Final review
+
+Keep Diagnostics visible without logging. Respect numeric and HTTP-date retry hints on direct player and media requests. A single additional dependency, httpdate, brings the Windows source tree to 86 distinct lines. Existing transfers can finish. A server hint is capped at one day.
+
+## Open before release
+
+Review phone screenshots and frame times, native desktop CPU and Linux behaviour. Validate ARMv7, the packaged notices and a decoder relink. Check compatibility with public playback and the optional helper outside CI. No live service test or automatic release was performed. The release draft assumes the next patch number, 0.9.8, without changing manifests.

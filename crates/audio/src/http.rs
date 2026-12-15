@@ -226,9 +226,12 @@ impl Fetcher {
             if !shared.allowed() {
                 return Err(ureq::Error::Io(io::Error::other("download paused")));
             }
-            with_headers(self.agent.get(&self.url), &self.headers)
-                .header(RANGE, format!("bytes={from}-{to}"))
-                .call()
+            pyxee_net::media_get(
+                &self.url,
+                with_headers(self.agent.get(&self.url), &self.headers)
+                    .header(RANGE, format!("bytes={from}-{to}")),
+                false,
+            )
         });
         match resp {
             Ok(resp) if !answers_range(&resp, from) => Err(FetchError::Transient(
@@ -445,9 +448,11 @@ impl HttpRangeSource {
             if permission.as_ref().is_some_and(|allow| !allow()) {
                 return Err(ureq::Error::Io(io::Error::other("prefetch cancelled")));
             }
-            with_headers(agent.get(url), headers)
-                .header(RANGE, "bytes=0-0")
-                .call()
+            pyxee_net::media_get(
+                url,
+                with_headers(agent.get(url), headers).header(RANGE, "bytes=0-0"),
+                true,
+            )
         };
         let resp = match pyxee_net::retry_stale(first) {
             Ok(r) => r,

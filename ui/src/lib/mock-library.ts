@@ -245,10 +245,10 @@ export class MockLibrary implements LibraryBackend {
   }
   async localRescan() { return this.#localChanged(); }
 
-  #cache: AudioCacheDto = { requestStatus: '', songs: 12, usedMb: 58, limitMb: 1024 };
+  #cache: AudioCacheDto = { requestStatus: 'YouTube · last hour · 0 player requests · 0 refused · 0 retried', songs: 12, usedMb: 58, limitMb: 1024 };
   async audioCacheGet() { return { ...this.#cache }; }
   async audioCacheSetLimit(limitMb: number) {
-    this.#cache = limitMb === 0 ? { requestStatus: '', songs: 0, usedMb: 0, limitMb } : { ...this.#cache, limitMb, usedMb: Math.min(this.#cache.usedMb, limitMb) };
+    this.#cache = limitMb === 0 ? { requestStatus: 'YouTube · last hour · 0 player requests · 0 refused · 0 retried', songs: 0, usedMb: 0, limitMb } : { ...this.#cache, limitMb, usedMb: Math.min(this.#cache.usedMb, limitMb) };
     this.emitOffline();
     return { ...this.#cache };
   }

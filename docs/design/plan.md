@@ -9,4 +9,4 @@ Stack each branch on the previous one. Verify each diff, commit locally, then pu
 - [x] E · requests. Apply Appendix A, test budget, shared resolves, expiry, volume, ranges, cooldown, diagnostics and batch pacing. Count fake-server traffic, run workspace CI.
 - [x] F · clients. Review player protocol, isolate fallback, track supported client capabilities and upstream drift. Test limits, fallback and scheduled checks offline.
 - [x] G · tokens. Review optional provider, expiry, consent and privacy. Check disabled path, helper contract and docs.
-- [ ] H · closeout. Reconcile release notes, privacy, credits, checks, numbers and branch handoff. No release.
+- [x] H · closeout. Reconcile release notes, privacy, credits, checks, numbers and branch handoff. No release.

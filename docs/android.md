@@ -44,3 +44,7 @@ Replay on Home starts with your last song. Long-press the cover or tap More to m
   and nothing else.
 - **Not in the Android app:** playing the music stored on the phone, Last.fm, SponsorBlock, the sleep timer, Spotify
   import, update checks, and the desktop's tray, Discord and yt-dlp. The Windows app has most of these.
+
+## Playback limits
+
+**Settings** > **Data** shows the last hour of player requests, refusals and retries for the current session. A countdown appears when background downloads pause. Kept songs remain available. The optional desktop helper and yt-dlp are absent on Android.
