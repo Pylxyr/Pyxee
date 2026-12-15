@@ -2589,9 +2589,11 @@ fn the_song_queued_next_downloads_only_its_start_while_the_one_heard_is_still_co
         a_count.load(Ordering::SeqCst) < 5,
         "song 1 was still downloading when song 2's requests were counted (or this test is too slow to show anything)"
     );
+    // A chunk is kept past the decoder, which reads a little over one chunk of this uncompressed audio before it
+    // waits: three of the four chunks at most, depending on which thread gets there first.
     assert!(
-        held <= 3,
-        "only the first request and the start of song 2 (two chunks at most), not {held} requests"
+        held <= 4,
+        "only the first request and the start of song 2 (three chunks at most), not {held} requests"
     );
     assert!(
         r.run_until(30, |_| b_count.load(Ordering::SeqCst) >= 5),

@@ -133,6 +133,7 @@ mod imp {
     pub fn load(_target: &str) -> Option<String> {
         None
     }
+    #[allow(clippy::unnecessary_wraps)] // the same signature as on Windows, where deleting can fail
     pub fn forget(_target: &str) -> Result<(), String> {
         Ok(())
     }
