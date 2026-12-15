@@ -177,6 +177,8 @@ export interface Backend extends LibraryBackend {
   /** The loudness (LUFS) they are brought to. */
   setLevelTarget(lufs: number): Promise<void>;
   /** Whether a yt-dlp that is found may be run. Off by default. */
+  setPlaybackHelper?(on: boolean): Promise<boolean>;
+  installPlaybackHelper?(): Promise<void>;
   setYtdlp(on: boolean): Promise<void>;
   /** Makes the native window frame and backdrop follow the chosen theme; `null` follows the system again. */
   setWindowTheme(theme: 'dark' | 'light' | null): Promise<void>;
@@ -357,6 +359,8 @@ export async function tauriBackend(): Promise<Backend> {
     setAutomix: (on) => invoke<void>('set_automix', { on }),
     setLeveling: (on) => invoke<void>('set_leveling', { on }),
     setLevelTarget: (lufs) => invoke<void>('set_level_target', { lufs }),
+    setPlaybackHelper: (on) => invoke<boolean>('set_playback_helper', { on }),
+    installPlaybackHelper: () => invoke<void>('install_playback_helper'),
     setYtdlp: (on) => invoke<void>('set_ytdlp', { on }),
     setWindowTheme: (theme) => invoke<void>('set_window_theme', { theme }).catch(() => {}),
     setWindowTint: (tint) =>

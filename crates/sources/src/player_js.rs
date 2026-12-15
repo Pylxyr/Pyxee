@@ -222,7 +222,7 @@ fn param(query: &str, name: &str) -> Option<String> {
         .find(|(k, _)| k == name)
         .map(|(_, v)| v.into_owned())
 }
-fn replace(url: &str, key: &str, value: &str) -> String {
+pub(crate) fn replace(url: &str, key: &str, value: &str) -> String {
     let (base, query) = url.split_once('?').unwrap_or((url, ""));
     let mut parts = query
         .split('&')

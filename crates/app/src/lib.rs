@@ -259,6 +259,8 @@ pub fn run() {
             updater::update_install_app,
             updater::update_check_ytdlp,
             updater::update_install_ytdlp,
+            updater::set_playback_helper,
+            updater::install_playback_helper,
             commands::search_filters,
             commands::get_library,
             commands::library_set_liked,

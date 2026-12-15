@@ -759,9 +759,27 @@ fn post_with_gate(
     id: &str,
     gate: Option<&Gate>,
 ) -> Result<(u16, String), SourceError> {
+    post_authorized(c, endpoint, id, gate, None)
+}
+
+fn player_token(body: String, token: Option<&str>) -> Result<String, SourceError> {
+    let Some(token) = token else { return Ok(body) };
+    let mut data: Value =
+        serde_json::from_str(&body).map_err(|_| SourceError::Parse("player request".into()))?;
+    data["serviceIntegrityDimensions"] = json!({"poToken":token});
+    Ok(data.to_string())
+}
+
+fn post_authorized(
+    c: &Client,
+    endpoint: &str,
+    id: &str,
+    gate: Option<&Gate>,
+    token: Option<&str>,
+) -> Result<(u16, String), SourceError> {
     // A test server is asked as it is; YouTube is asked as a visitor.
     let visitor = (endpoint == ENDPOINT).then(visitor_data).flatten();
-    let body = request_body_with(c, id, visitor.as_deref());
+    let body = player_token(request_body_with(c, id, visitor.as_deref()), token)?;
     // A question, not an action: a connection the server closed while it sat idle is simply tried again.
     let agent = crate::net::agent();
     let url = endpoint_for(c, endpoint);
@@ -825,7 +843,17 @@ fn post_checked(
     id: &str,
     gate: Option<&Gate>,
 ) -> Result<String, SourceError> {
-    match post_with_gate(c, endpoint, id, gate)? {
+    authorized_answer(c, endpoint, id, gate, None)
+}
+
+fn authorized_answer(
+    c: &Client,
+    endpoint: &str,
+    id: &str,
+    gate: Option<&Gate>,
+    token: Option<&str>,
+) -> Result<String, SourceError> {
+    match post_authorized(c, endpoint, id, gate, token)? {
         (200..=299, body) => Ok(body),
         (429, _) => Err(SourceError::RateLimited),
         (code, _) => Err(SourceError::Failed(format!(
@@ -1337,7 +1365,7 @@ pub(crate) fn terminal(e: &SourceError) -> bool {
     is_bot_check(e)
         || matches!(e, SourceError::Unavailable(reason) if {
             let r = reason.to_ascii_lowercase();
-            r.contains("country") || r.contains("region") || r.contains("sign in to confirm")
+            ["country","region","sign in","premium","members only","private video","age-restricted","purchase","rent this"].iter().any(|s|r.contains(s))
         })
 }
 
@@ -1354,8 +1382,49 @@ pub(crate) fn fetch_counted(
     {
         clients.insert(2, tv);
     }
-    clients.retain(|c| c.eligible(false));
+    if endpoint == ENDPOINT && crate::po::provider().is_some() {
+        if setting.as_deref().is_none_or(|v| v.trim().is_empty())
+            && let Some(android) = CLIENTS.iter().find(|c| c.key == "ANDROID")
+        {
+            clients.push(android);
+        }
+        clients.retain(|c| c.eligible(true));
+    } else {
+        clients.retain(|c| c.eligible(false));
+    }
     fetch_stream_from(gate, &clients, endpoint, id)
+}
+
+fn proofs(
+    c: &Client,
+    endpoint: &str,
+    id: &str,
+) -> Result<(Option<String>, Option<String>), SourceError> {
+    use TokenContext::{Both, Player, Streaming};
+    if c.token == TokenContext::None {
+        return Ok((None, None));
+    }
+    let missing = || SourceError::Failed("The optional playback helper is unavailable".into());
+    if endpoint != ENDPOINT {
+        return Err(missing());
+    }
+    let provider = crate::po::provider().ok_or_else(missing)?;
+    let session = if matches!(c.token, Streaming | Both) {
+        Some(
+            provider
+                .session(&visitor_data().ok_or_else(missing)?)
+                .ok_or_else(missing)?
+                .value,
+        )
+    } else {
+        None
+    };
+    let content = if matches!(c.token, Player | Both) {
+        Some(provider.content(id).ok_or_else(missing)?.value)
+    } else {
+        None
+    };
+    Ok((content, session))
 }
 
 fn fetch_stream_from(
@@ -1378,14 +1447,27 @@ fn fetch_stream_from(
     };
     let tries = {
         let m = lock();
-        plan(ladder, m.last_good, &m.cooling, Instant::now())
+        let now = Instant::now();
+        let (plain, protected): (Vec<_>, Vec<_>) = ladder
+            .iter()
+            .copied()
+            .partition(|c| c.token == TokenContext::None);
+        let mut ordered = plan(&plain, m.last_good, &m.cooling, now);
+        // Preserve the three-attempt cap. A token client can never displace a plain one.
+        if ordered.len() < MAX_TRIES
+            && let Some(&fallback) = plan(&protected, m.last_good, &m.cooling, now).first()
+        {
+            ordered.push(fallback);
+        }
+        ordered
     };
     let mut last = SourceError::Failed("no client to ask".into());
     // Whether some client got an answer: being offline is then one request's bad luck, not the state of the network.
     let mut answered = false;
     for (attempt, client) in tries.into_iter().enumerate() {
         let found = gate.player(if attempt == 0 { "resolve" } else { "retry" }, 1, || {
-            let body = post_checked(client, endpoint, id, Some(gate))?;
+            let (content, session) = proofs(client, endpoint, id)?;
+            let body = authorized_answer(client, endpoint, id, Some(gate), content.as_deref())?;
             let body = if client.javascript {
                 if endpoint != ENDPOINT {
                     return Err(SourceError::Parse("Local player script disabled".into()));
@@ -1394,7 +1476,10 @@ fn fetch_stream_from(
             } else {
                 body
             };
-            let stream = parse_player_as(client, &body, id)?;
+            let mut stream = parse_player_as(client, &body, id)?;
+            if let Some(value) = session {
+                stream.url = crate::player_js::replace(&stream.url, "pot", &value);
+            }
             probe(&stream)?;
             Ok(stream)
         });
@@ -2315,6 +2400,22 @@ mod tests {
                     .contains(&format!("{after} player requests · 0 refused"))
             );
         }
+    }
+
+    #[test]
+    fn visitor_and_content_proofs_stay_separate() {
+        let data = player_token(request_body(ID), Some("video-only")).unwrap();
+        let request: Value = serde_json::from_str(&data).unwrap();
+        assert_eq!(
+            request["serviceIntegrityDimensions"]["poToken"],
+            "video-only"
+        );
+        assert_eq!(
+            crate::player_js::replace("https://a.googlevideo.com/v?k=x", "pot", "abc="),
+            "https://a.googlevideo.com/v?k=x&pot=abc%3D"
+        );
+        assert_eq!(proofs(&VISIONOS, ENDPOINT, ID).unwrap(), (None, None));
+        assert!(proofs(client("ANDROID"), "http://127.0.0.1/", ID).is_err());
     }
 
     #[test]

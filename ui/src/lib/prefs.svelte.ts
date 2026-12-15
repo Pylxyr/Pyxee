@@ -257,6 +257,7 @@ class Prefs {
   }
   /** Let Pyxee run a yt-dlp it finds (Settings -> Updates). Off by default; pushed to the app, which reads it before every run. */
   ytdlp = $state(loadYtdlp());
+  playbackHelper = $state(false); // Explicit consent for this session only.
   setYtdlp(on: boolean) {
     this.ytdlp = on;
     try {

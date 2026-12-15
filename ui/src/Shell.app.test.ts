@@ -640,6 +640,22 @@ describe('Updates settings', () => {
     expect(within(section).getByRole('button', { name: 'Update yt-dlp' })).toBeTruthy();
   });
 
+  it('keeps helper installation and consent separate', async () => {
+    const section = await openUpdates();
+    const toggle = within(section).getByLabelText(/Allow the playback helper/) as HTMLInputElement;
+    expect(toggle.checked).toBe(false);
+    await fireEvent.click(toggle);
+    await waitFor(() => expect(within(section).getByText(/No helper found/)).toBeTruthy());
+    expect(toggle.checked).toBe(false);
+    await fireEvent.click(within(section).getByRole('button', { name: 'Install playback helper' }));
+    await waitFor(() => expect(mock.helperInstalled).toBe(true));
+    expect(mock.helperEnabled).toBe(false);
+    await fireEvent.click(toggle);
+    await waitFor(() => expect(mock.helperEnabled).toBe(true));
+    await fireEvent.click(toggle);
+    await waitFor(() => expect(mock.helperEnabled).toBe(false));
+  });
+
   it('Use yt-dlp is off by default and the switch reaches the app', async () => {
     try {
       localStorage.removeItem('pyxee.useYtdlp');

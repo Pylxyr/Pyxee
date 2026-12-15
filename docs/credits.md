@@ -88,3 +88,5 @@ Back to the [README](../README.md).
 
 - [yt-dlp-ejs 0.9.0](https://github.com/yt-dlp/ejs) supplies the two bundled solver scripts. Unlicense with MIT and ISC components. Preserve the headers and licence under `crates/sources/ejs`. The [yt-dlp EJS protocol](https://github.com/yt-dlp/yt-dlp/blob/master/yt_dlp/extractor/youtube/jsc/_builtin/ejs.py) and [client profiles](https://github.com/yt-dlp/yt-dlp/blob/master/yt_dlp/extractor/youtube/_base.py) are Unlicense references. Use `python scripts/update_ejs.py --check` to check pinned bytes offline.
 - [rquickjs 0.15.0](https://github.com/DelSkayn/rquickjs) and [QuickJS-NG](https://github.com/quickjs-ng/quickjs) provide the embedded JS runtime under MIT. No Google player source is bundled.
+
+- [rustypipe-botguard](https://codeberg.org/ThetaDev/rustypipe-botguard) v0.1.2, MIT, external optional desktop program using CLI API 1. No code from the helper is linked into Pyxee.

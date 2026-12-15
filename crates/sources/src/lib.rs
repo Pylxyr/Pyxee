@@ -11,6 +11,7 @@ pub mod local;
 mod net;
 pub mod pagecache;
 mod player_js;
+pub mod po;
 pub mod resolution;
 mod scrub;
 pub mod songlist;

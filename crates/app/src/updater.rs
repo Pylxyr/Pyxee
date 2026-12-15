@@ -664,8 +664,104 @@ pub async fn update_install_ytdlp(
         .map_err(|e| e.to_string())?
 }
 
+#[tauri::command]
+#[allow(clippy::needless_pass_by_value)] // Tauri command arguments are extracted by value.
+pub fn set_playback_helper(state: State<'_, AppState>, on: bool) -> Result<bool, String> {
+    Ok(pyxee_sources::po::enable(&data_dir(&state)?, on))
+}
+
+// v0.1.2, commit 13e7e7d11d70e3541f48cb1f3b3ec70dd5cb9072. Both archive and executable are pinned.
+fn helper_asset(os: &str, arch: &str) -> Option<(&'static str, &'static str, &'static str)> {
+    match (os, arch) {
+        ("windows", "x86_64") => Some((
+            "x86_64-pc-windows-msvc.zip",
+            "edb9e482ca77e3e4ecd4a2d3270f58c9169f03770db1568b3429cc8cf4c4b279",
+            "daa3dd2b13535d42a79366368a8fb14c489c4b3c585e33d3c5a047d88b6837fa",
+        )),
+        ("linux", "x86_64") => Some((
+            "x86_64-unknown-linux-gnu.tar.xz",
+            "4f2ec561e8f9fadece7deadc6ce0624fbdedd852222c3eb194c22153b1323129",
+            "98dc524f48beeb6cbc98f5de939de4a65683170a9721ce34179b31098f98e95a",
+        )),
+        ("linux", "aarch64") => Some((
+            "aarch64-unknown-linux-gnu.tar.xz",
+            "4d038857374a69aea9be8ded981d93a776dc88d4e254f5c6d292746099abf69a",
+            "495a3fc65a41b5260e589201deef80406873fca05bbe4c0959cc369b2b8235b1",
+        )),
+        _ => None,
+    }
+}
+
+fn unpack_helper(bytes: Vec<u8>, digest: &str) -> Result<Vec<u8>, String> {
+    use std::io::Write;
+    update::verify(&bytes, digest).map_err(|e| e.to_string())?;
+    let tar = if cfg!(windows) {
+        PathBuf::from(std::env::var_os("SystemRoot").ok_or("Missing Windows system folder")?)
+            .join("System32/tar.exe")
+    } else {
+        PathBuf::from("/usr/bin/tar")
+    };
+    let mut cmd = Command::new(tar);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000);
+    }
+    let mut child = cmd
+        .args(["-xOf", "-", pyxee_sources::po::NAME])
+        .env_remove("TAR_OPTIONS")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|_| "Cannot start system tar")?;
+    let mut input = child.stdin.take().ok_or("Cannot open tar input")?;
+    let writer = std::thread::spawn(move || input.write_all(&bytes));
+    let out = child
+        .wait_with_output()
+        .map_err(|_| "Cannot read the helper archive")?;
+    if !out.status.success() || !matches!(writer.join(), Ok(Ok(()))) {
+        return Err("The system could not unpack the helper".into());
+    }
+    Ok(out.stdout)
+}
+
+#[tauri::command]
+pub async fn install_playback_helper(state: State<'_, AppState>) -> Result<(), String> {
+    let dir = data_dir(&state)?;
+    let _guard = InstallGuard::acquire()?;
+    tauri::async_runtime::spawn_blocking(move||{
+        let (asset,archive,exe)=helper_asset(std::env::consts::OS,std::env::consts::ARCH).ok_or("No published helper for this platform")?;
+        let target=dir.join("tools").join(pyxee_sources::po::NAME);
+        if target.exists(){return Err("A playback helper is already installed in the tools folder.".into())}
+        let url=format!("https://codeberg.org/ThetaDev/rustypipe-botguard/releases/download/v0.1.2/rustypipe-botguard-v0.1.2-{asset}");
+        let bytes=unpack_helper(get(&url,20*1024*1024)?,archive)?;
+        // Verify again on disk. Installing must never execute the tool or opt the listener in.
+        update::install_verified(&target,&bytes,exe,|tmp|{
+            update::verify(&std::fs::read(tmp).map_err(|e|e.to_string())?,exe).map_err(|e|e.to_string())?;
+            Ok("0.1.2".into())
+        }).map_err(|e|e.to_string())?;
+        Ok(())
+    }).await.map_err(|e|e.to_string())?
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_pinned_helpers_and_no_extraction_before_verification() {
+        assert!(super::helper_asset("android", "aarch64").is_none());
+        for (os, arch) in [
+            ("windows", "x86_64"),
+            ("linux", "x86_64"),
+            ("linux", "aarch64"),
+        ] {
+            let (_, archive, exe) = super::helper_asset(os, arch).unwrap();
+            assert_ne!(archive, exe);
+            assert_eq!(exe.len(), 64);
+            assert!(super::unpack_helper(vec![0; 8], archive).is_err());
+        }
+    }
+
     #[cfg(windows)]
     #[test]
     fn a_plain_file_has_no_signature_according_to_windows() {

@@ -15,6 +15,30 @@
 
   let { backend }: { backend: Backend } = $props();
 
+  let helperStatus = $state('');
+  let helperBusy = $state(false);
+  let pendingHelper = $state<boolean | null>(null);
+  async function helper(action: 'install' | boolean) {
+    if (helperBusy) return;
+    helperBusy = true;
+    try {
+      if (action === 'install' && backend.installPlaybackHelper) {
+        helperStatus = 'Downloading and checking the helper…';
+        await backend.installPlaybackHelper();
+        helperStatus = 'Installed. Turn on the switch to use it.';
+      } else if (typeof action === 'boolean' && backend.setPlaybackHelper) {
+        pendingHelper = action;
+        prefs.playbackHelper = await backend.setPlaybackHelper(action);
+        helperStatus = action && !prefs.playbackHelper ? 'No helper found. Install it first.' : '';
+      }
+    } catch (e) {
+      helperStatus = messageOf(e);
+    } finally {
+      pendingHelper = null;
+      helperBusy = false;
+    }
+  }
+
   type Phase = 'idle' | 'checking' | 'installing';
 
   let toolPhase = $state<Phase>('idle');
@@ -158,4 +182,19 @@
       {/if}
     </div>
   </div>
+  {#if backend.setPlaybackHelper && backend.installPlaybackHelper}
+    <div class="mt-5">
+      <Toggle
+        label="Allow the playback helper for this session"
+        hint="If the usual players fail, Pyxee can run rustypipe-botguard from its data folder or PATH. It contacts YouTube BotGuard and uses the video and visitor IDs. Only enable a copy you trust. This resets when Pyxee quits."
+        disabled={helperBusy}
+        checked={pendingHelper ?? prefs.playbackHelper}
+        onchange={(on) => void helper(on)}
+      />
+      <div class="mt-2 flex flex-wrap gap-2">
+        <Button size="sm" disabled={helperBusy || prefs.playbackHelper} onclick={() => helper('install')}>Install playback helper</Button>
+      </div>
+      <p class="t-caption muted mt-1" role="status">{helperStatus || 'Optional download from Codeberg, version 0.1.2. Installing leaves the switch off.'}</p>
+    </div>
+  {/if}
 </section>

@@ -60,3 +60,9 @@ Back to the [README](../README.md). Pyxee's own files on your computer are descr
 ## Player fallback
 
 If the ordinary clients fail, Pyxee may ask www.youtube.com for its iframe API and a player script under /s/player/. The embedded JS engine has no file, network or device functions. Pyxee may save a processed copy as `ejs-090-<player id>.js` in its data folder. Copies older than five days are ignored. Deleting them while Pyxee is closed is safe. No JavaScript service receives your song choices.
+
+## Optional desktop playback helper
+
+In **Settings** > **Updates**, **Install playback helper** contacts Codeberg for rustypipe-botguard v0.1.2. Pyxee checks the pinned SHA-256 of both the archive and executable. Installing leaves the helper off. **Allow the playback helper for this session** allows an external program to run with your user permissions. Pyxee looks in the data folder's `tools` directory, then the data folder, then absolute folders on PATH. Only use copies you trust. A manually supplied program is outside Pyxee's download verification.
+
+Only after the available ordinary players fail can the helper receive the video ID and anonymous visitor ID as command-line arguments. Other programs on this device may see them. The helper contacts YouTube's BotGuard endpoints (Create and GenerateIT) and downloads code to generate proof-of-origin tokens. Google sees your network address. Pyxee sends a content token with the player request and a session token with the media address when required. The helper runs with snapshots disabled. Tokens are held in memory until expiry or until the helper is switched off. A previously resolved stream may still finish. Restarting Pyxee resets consent. The Android app has no external helper option.

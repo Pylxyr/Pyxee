@@ -174,6 +174,13 @@ export class MockBackend extends MockLibrary implements Backend {
   levelTarget = -14;
   async setLevelTarget(lufs: number) { this.levelTarget = lufs; }
   ytdlp = false;
+  helperInstalled = false;
+  helperEnabled = false;
+  async installPlaybackHelper() { this.helperInstalled = true; }
+  async setPlaybackHelper(on: boolean) {
+    this.helperEnabled = on && this.helperInstalled;
+    return this.helperEnabled;
+  }
   async setYtdlp(on: boolean) { this.ytdlp = on; }
   /** Demo log location, and a count of how many times the folder was opened. */
   logFolderOpens = 0;
