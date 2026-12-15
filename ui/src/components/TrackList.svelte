@@ -1,4 +1,5 @@
 <script lang="ts">
+  import WindowRows from '../components/WindowRows.svelte';
   import type { Snippet } from 'svelte';
   import type { TrackDto } from '$lib/bindings/TrackDto';
   import type { MenuExtra } from '$lib/nav.svelte';
@@ -51,9 +52,9 @@
   {/if}
   <ul aria-label={label}>
     {#if tracks}
-      {#each rows as r (r.key)}
+      <WindowRows {rows}>{#snippet children(r)}
         <TrackRow {sleeves} track={r.item} selectKey={r.key} index={numbered ? r.index : undefined} extras={extras?.(r.item)} onplay={() => onplay?.(r.index)} />
-      {/each}
+      {/snippet}</WindowRows>
     {/if}
     {@render children?.()}
   </ul>

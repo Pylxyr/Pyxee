@@ -7,7 +7,7 @@
   import { isAlbumRelease, newPlaylist, openPlaylistMenu } from '$lib/actions';
   import { coverRefresh } from '$lib/coverrefresh.svelte';
   import { importing } from '$lib/importing.svelte';
-  import { count, formatSpan, groupByDay, songs } from '$lib/format';
+  import { titleOf, artistOf, count, formatSpan, groupByDay, songs } from '$lib/format';
   import { coverColorsOf } from '$lib/covercolors.svelte';
   import { heroTones } from '$lib/color';
   import { Loaded } from '$lib/loaded.svelte';
@@ -58,6 +58,12 @@
   // The lists made from listening that have songs in them (an empty one has nothing to open).
   const smartLists = $derived((smartSource.data ?? []).filter((l) => l.tracks.length > 0));
   const liked = $derived(likedSource.data ?? []);
+  let filter = $state('');
+  const matches = $derived.by(() => {
+    const term = filter.trim().toLocaleLowerCase();
+    return term ? liked.filter((t) => [titleOf(t), artistOf(t), t.album?.title ?? '']
+      .some((part) => part.toLocaleLowerCase().includes(term))) : liked;
+  });
   const history = $derived(historySource.data ?? []);
 
   // Detail lists reload whenever the library changes (likes, plays, undo, ...).
@@ -160,7 +166,18 @@
         </div>
       </div>
       <OfflineStatus class="mb-3" list={LIKED_LIST} />
-      <TrackList label="Liked songs" tracks={liked} onplay={(i) => player.playTracks(liked, i)} />
+      <div class="liked-filter">
+        <input type="search" class="field" bind:value={filter} aria-label="Filter liked songs" placeholder="Filter by song, artist or album" />
+        {#if filter}
+          <span class="muted nums" role="status">{songs(matches.length)}</span>
+          <Button size="sm" onclick={() => (filter = '')}>Reset filter</Button>
+        {/if}
+      </div>
+      {#if matches.length}
+        <TrackList label="Liked songs" tracks={matches} onplay={(i) => player.playTracks(matches, i)} />
+      {:else}
+        <p class="muted py-4">No liked songs match this filter.</p>
+      {/if}
     {/if}
   {:else if nav.libraryTab === 'playlists'}
     <div class="toolbar">

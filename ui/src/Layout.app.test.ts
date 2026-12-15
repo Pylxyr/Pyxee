@@ -142,7 +142,8 @@ describe('pages keep their header in place while the body scrolls', () => {
   });
 
   it('Library: the title and tabs stay, the lists scroll', async () => {
-    await mock.setLiked(DEMO_TRACKS[0]!, true);
+    mock.recordPlay(DEMO_TRACKS[1]!);
+  mock.recordPlay(DEMO_TRACKS[0]!);
     await openApp();
     await fireEvent.click(screen.getByRole('button', { name: /Library/ }));
     await screen.findByRole('list', { name: 'Liked songs' });
@@ -297,4 +298,27 @@ it('keeps history actions with the record on Home', async () => {
   await openApp();
   expect(await screen.findByRole('region', { name: 'Featured' })).toBeTruthy();
   expect(document.querySelector('.listening-start .banner')).toBeTruthy();
+});
+
+it('filters liked songs locally and can reset an empty match', async () => {
+  await mock.setLiked(DEMO_TRACKS[0]!, true);
+  await openApp();
+  nav.go('library');
+  const box = await screen.findByLabelText('Filter liked songs');
+  await fireEvent.input(box, { target: { value: 'xyz-no-hit' } });
+  expect(screen.getByText(/No liked songs match/)).toBeTruthy();
+  await fireEvent.click(screen.getByText('Reset filter'));
+  expect(screen.getByRole('list', { name: 'Liked songs' })).toBeTruthy();
+});
+
+it('bounds mounted rows without hiding matches beyond the first window', async () => {
+  mock.likedGet = async () => Array.from({ length: 5000 }, (_, i) => ({
+    ...DEMO_TRACKS[0]!, key: 'demo:' + i, title: 'Song ' + (i + 1),
+  }));
+  await openApp();
+  nav.go('library');
+  const box = await screen.findByLabelText('Filter liked songs');
+  expect(document.querySelectorAll('.trow').length).toBeLessThan(50);
+  await fireEvent.input(box, { target: { value: 'Song 5000' } });
+  expect(screen.getByText('Song 5000')).toBeTruthy();
 });

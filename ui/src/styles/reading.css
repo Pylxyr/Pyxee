@@ -40,3 +40,11 @@
   .home-body .listening-start .banner .hero .hero-actions { gap: 6px; }
   .home-body .listening-start .banner .hero .hero-actions .btn-primary { min-width: 0; }
 }
+
+.liked-filter { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 12px 0; }
+.liked-filter .field { flex: 1; min-width: min(100%, 200px); max-width: 420px; }
+.results .top-actions { flex-wrap: wrap; }
+@container home (min-width: 760px) {
+  .home-body .short-shelves { display: grid; grid-template-columns: minmax(210px, 1fr) minmax(0, 1.65fr); gap: var(--section-gap); }
+  .home-body .short-shelves .daily-grid { grid-auto-columns: min(200px, 68%); }
+}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import WindowRows from '../components/WindowRows.svelte';
   import { player } from '$lib/player.svelte';
   import { search } from '$lib/search.svelte';
   import { snackbar } from '$lib/snackbar.svelte';
@@ -156,6 +157,7 @@
                 <div class="top-actions mt-3">
                   <Button variant="primary" onclick={() => player.playTracks([top])}><Icon name="play" size={16} fill />Play</Button>
                   <Button aria-label="Start a radio from {titleOf(top)}" onclick={() => void playWithRelated(top)}><Icon name="radio" size={16} />Radio</Button>
+                  <Button aria-label="Add {titleOf(top)} to playlist" onclick={() => (nav.pickTrack = top)}><Icon name="plus" size={16} />Playlist</Button>
                 </div>
               </div>
             </div>
@@ -178,7 +180,7 @@
           </ul>
         {:else}
         <TrackList label="Results" head={false} select={rows.flatMap((r) => (r.item.type === 'track' ? [{ key: r.key, track: r.item.track }] : []))}>
-          {#each rows as r (r.key)}
+          <WindowRows {rows}>{#snippet children(r)}
             {@const item = r.item}
             {@const i = r.index}
             {#if item.type === 'track'}
@@ -221,7 +223,7 @@
                 </button>
               </li>
             {/if}
-          {/each}
+          {/snippet}</WindowRows>
         </TrackList>
         {/if}
         </div>

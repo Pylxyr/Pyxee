@@ -335,6 +335,7 @@
       </section>
     {/if}
     </div>
+    <div class:short-shelves={mixes.length > 0 && mixes.length <= 2 && favourites.length > 0}>
     {#if mixes.length > 0}
       <section class="min-w-0">
         <SectionHead>Your mixes</SectionHead>
@@ -374,6 +375,7 @@
         <RankChart label="On repeat" tracks={favourites} onplay={(i) => void playPick(favourites, i)} />
       </section>
     {/if}
+    </div>
     </div>
   {:else}
     <div class="home-body">
