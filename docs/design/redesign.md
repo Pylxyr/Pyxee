@@ -36,3 +36,17 @@ A full cover wall makes repeated listening harder to scan. An endless discovery 
 Home has a first-play prompt, skeleton and local history fallback. Library tabs retain their empty guidance, skeletons and read errors. A filtered miss has a local reset. Search keeps results while switching filters, uses a skeleton on first load and distinguishes no match from retryable failure. Queue is local with an empty prompt and per-song status. Lyrics distinguish loading, missing, instrumental and unsynced text. Settings search reports no matching category.
 
 Keep selection keyed to all rows while mounting a small slice for long track lists. Check scrolling, focus and original indices. Measure the mock perf report separately from native CPU and device frame times. Avoid per-frame layout and idle work.
+
+## Browser review
+
+| Window | Before | After |
+| --- | --- | --- |
+| 1440 × 900 | ![Home before](before1440.png) | ![Home after](after1440.png) |
+| 1024 × 720 | ![Home before](before1024.png) | ![Home after](after1024.png) |
+| 640 × 760 | ![Home before](before640.png) | ![Home after](after640.png) |
+
+[Synced lyrics](lyrics.png) retain seekable lines. The current line has a position marker and aria-current.
+
+Chromium headless on Windows, Vite mock at 1440 × 900, ?home&perf&len=210. Playing the feature, TaskDuration over 10.5 seconds used 0.30% of one core on the renderer main thread. The first perf.ts interval including startup reported 558 nodes, 153 mutations, one running animation, one long task and three long frames. No ambient animation was added. Native decoder, GPU, WebKitGTK and minimised CPU remain unmeasured.
+
+Injected 5,000 unique mock likes in memory. Scrolling 34 CSS pixels per animation frame for 150 frames gave median 16.7 ms and p95 18.4 ms. At most 32 song rows mounted. Jumping to the bottom and clicking Song 5000 played Song 5000. The mixed navigation and scroll interval had 1,539 mutations, six long frames and no long tasks. Disabling recycled entrances reduced sampled running animations from 147 to 23 in these runs. This is a developer smoke measurement, not a sustained native frame guarantee.

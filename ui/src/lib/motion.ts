@@ -357,6 +357,8 @@ function arrive(entries: IntersectionObserverEntry[]): void {
  */
 export function reveal(node: HTMLElement): { destroy(): void } | undefined {
   if (prefersReducedMotion() || typeof IntersectionObserver !== 'function' || typeof node.animate !== 'function' || listChangeMs(1) > 0) return undefined;
+  // Recycled rows should already be legible as they enter the viewport.
+  if (node.parentElement?.firstElementChild?.classList.contains('window-start')) return undefined;
   node.dataset.reveal = '';
   waiting.add(node);
   watcher ??= new IntersectionObserver(arrive, { rootMargin: `0px 0px -${REVEAL_BOTTOM_PX}px 0px` });

@@ -46,5 +46,6 @@
 
 <style>
   :global(.tracklist ul:has(> .window-start)) { overflow-anchor: none; padding: 0; gap: 0; }
+  :global(.tracklist .window-start ~ .trow *) { animation: none; }
   :global(.tracklist .window-start ~ .trow) { height: 60px; margin: 0; animation: none; }
 </style>

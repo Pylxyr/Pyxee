@@ -16,7 +16,7 @@ describe('the stylesheet', () => {
     const parts = stylesheetParts();
     expect(parts[0]).toBe('styles/tokens.css');
     expect(parts[1]).toBe('styles/components.css');
-    expect(parts.slice(-2)).toEqual(['styles/shell.css', 'styles/listening.css']);
+    expect(parts.slice(-3)).toEqual(['styles/shell.css', 'styles/listening.css', 'styles/reading.css']);
   });
 
   it('reads as one sheet with no import of ours left in it', () => {
