@@ -407,6 +407,7 @@ impl Gate {
         st.last_end = last_end;
         out
     }
+
     /// [`direct`](Self::direct) for a request to `YouTube`'s player: the one `YouTube` counts per hour. It takes no turn
     /// and waits for nothing, but it counts `requests` against the hourly budget like a yt-dlp run does, and background
     /// work is refused (as `RateLimited`, with no cooldown) once the budget is used. What the listener asks for is
@@ -432,7 +433,6 @@ impl Gate {
         }
         self.direct(what, f)
     }
-
 
     fn enter(&self, what: &str) -> Result<Permit<'_>, SourceError> {
         let queued_at = Instant::now();
@@ -553,6 +553,7 @@ mod tests {
         assert_eq!(g.run("r", count), Err(SourceError::RateLimited));
         assert_eq!(ran.load(Ordering::SeqCst), 0, "nothing was started");
     }
+
     fn with_budget(budget: u32) -> GateConfig {
         GateConfig {
             hourly_budget: budget,
@@ -606,7 +607,6 @@ mod tests {
             assert_eq!(background(|| g.player("p", 2, || Ok(1))), Ok(1));
         }
     }
-
 
     // ---- the pacing rules, with made-up clocks: no sleeping ---------------------------------
 

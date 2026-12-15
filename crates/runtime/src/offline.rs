@@ -910,6 +910,7 @@ mod tests {
         settle(&o, &w);
         assert_eq!(o.status().lists[0].kept, 4);
     }
+
     #[test]
     fn a_rate_limit_pauses_the_keeper_and_marks_no_song_as_failed() {
         let dir = scratch("limited");
@@ -931,7 +932,6 @@ mod tests {
         assert_eq!(o.status().lists[0].kept, 2);
         assert_eq!(w.downloads.borrow().len(), 3);
     }
-
 
     #[test]
     fn a_deleted_playlist_stops_being_kept() {
