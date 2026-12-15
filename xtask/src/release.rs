@@ -209,7 +209,7 @@ unpack it over this folder. The data folder is not in the zip, so it stays.\r\n\
 yt-dlp is optional and is not included. Settings > Updates can install it, into\r\n\
 data\\tools; without it Pyxee plays and searches music.\r\n\
 \r\n\
-Licences: THIRD_PARTY_NOTICES.txt and FFmpeg-LGPL-2.1.txt.\r\n";
+Pyxee: GPL-3.0-only (GPL-3.0.txt). See THIRD_PARTY_NOTICES.txt and FFmpeg-LGPL-2.1.txt.\r\n";
 
 /// A file that goes in the portable folder: where it comes from and its name inside.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -224,6 +224,10 @@ pub fn portable_entries() -> Vec<Entry> {
         Entry {
             from: Some("target/release/pyxee-app.exe".into()),
             name: "Pyxee.exe",
+        },
+        Entry {
+            from: Some("LICENSE".into()),
+            name: "GPL-3.0.txt",
         },
         Entry {
             from: Some("crates/app/licenses/THIRD_PARTY.txt".into()),
@@ -492,6 +496,7 @@ mod tests {
         let names: Vec<&str> = portable_entries().iter().map(|e| e.name).collect();
         for n in [
             "Pyxee.exe",
+            "GPL-3.0.txt",
             "THIRD_PARTY_NOTICES.txt",
             "FFmpeg-LGPL-2.1.txt",
         ] {
@@ -500,7 +505,7 @@ mod tests {
         assert!(
             names
                 .iter()
-                .all(|n| !n.to_ascii_lowercase().contains("yt-dlp") && !n.contains("GPL-3.0")),
+                .all(|n| !n.to_ascii_lowercase().contains("yt-dlp")),
             "{names:?}"
         );
         assert!(PORTABLE_README.contains("not included"));

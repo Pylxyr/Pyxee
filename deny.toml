@@ -36,6 +36,22 @@ allow = [
     "Unlicense",
 ]
 
+# Only Pyxee itself is exempt from the dependency allow list.
+exceptions = [
+    { name = "pyxee-app", allow = ["GPL-3.0-only"] },
+    { name = "pyxee-audio", allow = ["GPL-3.0-only"] },
+    { name = "pyxee-core", allow = ["GPL-3.0-only"] },
+    { name = "pyxee-ffi", allow = ["GPL-3.0-only"] },
+    { name = "pyxee-library", allow = ["GPL-3.0-only"] },
+    { name = "pyxee-lyrics", allow = ["GPL-3.0-only"] },
+    { name = "pyxee-net", allow = ["GPL-3.0-only"] },
+    { name = "pyxee-runtime", allow = ["GPL-3.0-only"] },
+    { name = "pyxee-shell", allow = ["GPL-3.0-only"] },
+    { name = "pyxee-sources", allow = ["GPL-3.0-only"] },
+    { name = "pyxee-spike", allow = ["GPL-3.0-only"] },
+    { name = "xtask", allow = ["GPL-3.0-only"] },
+]
+
 # Crates come from crates.io (and the vendored souvlaki by path): a dependency on a git branch or another registry would
 # be a change somebody should look at.
 [sources]

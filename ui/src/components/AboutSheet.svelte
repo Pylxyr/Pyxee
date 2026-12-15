@@ -29,7 +29,7 @@
       <li>Home's featured playlists are worked out on {thisDevice()}, from that history. YouTube Music is only asked for its public genre pages, which say nothing about you.</li>
       <li>Last.fm, Discord, Spotify import and update checks are off until you turn them on.</li>
     </ul>
-    <p class="muted about-foot">Open source under the MIT licence. Source, credits and the privacy notes: github.com/Pylxyr/Pyxee</p>
+    <p class="muted about-foot">Open source under GPL-3.0-only. Source, credits and the privacy notes: github.com/Pylxyr/Pyxee</p>
     <div class="flex justify-end"><Button variant="primary" onclick={() => (nav.aboutOpen = false)}>Close</Button></div>
   </div>
 </Sheet>

@@ -1,3 +1,5 @@
+Pyxee is licensed under **GPL-3.0-only**. The source archive for this tag includes the build scripts. See [licensing and relinking](https://github.com/Pylxyr/Pyxee/blob/main/docs/licensing.md).
+
 ## Installation
 
 Pyxee is for **Windows 10 (22H2) and Windows 11**.

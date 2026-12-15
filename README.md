@@ -10,7 +10,7 @@ A gapless music player for Windows and Android (Linux is experimental) that play
 [![Downloads](https://img.shields.io/github/downloads/Pylxyr/Pyxee/total?color=111111&label=downloads)](https://github.com/Pylxyr/Pyxee/releases)
 [![Platforms](https://img.shields.io/badge/platforms-Windows%2010%20%7C%2011%20%7C%20Android%208%2B%20%7C%20Linux%20(experimental)-111111)](#install)
 [![CI](https://img.shields.io/github/actions/workflow/status/Pylxyr/Pyxee/ci.yml?branch=main&label=CI)](https://github.com/Pylxyr/Pyxee/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/github/license/Pylxyr/Pyxee?color=blue)](LICENSE)
+[![License: GPL-3.0-only](https://img.shields.io/github/license/Pylxyr/Pyxee?color=blue)](LICENSE)
 
 [Download](https://github.com/Pylxyr/Pyxee/releases/latest) &nbsp;|&nbsp; [Features](#features) &nbsp;|&nbsp; [Install](#install) &nbsp;|&nbsp; [Getting started](docs/getting-started.md) &nbsp;|&nbsp; [Privacy](docs/privacy.md) &nbsp;|&nbsp; [Help](docs/troubleshooting.md) &nbsp;|&nbsp; [Credits](#credits)
 
@@ -131,4 +131,4 @@ Everything else, with licences and the papers behind the audio and colour work: 
 
 ## License
 
-MIT (see [`LICENSE`](LICENSE)). FFmpeg is used under the LGPLv2.1; yt-dlp is not included and runs under its own licence if you install it. Full notices ship with every release. Security problems: [SECURITY.md](SECURITY.md).
+GPL-3.0-only (see [licensing](docs/licensing.md) and [`LICENSE`](LICENSE)). FFmpeg is used under the LGPLv2.1; yt-dlp is not included and runs under its own licence if you install it. Full notices ship with every release. Security problems: [SECURITY.md](SECURITY.md).

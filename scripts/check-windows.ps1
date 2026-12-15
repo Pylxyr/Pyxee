@@ -929,7 +929,7 @@ if ($Installer) {
     $za = [IO.Compression.ZipFile]::OpenRead($zip.FullName)
     try {
       $names = @($za.Entries | ForEach-Object { $_.FullName })
-      foreach ($want in @('Pyxee.exe', 'portable.txt', 'README.txt', 'THIRD_PARTY_NOTICES.txt', 'FFmpeg-LGPL-2.1.txt')) {
+      foreach ($want in @('Pyxee.exe', 'portable.txt', 'README.txt', 'GPL-3.0.txt', 'THIRD_PARTY_NOTICES.txt', 'FFmpeg-LGPL-2.1.txt')) {
         if (@($names | Where-Object { $_ -like "*/$want" }).Count -eq 1) { Add-Result 'PASS' "portable-has-$want" 'present' } else { Add-Result 'FAIL' "portable-has-$want" 'missing from the zip' }
       }
       if (@($names | Where-Object { $_ -match '(^|/)yt-dlp' }).Count -eq 0) { Add-Result 'PASS' 'portable-no-ytdlp' 'yt-dlp is not bundled' } else { Add-Result 'FAIL' 'portable-no-ytdlp' 'a yt-dlp file is in the zip, but yt-dlp is not bundled' }

@@ -12,7 +12,7 @@ FFmpeg libraries (linked into Pyxee: libavformat, libavcodec, libswresample, lib
   the build takes the commit named above unchanged. Pyxee's own glue code (crates/audio/csrc/pxdec.c) only calls
   FFmpeg's public interfaces.
 
-  Source, and how to replace the FFmpeg that Pyxee uses: Pyxee is MIT licensed and its source is public at
+  Source, and how to replace the FFmpeg that Pyxee uses: Pyxee is licensed under GPL-3.0-only and its source is public at
   https://github.com/Pylxyr/Pyxee. The FFmpeg commit, the exact configure options and the build steps are in
   scripts/build-ffmpeg.sh. To build Pyxee with a different or modified FFmpeg, change the commit (or the source
   tree) there and run `cargo xtask ffmpeg`, then build Pyxee again.
@@ -242,6 +242,6 @@ The Android app (in the APK only)
 Rust crates and npm packages (compiled into Pyxee)
   Pyxee is built from open-source Rust crates and npm packages, all under permissive or weak-copyleft licences
   (MIT, Apache-2.0 (some with the LLVM exception), BSD-2-Clause, BSD-3-Clause, ISC, Zlib, Unicode-3.0, CDLA-Permissive-2.0, MPL-2.0, 0BSD, CC0-1.0, MIT-0, Unlicense; CI checks the list with cargo-deny). The exact packages and versions are in Cargo.lock and ui/package-lock.json in the source
-  repository, and each package's licence text is in its own source. Pyxee's own code is MIT licensed (LICENSE).
+  repository, and each package's licence text is in its own source. Pyxee's own code is licensed under GPL-3.0-only (GPL-3.0.txt).
 
 Accessing YouTube with Pyxee, or with yt-dlp if you install it, may conflict with YouTube's Terms of Service. Pyxee is for personal use.

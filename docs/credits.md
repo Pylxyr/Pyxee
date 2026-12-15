@@ -1,6 +1,6 @@
 # Credits
 
-Pyxee is MIT licensed. These projects made it possible or showed how. The README lists the major ones; this is the longer
+Pyxee is licensed under GPL-3.0-only. These projects made it possible or showed how. The README lists the major ones; this is the longer
 list, though not every crate and package. The licence notices ship with the installer and every release
 (`crates/app/licenses/THIRD_PARTY.txt`).
 
@@ -80,6 +80,6 @@ list, though not every crate and package. The licence notices ship with the inst
 
 The screenshots in `docs/screenshots/real` were taken from a real Pyxee playing real music. The album art and artist
 images in them belong to their respective owners and are shown only to illustrate the app; they are not covered by
-Pyxee's MIT licence. The other screenshots use the demo backend's generated covers.
+Pyxee's GPL-3.0-only licence. The other screenshots use the demo backend's generated covers.
 
 Back to the [README](../README.md).

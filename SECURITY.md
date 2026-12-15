@@ -19,3 +19,7 @@ Only the newest release gets fixes. Settings -> Updates installs it.
 ## Not security reports
 Songs that do not load, "sign in to confirm you're not a bot" and similar problems are ordinary bugs: please use the
 [issues](https://github.com/Pylxyr/Pyxee/issues).
+
+## Licensing
+
+Pyxee is distributed under [GPL-3.0-only](LICENSE). Please follow the same reporting process for modified builds and identify the changes.

@@ -5,7 +5,7 @@ members = ["crates/core", "crates/lyrics", "crates/shell", "crates/audio", "crat
 [workspace.package]
 version = "0.9.7"
 edition = "2024"
-license = "MIT"
+license = "GPL-3.0-only"
 rust-version = "1.100.1"
 repository = "https://github.com/Pylxyr/Pyxee"
 readme = "README.md"

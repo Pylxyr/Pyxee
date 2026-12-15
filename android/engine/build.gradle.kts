@@ -25,6 +25,8 @@ val minApi = 26
 
 val workspace: File = rootDir.parentFile
 
+extra["license"] = "GPL-3.0-only"
+
 android {
   namespace = "dev.pyxee.engine"
   compileSdk { version = release(37) { minorApiLevel = 2 } }

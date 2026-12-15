@@ -14,6 +14,8 @@ val splitAbis: Boolean = providers.gradleProperty("pyxee.splitAbis").orNull == "
 /** The app's version: version.properties, which scripts/bump_version.py writes together with every other version file. */
 val versionProps = Properties().apply { rootProject.file("version.properties").inputStream().use { load(it) } }
 
+extra["license"] = "GPL-3.0-only"
+
 android {
   namespace = "dev.pyxee.app"
   compileSdk { version = release(37) { minorApiLevel = 2 } }
@@ -90,6 +92,7 @@ android {
     sourceCompatibility = JavaVersion.VERSION_17
     targetCompatibility = JavaVersion.VERSION_17
   }
+  sourceSets.getByName("main").assets.srcDir(rootProject.file("../crates/app/licenses"))
   buildFeatures { compose = true }
 }
 

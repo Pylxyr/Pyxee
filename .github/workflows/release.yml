@@ -299,6 +299,7 @@ jobs:
             if ($f.Name -notlike "*$($env:VERSION)*") { throw "$($f.Name) does not carry version $($env:VERSION)" }
             Copy-Item $f.FullName release/
           }
+          Copy-Item LICENSE release/GPL-3.0.txt
           Copy-Item crates/app/licenses/THIRD_PARTY.txt release/THIRD_PARTY_NOTICES.txt
           Copy-Item crates/app/licenses/FFmpeg-LGPL-2.1.txt release/FFmpeg-LGPL-2.1.txt
           Get-ChildItem release | ForEach-Object { "{0}: {1:N1} MB" -f $_.Name, ($_.Length / 1MB) }
@@ -396,11 +397,20 @@ jobs:
         with:
           name: release-android
           path: release
+      - name: Include matching static decoder source
+        run: |
+          set -eu
+          pin=$(sed -n 's/^FFMPEG_COMMIT="\([0-9a-f]*\)"$/\1/p' scripts/build-ffmpeg.sh)
+          test "${#pin}" -eq 40
+          git init -q "$RUNNER_TEMP/decoder-source"
+          git -C "$RUNNER_TEMP/decoder-source" fetch --depth=1 https://github.com/FFmpeg/FFmpeg.git "$pin"
+          git -C "$RUNNER_TEMP/decoder-source" archive --prefix="FFmpeg-$pin/" --format=tar.gz "$pin" > "release/FFmpeg-$pin.tar.gz"
       - name: Checksums
         run: |
           cd release
           rm -f SHA256SUMS-android.txt # one list for everything, below
           sha256sum $(ls | grep -E '\.(exe|zip|apk)$') > SHA256SUMS.txt
+          sha256sum FFmpeg-*.tar.gz >> SHA256SUMS.txt
           cat SHA256SUMS.txt
       # The checksum list proves the download is intact; this signature proves it was made by the project (see
       # dev:docs/releasing.md, "Signing the update list").
