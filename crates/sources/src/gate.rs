@@ -10,7 +10,8 @@
 //!   after a quarter of a second, not a second. Background work keeps the full gap.
 //! * **An hourly budget** (`hourly_budget`): `YouTube`'s limit is a count per hour (yt-dlp's wiki puts it near 300
 //!   videos an hour for a guest), not a gap between two requests, so the gap alone cannot keep a long burst under it.
-//!   Runs are counted over a rolling hour. Once half the budget is used, background runs are spaced out to the hourly
+//!   Runs, and the requests that ask `YouTube`'s player for a song (see [`Gate::player`]), are counted over a rolling
+//!   hour. Once half the budget is used, background runs are spaced out to the hourly
 //!   rate (a run every 24 s for 150 an hour); once all of it is used, background runs are refused until the hour has
 //!   room again. What the listener asks for is never refused by the budget (it still counts).
 //! * **A cooldown** after a rate-limit answer: for `cooldown`, new runs are refused at once with
@@ -406,6 +407,32 @@ impl Gate {
         st.last_end = last_end;
         out
     }
+    /// [`direct`](Self::direct) for a request to `YouTube`'s player: the one `YouTube` counts per hour. It takes no turn
+    /// and waits for nothing, but it counts `requests` against the hourly budget like a yt-dlp run does, and background
+    /// work is refused (as `RateLimited`, with no cooldown) once the budget is used. What the listener asks for is
+    /// never refused by the budget (it still counts).
+    pub fn player<T>(
+        &self,
+        what: &str,
+        requests: u32,
+        f: impl FnOnce() -> Result<T, SourceError>,
+    ) -> Result<T, SourceError> {
+        {
+            let now = Instant::now();
+            let mut st = self.lock();
+            if let Some(left) = st.cooling(now) {
+                return Err(Self::refuse(what, left));
+            }
+            if st.over_budget(now, self.cfg, current_priority()) {
+                return Err(Self::refuse_budget(what, self.cfg));
+            }
+            for _ in 0..requests {
+                st.record_start(now, self.cfg);
+            }
+        }
+        self.direct(what, f)
+    }
+
 
     fn enter(&self, what: &str) -> Result<Permit<'_>, SourceError> {
         let queued_at = Instant::now();
@@ -526,6 +553,60 @@ mod tests {
         assert_eq!(g.run("r", count), Err(SourceError::RateLimited));
         assert_eq!(ran.load(Ordering::SeqCst), 0, "nothing was started");
     }
+    fn with_budget(budget: u32) -> GateConfig {
+        GateConfig {
+            hourly_budget: budget,
+            ..cfg(0, 0)
+        }
+    }
+
+    #[test]
+    fn background_player_requests_stop_at_the_budget_and_the_listeners_do_not() {
+        let g = Gate::new(with_budget(4));
+        // Two songs' worth (two requests each) use the whole budget.
+        for _ in 0..2 {
+            assert_eq!(background(|| g.player("p", 2, || Ok(1))), Ok(1));
+        }
+        let ran = AtomicUsize::new(0);
+        let count = || {
+            ran.fetch_add(1, Ordering::SeqCst);
+            Ok(1u8)
+        };
+        assert_eq!(
+            background(|| g.player("p", 2, count)),
+            Err(SourceError::RateLimited)
+        );
+        assert_eq!(ran.load(Ordering::SeqCst), 0, "nothing was started");
+        // What is waited for goes on, and the refusal started no cooldown.
+        assert_eq!(g.player("p", 2, count), Ok(1));
+        assert_eq!(g.direct("d", count), Ok(1));
+        assert_eq!(ran.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn yt_dlp_runs_and_player_requests_share_one_budget() {
+        let g = Gate::new(with_budget(3));
+        assert_eq!(g.player("p", 2, || Ok(1)), Ok(1));
+        assert_eq!(background(|| g.run("r", || Ok(2))), Ok(2));
+        // The run was the third: the budget is used, for either kind of background request.
+        assert_eq!(
+            background(|| g.player("p", 1, || Ok(3))),
+            Err(SourceError::RateLimited)
+        );
+        assert_eq!(
+            background(|| g.run("r", || Ok(4))),
+            Err(SourceError::RateLimited)
+        );
+    }
+
+    #[test]
+    fn without_a_budget_player_requests_are_never_refused() {
+        let g = Gate::new(with_budget(0));
+        for _ in 0..50 {
+            assert_eq!(background(|| g.player("p", 2, || Ok(1))), Ok(1));
+        }
+    }
+
 
     // ---- the pacing rules, with made-up clocks: no sleeping ---------------------------------
 

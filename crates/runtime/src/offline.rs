@@ -32,6 +32,9 @@ const RECHECK_NETWORK: Duration = Duration::from_secs(15);
 const RECHECK_ERROR: Duration = Duration::from_secs(60);
 /// Between two songs: a listener's pace, not a crawler's.
 const BETWEEN_SONGS: Duration = Duration::from_secs(1);
+/// How long the keeper waits after `YouTube` said to slow down (or the hourly budget for background work was used)
+/// before it asks for the next song. The songs stay as they were: nothing is marked as failed.
+const RATE_LIMIT_PAUSE: Duration = Duration::from_mins(10);
 /// Less room than this is no room: no song fits, so none is looked up.
 const MIN_ROOM: u64 = 1024 * 1024;
 /// The range reader reports a whole download only for files up to this size (`pyxee_audio::http`'s `FULL_LIMIT`):
@@ -82,6 +85,9 @@ pub enum Fetch {
     TooBig,
     /// Stopped halfway: the list stopped being kept, the cache was turned off, or the connection became metered.
     Stopped,
+    /// `YouTube` asked to slow down, or the hourly budget for background work is used: this song is not at fault, so
+    /// it is not marked as failed, and the keeper pauses instead of going on to the next one.
+    RateLimited,
     Failed(String),
 }
 
@@ -405,6 +411,13 @@ impl Offline {
         match fetched {
             Fetch::Kept => log::info!("{}: kept offline", song.key),
             Fetch::Stopped => {}
+            Fetch::RateLimited => {
+                log::info!(
+                    "{}: YouTube asked to slow down; keeping lists offline waits {RATE_LIMIT_PAUSE:?}",
+                    song.key
+                );
+                return Next::Wait(RATE_LIMIT_PAUSE);
+            }
             Fetch::TooBig => {
                 log::info!("{}: no room left to keep it offline", song.key);
                 inner
@@ -464,8 +477,10 @@ fn download(
     if stopped() {
         return Fetch::Stopped;
     }
-    let info = match source.resolve_stream(key) {
+    // Nobody is waiting for these songs: they take the turn of background work, which the hourly budget holds back.
+    let info = match pyxee_sources::gate::background(|| source.resolve_stream(key)) {
         Err(_) if stopped() => return Fetch::Stopped,
+        Err(pyxee_sources::SourceError::RateLimited) => return Fetch::RateLimited,
         Ok(info) => info,
         Err(e) => return Fetch::Failed(e.to_string()),
     };
@@ -615,6 +630,7 @@ mod tests {
         allowed: std::cell::Cell<bool>,
         sizes: HashMap<String, usize>,
         broken: HashSet<String>,
+        limited: std::cell::Cell<bool>,
         downloads: RefCell<Vec<String>>,
         reports: RefCell<Vec<OfflineDto>>,
     }
@@ -638,6 +654,9 @@ mod tests {
         }
         fn download(&self, key: &str, room: u64, stop: &dyn Fn() -> bool) -> Fetch {
             self.downloads.borrow_mut().push(key.to_string());
+            if self.limited.get() {
+                return Fetch::RateLimited;
+            }
             if self.broken.contains(key) {
                 return Fetch::Failed("refused".into());
             }
@@ -673,6 +692,7 @@ mod tests {
             allowed: std::cell::Cell::new(true),
             sizes: HashMap::new(),
             broken: HashSet::new(),
+            limited: std::cell::Cell::new(false),
             downloads: RefCell::new(Vec::new()),
             reports: RefCell::new(Vec::new()),
         }
@@ -890,6 +910,28 @@ mod tests {
         settle(&o, &w);
         assert_eq!(o.status().lists[0].kept, 4);
     }
+    #[test]
+    fn a_rate_limit_pauses_the_keeper_and_marks_no_song_as_failed() {
+        let dir = scratch("limited");
+        let w = fake(&dir, 50);
+        *w.liked.borrow_mut() = vec![song("yt:aaaaaaaaaaa"), song("yt:bbbbbbbbbbb")];
+        let o = Offline::load(None);
+        o.set_kept(List::Liked, true).unwrap();
+        w.limited.set(true);
+        assert!(matches!(o.pass(&w.cache, &w), Next::Wait(d) if d == RATE_LIMIT_PAUSE));
+        assert_eq!(
+            w.downloads.borrow().len(),
+            1,
+            "the second song is not asked"
+        );
+        assert_eq!(o.status().failed, 0, "nobody is at fault");
+        // Once the limit is gone both are kept, with no wait for a retry time.
+        w.limited.set(false);
+        settle(&o, &w);
+        assert_eq!(o.status().lists[0].kept, 2);
+        assert_eq!(w.downloads.borrow().len(), 3);
+    }
+
 
     #[test]
     fn a_deleted_playlist_stops_being_kept() {

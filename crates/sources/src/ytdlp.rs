@@ -1066,11 +1066,12 @@ impl MusicSource for YtDlpSource {
     fn resolve_stream(&self, key: &str) -> Result<StreamInfo, SourceError> {
         let id = video_id(key)?;
         if let Some(endpoint) = &self.player_endpoint {
-            // One request, nothing like yt-dlp's several: it takes no turn in the gate, so songs open at the speed of the
-            // network, but a cooldown still refuses it.
+            // Nothing like yt-dlp's several requests: it takes no turn in the gate, so songs open at the speed of the
+            // network, but a cooldown still refuses it, and it counts against the hourly budget: two requests to
+            // YouTube's player (the stream's, and the loudness one).
             match self
                 .gate
-                .direct("resolve", || innertube::fetch_stream(endpoint, id))
+                .player("resolve", 2, || innertube::fetch_stream(endpoint, id))
             {
                 Ok(stream) => {
                     log::info!("resolve: stream from YouTube's player endpoint, no yt-dlp run");
@@ -1136,7 +1137,7 @@ impl MusicSource for YtDlpSource {
         let Some(endpoint) = &self.player_endpoint else {
             return Err(SourceError::Unsupported("video".into()));
         };
-        self.gate.direct("video", || {
+        self.gate.player("video", 1, || {
             innertube::fetch_videos(endpoint, id, max_height)
         })
     }
