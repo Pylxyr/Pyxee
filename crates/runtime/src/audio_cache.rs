@@ -477,6 +477,7 @@ impl AudioCache {
 impl From<Usage> for AudioCacheDto {
     fn from(u: Usage) -> Self {
         Self {
+            request_status: String::new(),
             songs: u.songs,
             used_mb: u.used_mb,
             limit_mb: u.limit_mb,

@@ -20,12 +20,38 @@ use std::time::{Duration, Instant};
 use ureq::http::StatusCode;
 use ureq::http::header::{CONTENT_RANGE, HeaderName, RANGE};
 
-const CHUNK: u64 = 512 * 1024;
+const FIRST: u64 = 256 * 1024;
+const CHUNK: u64 = 2 * 1024 * 1024;
+
+fn chunk_start(index: u64) -> u64 {
+    if index == 0 {
+        0
+    } else {
+        FIRST.saturating_add((index - 1).saturating_mul(CHUNK))
+    }
+}
+
+fn chunk_index(position: u64) -> u64 {
+    if position < FIRST {
+        0
+    } else {
+        1 + (position - FIRST) / CHUNK
+    }
+}
+
+fn chunk_count(length: u64) -> u64 {
+    if length == 0 {
+        0
+    } else {
+        chunk_index(length - 1) + 1
+    }
+}
+
 /// Files up to this size are downloaded completely; bigger ones only around the playhead.
 const FULL_LIMIT: u64 = 64 * 1024 * 1024;
 /// For files above `FULL_LIMIT`: chunks kept ahead of and behind the playhead.
-const WINDOW_AHEAD: u64 = 64;
-const WINDOW_BEHIND: u64 = 4;
+const WINDOW_AHEAD: u64 = 16;
+const WINDOW_BEHIND: u64 = 1;
 /// How long a read waits for data that is not buffered and cannot be downloaded before the song fails.
 const STALL_LIMIT: Duration = Duration::from_secs(45);
 /// The longest pause between retries of a failed download.
@@ -33,8 +59,8 @@ const RETRY_PAUSE_MAX: Duration = Duration::from_secs(3);
 /// A read waiting for data looks at its cancel flag at least this often.
 const CANCEL_CHECK: Duration = Duration::from_millis(100);
 /// While a song is held back (see `BufferProbe::set_held`), only this much past the decoder is downloaded: enough for it
-/// to start at once (one chunk is about 26 s of a 160 kbps stream).
-const HELD_AHEAD: u64 = CHUNK;
+/// to start at once (the first range is about 13 s of a 160 kbps stream).
+const HELD_AHEAD: u64 = FIRST;
 
 /// Called once, on the download thread, when every byte of a song has been downloaded: with its chunks in order,
 /// which put together are the file. Only songs small enough to be downloaded completely (`FULL_LIMIT`) get here.
@@ -100,6 +126,15 @@ impl std::fmt::Display for HttpStatus {
 }
 
 impl std::error::Error for HttpStatus {}
+
+/// Whether a range after the first was refused with HTTP 429.
+#[must_use]
+pub fn rate_limited(error: &io::Error) -> bool {
+    error
+        .get_ref()
+        .and_then(|e| e.downcast_ref::<HttpStatus>())
+        .is_some_and(|s| s.0 == 429)
+}
 
 /// Carried inside the `Interrupted` error of a read that was cancelled, so the decoder layer can tell it
 /// from an ordinary interruption (which it retries).
@@ -183,8 +218,8 @@ struct Fetcher {
 
 impl Fetcher {
     fn fetch(&self, idx: u64, shared: &Shared) -> Result<Vec<u8>, FetchError> {
-        let from = idx * CHUNK;
-        let to = (from + CHUNK).min(self.len) - 1;
+        let from = chunk_start(idx);
+        let to = chunk_start(idx + 1).min(self.len) - 1;
         let want = to - from + 1;
         // Asked once more on a fresh connection when the pooled one turns out to be closed.
         let resp = pyxee_net::retry_stale(|| {
@@ -268,7 +303,7 @@ fn answers_range(resp: &ureq::http::Response<ureq::Body>, from: u64) -> bool {
 fn next_wanted(st: &mut State, total: u64, big: bool, read_pos: u64) -> Option<u64> {
     let cur = st.cursor.min(total.saturating_sub(1));
     if st.held {
-        let end = (read_pos + HELD_AHEAD).div_ceil(CHUNK).min(total);
+        let end = chunk_count(read_pos.max(HELD_AHEAD)).min(total);
         return (cur..end.max(cur + 1)).find(|i| !st.chunks.contains_key(i));
     }
     if big {
@@ -285,7 +320,7 @@ fn next_wanted(st: &mut State, total: u64, big: bool, read_pos: u64) -> Option<u
 // The download thread owns what it runs on.
 #[allow(clippy::needless_pass_by_value)]
 fn download_loop(shared: Arc<Shared>, f: Fetcher, mut hook: Option<CompletionHook>) {
-    let total = f.len.div_ceil(CHUNK);
+    let total = chunk_count(f.len);
     let big = f.len > FULL_LIMIT;
     let mut failures: u32 = 0;
     loop {
@@ -545,9 +580,9 @@ impl Read for HttpRangeSource {
         if self.pos >= self.len || out.is_empty() {
             return Ok(0);
         }
-        let idx = self.pos / CHUNK;
+        let idx = chunk_index(self.pos);
         let data = self.chunk_for(idx)?;
-        let off = (self.pos - idx * CHUNK) as usize;
+        let off = (self.pos - chunk_start(idx)) as usize;
         let n = out.len().min(data.len() - off);
         out[..n].copy_from_slice(&data[off..off + n]);
         self.pos += n as u64;
@@ -613,13 +648,13 @@ impl BufferProbe {
     pub fn ahead(&self) -> Ahead {
         let pos = self.shared.read_pos.load(Ordering::Relaxed).min(self.len);
         let st = self.shared.lock();
-        let last = self.len.div_ceil(CHUNK);
-        let mut idx = pos / CHUNK;
+        let last = chunk_count(self.len);
+        let mut idx = chunk_index(pos);
         while idx < last && st.chunks.contains_key(&idx) {
             idx += 1;
         }
         Ahead {
-            bytes: (idx * CHUNK).min(self.len).saturating_sub(pos),
+            bytes: chunk_start(idx).min(self.len).saturating_sub(pos),
             to_end: idx >= last,
             failed: st.fatal.is_some(),
         }
@@ -654,6 +689,17 @@ mod tests {
         for c in [408, 416, 429, 500, 503] {
             assert!(!is_expired(c), "{c}");
         }
+    }
+
+    #[test]
+    fn range_boundaries_cover_every_byte_once() {
+        for i in 0..32 {
+            let start = chunk_start(i);
+            assert_eq!(chunk_index(start), i);
+            assert_eq!(chunk_count(start), i);
+            assert_eq!(chunk_index(chunk_start(i + 1) - 1), i);
+        }
+        assert_eq!(chunk_count(8 * 1024 * 1024), 5);
     }
 
     #[test]

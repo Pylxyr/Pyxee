@@ -3,7 +3,7 @@
 /**
  * The songs kept on this PC after they were played, and how much room they may take.
  */
-export type AudioCacheDto = { songs: number, usedMb: number, 
+export type AudioCacheDto = { requestStatus: string, songs: number, usedMb: number, 
 /**
  * 0: nothing is kept.
  */

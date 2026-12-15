@@ -25,7 +25,10 @@
     const b = library.backend;
     void offlineLists.status?.lists.reduce((n, l) => n + l.kept, 0);
     if (!b) return;
-    void b.audioCacheGet().then((c) => (cache = c)).catch((e) => snackbar.push(messageOf(e)));
+    const refresh = () => void b.audioCacheGet().then((c) => (cache = c)).catch((e) => snackbar.push(messageOf(e)));
+    refresh();
+    const timer = setInterval(refresh, 30000);
+    return () => clearInterval(timer);
   });
   $effect(() => {
     void library.backend;
@@ -63,6 +66,7 @@
 </script>
 
 <section class="flex max-w-xl flex-col gap-4" aria-label="Offline songs">
+  {#if cache?.requestStatus}<p class="muted" role="status">{cache.requestStatus}</p>{/if}
   <div class="flex flex-col gap-1">
     <p class="muted">
       Songs you play are kept on {thisDevice()}, so they play again at once, without the network and when YouTube does not answer. The songs you

@@ -26,7 +26,6 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-const URL_TTL: Duration = Duration::from_mins(15);
 const RECOVER_AFTER: Duration = Duration::from_millis(600);
 /// A song whose sound has been cut this long because its stream stopped arriving is given up on: it is closed and the
 /// player brings it back by itself where it stopped (`Failure::Offline`, see `pyxee_core::Revival`). Shorter outages are
@@ -1181,6 +1180,7 @@ impl Engine {
                             t.key
                         );
                         forget(&self.cache, &t.key);
+                        self.source.invalidate(&t.key);
                     }
                     // Resume exactly where it stopped, whatever the position clock last reported.
                     let ms = self.offsets.get(&id).copied().unwrap_or(0)
@@ -1538,9 +1538,12 @@ fn resolve_cached(
 ) -> Result<StreamInfo, SourceError> {
     if !refresh
         && let Some((s, at)) = cache.lock().ok().and_then(|c| c.get(key).cloned())
-        && at.elapsed() < URL_TTL
+        && pyxee_sources::resolution::fresh(&s.url, at.elapsed())
     {
         return Ok(s);
+    }
+    if refresh {
+        source.invalidate(key);
     }
     let s = source.resolve_stream(key)?;
     log::info!(
@@ -1557,7 +1560,7 @@ fn resolve_cached(
 /// never be served from the cache again.
 fn remember(cache: &UrlCache, key: &str, s: &StreamInfo) {
     if let Ok(mut c) = cache.lock() {
-        c.retain(|_, (_, at)| at.elapsed() < URL_TTL);
+        c.retain(|_, (s, at)| pyxee_sources::resolution::fresh(&s.url, at.elapsed()));
         c.insert(key.to_string(), (s.clone(), Instant::now()));
     }
 }

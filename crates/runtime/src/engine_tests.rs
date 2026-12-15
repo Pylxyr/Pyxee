@@ -716,12 +716,12 @@ fn seeking_restarts_at_the_offset_and_the_position_follows() {
 #[test]
 fn a_seek_reuses_the_open_stream_instead_of_asking_the_server_again() {
     let resolves = Arc::new(AtomicUsize::new(0));
-    // Five requests are what the whole download takes (the probe and four 512 KiB chunks). After that the server
+    // Three requests cover the download (the probe and two ranges). After that the server
     // refuses everything, as an expired address does: a seek that opened the stream again would be refused at its
     // first request and the song would be resolved a second time.
     let url = serve(
         make_wav(10),
-        5,
+        3,
         Arc::new(AtomicBool::new(false)),
         Duration::ZERO,
     );
@@ -959,7 +959,7 @@ fn serve(body: Vec<u8>, allow: usize, healthy: Arc<AtomicBool>, delay: Duration)
 #[test]
 fn an_expired_stream_url_mid_song_is_re_resolved_and_playback_continues_where_it_stopped() {
     let healthy = Arc::new(AtomicBool::new(false));
-    let url = serve(make_wav(10), 3, healthy.clone(), Duration::ZERO);
+    let url = serve(make_wav(20), 3, healthy.clone(), Duration::ZERO);
     let resolves = Arc::new(AtomicUsize::new(0));
     let (r2, h2) = (resolves.clone(), healthy.clone());
     let src = TestSource {
@@ -980,7 +980,7 @@ fn an_expired_stream_url_mid_song_is_re_resolved_and_playback_continues_where_it
     let mut r = Rig::new(src);
     r.cmd(Command::SetAutoplay(false));
     let mut t = Track::new("yt:expiring", "Long song", "x");
-    t.duration_ms = Some(10_000);
+    t.duration_ms = Some(20_000);
     r.cmd(Command::PlayTracks {
         tracks: vec![t],
         start: 0,
@@ -1011,12 +1011,12 @@ fn an_expired_stream_url_mid_song_is_re_resolved_and_playback_continues_where_it
         .collect();
     assert_eq!(starts.len(), 2);
     assert!(
-        (3_000..8_000).contains(&starts[1]),
+        (10_000..13_000).contains(&starts[1]),
         "resumed at the heard position, not from the start: {starts:?}"
     );
     let secs = r.samples.len() as f64 / 2.0 / 48_000.0;
     assert!(
-        (9.5..10.6).contains(&secs),
+        (19.5..20.6).contains(&secs),
         "the whole song was heard once, {secs:.2} s"
     );
     assert_eq!(
@@ -2416,14 +2416,14 @@ fn largest_step(samples: &[f32]) -> f32 {
 fn a_stream_that_stops_arriving_is_cut_cleanly_and_brought_back_by_itself_where_it_stopped() {
     let up = Arc::new(AtomicBool::new(false));
     let count = Arc::new(AtomicUsize::new(0));
-    // A few requests are answered (the first one and two or three 512 KiB chunks, 2.73 s each), then the network is
+    // The probe and two ranges arrive (2.25 MiB), then the network is
     // down.
-    let url = serve_outage(make_wav(10), 4, up.clone(), count, Duration::ZERO);
+    let url = serve_outage(make_wav(20), 3, up.clone(), count, Duration::ZERO);
     let mut r = Rig::new(wav_stream(url));
     r.engine.set_starve_limit(Duration::from_millis(1_500));
     r.cmd(Command::SetAutoplay(false));
     let mut t = Track::new("yt:outageoutag", "Song", "x");
-    t.duration_ms = Some(10_000);
+    t.duration_ms = Some(20_000);
     r.cmd(Command::PlayTracks {
         tracks: vec![t],
         start: 0,
@@ -2451,9 +2451,9 @@ fn a_stream_that_stops_arriving_is_cut_cleanly_and_brought_back_by_itself_where_
         "it will try again by itself"
     );
     let cut_at = snap.position_ms;
-    // The decoder stops 64 KiB (0.34 s) short of the first missing chunk: 5.12 s after two chunks, 7.85 s after three.
+    // The decoder stops 64 KiB (0.34 s) short of the first missing chunk: about 11.95 s.
     assert!(
-        (5_000..8_000).contains(&cut_at),
+        (11_500..12_500).contains(&cut_at),
         "cut just before the end of what arrived: {cut_at} ms"
     );
     let heard_before = r.samples.len();
@@ -2474,7 +2474,7 @@ fn a_stream_that_stops_arriving_is_cut_cleanly_and_brought_back_by_itself_where_
     assert_eq!(starts, [0, cut_at], "opened again where it stopped");
     let secs = r.samples.len() as f64 / 2.0 / 48_000.0;
     assert!(
-        (9.5..10.6).contains(&secs),
+        (19.5..20.6).contains(&secs),
         "the whole song was heard once, {secs:.2} s"
     );
     // A 440 Hz tone at half level moves at most 0.029 from one frame to the next: anything bigger is a click.
@@ -2538,14 +2538,14 @@ fn the_song_queued_next_downloads_only_its_start_while_the_one_heard_is_still_co
     let (a_count, b_count) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
     let up = Arc::new(AtomicBool::new(true));
     let a = serve_outage(
-        make_wav(10),
+        make_wav(24),
         usize::MAX,
         up.clone(),
         a_count.clone(),
         Duration::from_secs(2),
     );
     let b = serve_outage(
-        make_wav(10),
+        make_wav(24),
         usize::MAX,
         up,
         b_count.clone(),
@@ -2572,7 +2572,7 @@ fn the_song_queued_next_downloads_only_its_start_while_the_one_heard_is_still_co
         .iter()
         .map(|k| {
             let mut t = Track::new(k, k, "x");
-            t.duration_ms = Some(10_000);
+            t.duration_ms = Some(24_000);
             t
         })
         .collect();

@@ -10,6 +10,7 @@ pub mod key;
 pub mod local;
 mod net;
 pub mod pagecache;
+pub mod resolution;
 mod scrub;
 pub mod songlist;
 pub mod sponsorblock;
@@ -257,6 +258,13 @@ pub struct StreamMeta {
 }
 
 pub trait MusicSource: Send + Sync {
+    fn invalidate(&self, _key: &str) {}
+    fn pause_background(&self, _wait: std::time::Duration) {}
+    fn request_status(&self) -> String {
+        String::new()
+    }
+    fn set_leveling(&self, _enabled: bool) {}
+    fn persist_stream_data(&self, _dir: &std::path::Path) {}
     fn search(&self, query: &str, filter: SearchFilter) -> Result<Vec<SearchItem>, SourceError>;
     fn resolve_stream(&self, key: &str) -> Result<StreamInfo, SourceError>;
     /// The video-only streams of `key`, at most `max_height` tall, tallest first: the picture behind Now Playing (only
@@ -342,6 +350,21 @@ pub struct CompositeSource {
 }
 
 impl MusicSource for CompositeSource {
+    fn pause_background(&self, wait: std::time::Duration) {
+        self.remote.pause_background(wait);
+    }
+    fn invalidate(&self, key: &str) {
+        self.remote.invalidate(key);
+    }
+    fn request_status(&self) -> String {
+        self.remote.request_status()
+    }
+    fn set_leveling(&self, enabled: bool) {
+        self.remote.set_leveling(enabled);
+    }
+    fn persist_stream_data(&self, dir: &std::path::Path) {
+        self.remote.persist_stream_data(dir);
+    }
     fn search(&self, query: &str, filter: SearchFilter) -> Result<Vec<SearchItem>, SourceError> {
         self.remote.search(query, filter)
     }

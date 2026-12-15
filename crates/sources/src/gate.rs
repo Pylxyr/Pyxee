@@ -182,6 +182,9 @@ struct State {
     last_end: Option<Instant>,
     /// When recent runs started, oldest first, within the budget window (kept only when there is a budget).
     started: VecDeque<Instant>,
+    attempts: VecDeque<(Instant, bool)>,
+    refused: VecDeque<Instant>,
+    background_until: Option<Instant>,
     cooldown_until: Option<Instant>,
     /// Rate limits in a row, with no successful run between them. Sets how long the next cooldown is.
     strikes: u32,
@@ -190,6 +193,23 @@ struct State {
 }
 
 impl State {
+    fn trim(&mut self, now: Instant) {
+        while self
+            .attempts
+            .front()
+            .is_some_and(|(at, _)| now.saturating_duration_since(*at) >= Duration::from_hours(1))
+        {
+            self.attempts.pop_front();
+        }
+        while self
+            .refused
+            .front()
+            .is_some_and(|at| now.saturating_duration_since(*at) >= Duration::from_hours(1))
+        {
+            self.refused.pop_front();
+        }
+    }
+
     /// Time left on the cooldown, if one is on.
     fn cooling(&self, now: Instant) -> Option<Duration> {
         self.cooldown_until
@@ -266,7 +286,8 @@ impl State {
             Outcome::RateLimited if !cfg.cooldown.is_zero() => {
                 let pause = escalate(cfg.cooldown, cfg.max_cooldown, self.strikes);
                 self.strikes = self.strikes.saturating_add(1);
-                self.cooldown_until = Some(now + pause);
+                let until = now + pause;
+                self.cooldown_until = Some(self.cooldown_until.map_or(until, |old| old.max(until)));
                 Some(pause)
             }
             Outcome::Succeeded => {
@@ -419,19 +440,80 @@ impl Gate {
         f: impl FnOnce() -> Result<T, SourceError>,
     ) -> Result<T, SourceError> {
         {
-            let now = Instant::now();
             let mut st = self.lock();
+            let now = Instant::now();
+            st.trim(now);
             if let Some(left) = st.cooling(now) {
+                st.refused.push_back(now);
                 return Err(Self::refuse(what, left));
             }
-            if st.over_budget(now, self.cfg, current_priority()) {
+            if current_priority() == Priority::Background
+                && st.background_until.is_some_and(|t| t > now)
+            {
+                st.refused.push_back(now);
+                return Err(Self::refuse_budget(what, self.cfg));
+            }
+            let limit = self.cfg.hourly_budget as usize;
+            if current_priority() == Priority::Background
+                && limit > 0
+                && st.used(now, self.cfg).saturating_add(requests as usize) > limit
+            {
+                st.refused.push_back(now);
+                if st.started.len() >= limit {
+                    st.background_until = st
+                        .started
+                        .get(st.started.len() - limit)
+                        .map(|t| *t + self.cfg.budget_window);
+                }
                 return Err(Self::refuse_budget(what, self.cfg));
             }
             for _ in 0..requests {
+                st.attempts.push_back((now, what == "retry"));
                 st.record_start(now, self.cfg);
             }
         }
         self.direct(what, f)
+    }
+
+    pub(crate) fn retry_after(&self, seconds: u64) {
+        let mut st = self.lock();
+        let jitter = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .subsec_millis();
+        let until = Instant::now()
+            + Duration::from_secs(seconds.min(86_400))
+            + Duration::from_millis(u64::from(jitter) + 1);
+        st.cooldown_until = Some(st.cooldown_until.map_or(until, |old| old.max(until)));
+    }
+
+    pub(crate) fn pause_background(&self, wait: Duration) {
+        let mut st = self.lock();
+        let until = Instant::now() + wait;
+        st.background_until = Some(st.background_until.map_or(until, |old| old.max(until)));
+    }
+
+    pub(crate) fn status(&self) -> String {
+        let mut st = self.lock();
+        let now = Instant::now();
+        st.trim(now);
+        let mut line = format!(
+            "YouTube · last hour · {} player requests · {} refused · {} retried",
+            st.attempts.len(),
+            st.refused.len(),
+            st.attempts.iter().filter(|(_, retry)| *retry).count()
+        );
+        if let Some(until) = st
+            .cooldown_until
+            .max(st.background_until)
+            .filter(|t| *t > now)
+        {
+            let mins = (until - now).as_millis().div_ceil(60_000);
+            line = format!(
+                "YouTube asked Pyxee to slow down. Background work resumes in {mins} min. {line}"
+            );
+        }
+        line
     }
 
     fn enter(&self, what: &str) -> Result<Permit<'_>, SourceError> {
@@ -598,6 +680,19 @@ mod tests {
             background(|| g.run("r", || Ok(4))),
             Err(SourceError::RateLimited)
         );
+    }
+
+    #[test]
+    fn a_pair_cannot_overrun_one_remaining_slot() {
+        let gate = Gate::new(with_budget(3));
+        assert!(background(|| gate.player("resolve", 2, || Ok(()))).is_ok());
+        assert_eq!(
+            background(|| gate.player("resolve", 2, || Ok(()))),
+            Err(SourceError::RateLimited)
+        );
+        assert!(gate.status().contains("2 player requests · 1 refused"));
+        gate.retry_after(3600);
+        assert!(gate.lock().cooling(Instant::now()).unwrap() >= Duration::from_secs(3599));
     }
 
     #[test]

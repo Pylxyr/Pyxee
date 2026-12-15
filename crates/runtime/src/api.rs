@@ -69,6 +69,7 @@ pub fn set_volume(state: &AppState, percent: u8) {
 
 /// Turns volume levelling on or off. What is playing follows at once.
 pub fn set_leveling(state: &AppState, on: bool) {
+    state.source.set_leveling(on);
     state.leveling.set(on);
 }
 
@@ -109,7 +110,9 @@ pub fn set_ytdlp(state: &AppState, on: bool) {
 /// The songs kept for playing offline and the room they may take.
 #[must_use]
 pub fn audio_cache(state: &AppState) -> crate::dto::AudioCacheDto {
-    state.audio_cache.usage().into()
+    let mut info: crate::dto::AudioCacheDto = state.audio_cache.usage().into();
+    info.request_status = state.source.request_status();
+    info
 }
 
 /// 0 turns the cache off and empties it.
@@ -120,14 +123,14 @@ pub fn audio_cache_set_limit(
     state.audio_cache.set_limit_mb(limit_mb)?;
     // Songs that did not fit may fit now, or kept songs may have had to go.
     state.offline.limit_changed();
-    Ok(state.audio_cache.usage().into())
+    Ok(audio_cache(state))
 }
 
 /// "Remove kept songs": the songs kept because they played, and the lyrics; the lists kept offline keep theirs.
 #[must_use]
 pub fn audio_cache_clear(state: &AppState) -> crate::dto::AudioCacheDto {
     state.audio_cache.clear_played();
-    state.audio_cache.usage().into()
+    audio_cache(state)
 }
 
 /// The connection changed: whether it is metered (mobile data, a hotspot). The phone says so whenever it changes; the

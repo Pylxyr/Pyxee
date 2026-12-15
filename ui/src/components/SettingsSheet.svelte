@@ -74,6 +74,14 @@
   const tab = $derived(tabs.find((t) => t.id === nav.settingsTab) ?? tabs[0]!);
 
   // "Find a setting": the categories narrow to those holding a setting with those words; Enter opens the first.
+  let requestStatus = $state('');
+  $effect(() => {
+    if (!backend || tab.id !== 'diagnostics') return;
+    const refresh = () => void backend?.audioCacheGet().then((c) => (requestStatus = c.requestStatus)).catch(() => {});
+    refresh();
+    const timer = setInterval(refresh, 30000);
+    return () => clearInterval(timer);
+  });
   let find = $state('');
   const shown = $derived(find.trim() ? tabs.filter((t) => settingMatches(t.id, t.label, t.blurb, find)) : tabs);
   function findKeys(e: KeyboardEvent) {
@@ -297,6 +305,7 @@
           {#if backend}<UpdatesSection {backend} />{/if}
         {:else if tab.id === 'diagnostics' && logInfo?.enabled}
           <section class="settings-section px-3" aria-label="Diagnostics">
+            {#if requestStatus}<p class="muted mb-3" role="status">{requestStatus}</p>{/if}
             <p class="muted">Pyxee keeps a log of what it does. If a song won't play or keeps skipping, the log says why.</p>
             <p class="well t-caption mt-2 select-all break-all" data-testid="log-path">{logInfo.file}</p>
             {#if logInfo.error}<p class="accent-text mt-1" role="alert">{logInfo.error}</p>{/if}

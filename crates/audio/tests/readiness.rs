@@ -15,7 +15,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-const CHUNK: u64 = 512 * 1024;
+const FIRST: u64 = 256 * 1024;
+const EDGE: u64 = FIRST + 2 * 1024 * 1024;
 
 fn pattern(len: usize) -> Vec<u8> {
     (0..len).map(|i| (i % 251) as u8).collect()
@@ -133,7 +134,7 @@ fn the_probe_says_how_much_is_downloaded_past_the_reader() {
 
 #[test]
 fn a_held_download_keeps_only_its_start_until_it_is_let_go() {
-    let len = 3_000_000u64; // six chunks
+    let len = 3_000_000u64; // three ranges
     let url = common::range_server(pattern(len as usize));
     let src = HttpRangeSource::open_held(&url, &[], Arc::new(AtomicBool::new(false)), None, true)
         .unwrap();
@@ -141,11 +142,11 @@ fn a_held_download_keeps_only_its_start_until_it_is_let_go() {
     std::thread::sleep(Duration::from_millis(500));
     assert_eq!(
         src.buffered_bytes(),
-        CHUNK,
+        FIRST,
         "only the chunk the reader is in"
     );
     let ahead = probe.ahead();
-    assert_eq!((ahead.bytes, ahead.to_end), (CHUNK, false));
+    assert_eq!((ahead.bytes, ahead.to_end), (FIRST, false));
     probe.set_held(false);
     assert!(
         wait_for(10, || src.buffered_bytes() == len),
@@ -156,13 +157,13 @@ fn a_held_download_keeps_only_its_start_until_it_is_let_go() {
 
 #[test]
 fn a_track_is_never_read_into_a_part_that_has_not_arrived_and_plays_on_whole_once_it_does() {
-    let body = wav(10); // 1.92 MB: almost four chunks
+    let body = wav(20); // extends beyond the second range
     let total = body.len() as u64;
     let down = Arc::new(AtomicBool::new(true));
     let count = Arc::new(AtomicUsize::new(0));
-    // Only the first three chunks (8.2 s) arrive while the network is down. (libav reads about 4 s of a WAV into its own
+    // Only the first two ranges (12.29 s) arrive while the network is down. (libav reads about 4 s of a WAV into its own
     // queue when it opens it, which the probe counts as read: the start needs three seconds past that.)
-    let url = outage_server(body, 3 * CHUNK as usize, down.clone(), count);
+    let url = outage_server(body, EDGE as usize, down.clone(), count);
     let http = HttpRangeSource::open(&url).unwrap();
     let probe = http.probe();
     let mut track = PreparedTrack::new(
@@ -171,7 +172,7 @@ fn a_track_is_never_read_into_a_part_that_has_not_arrived_and_plays_on_whole_onc
         48_000,
     )
     .unwrap();
-    track.set_duration_hint(Some(10_000), 0);
+    track.set_duration_hint(Some(20_000), 0);
     track.set_buffer(probe.clone());
     let mut src = GaplessSource::new();
     src.push(track);
@@ -200,11 +201,11 @@ fn a_track_is_never_read_into_a_part_that_has_not_arrived_and_plays_on_whole_onc
         slowest < Duration::from_millis(250),
         "no fill waits on the network (the download retries for much longer): {slowest:?}"
     );
-    // Three chunks, less the 44-byte header and the guard, at 4 bytes a frame (libav's own buffer may hold one more
+    // Two ranges, less the 44-byte header and the guard, at 4 bytes a frame (libav's own buffer may hold one more
     // read of 32 KiB, and the last fill a block).
-    let edge = (3 * CHUNK - 44 - GUARD_BYTES) / 4;
+    let edge = (EDGE - 44 - GUARD_BYTES) / 4;
     assert!(
-        frames <= 3 * CHUNK / 4 && frames + 32_768 / 4 + 4096 >= edge,
+        frames <= EDGE / 4 && frames + 32_768 / 4 + 4096 >= edge,
         "it played up to the guard before the gap: {frames} frames (edge {edge})"
     );
 
@@ -222,17 +223,17 @@ fn a_track_is_never_read_into_a_part_that_has_not_arrived_and_plays_on_whole_onc
         std::thread::sleep(Duration::from_millis(1));
     }
     let ahead = first_after.expect("it played on");
-    let ready = total * READY_SECS * 1000 / 10_000;
+    let ready = total * READY_SECS * 1000 / 20_000;
     assert!(
         ahead.to_end || ahead.bytes + GUARD_BYTES >= ready,
         "it went on only with {READY_SECS} s downloaded ahead: {ahead:?}"
     );
-    assert_eq!(frames, 480_000, "every frame of the song, once");
+    assert_eq!(frames, 960_000, "every frame of the song, once");
     let events = src.drain_events();
     assert!(events.iter().any(|e| matches!(
         e,
         Event::Finished {
-            frames_emitted: 480_000,
+            frames_emitted: 960_000,
             ..
         }
     )));

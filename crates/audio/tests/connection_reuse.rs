@@ -58,8 +58,21 @@ fn server(body: Vec<u8>) -> (String, Arc<AtomicUsize>, Arc<AtomicUsize>) {
 
 #[test]
 fn all_chunks_of_several_songs_share_one_connection() {
-    // Three full chunks and a short last one.
-    let len = 3 * 512 * 1024 + 100;
+    // Previously 16 equal ranges per song. Now a small opening range and four larger ones.
+    let len = 8 * 1024 * 1024;
+    let (baseline, _, old) = server(vec![7u8; len]);
+    let agent = ureq::Agent::new_with_defaults();
+    let chunk = 512 * 1024;
+    let probe = std::iter::once((0, 0));
+    for (a, z) in probe.chain((0..len).step_by(chunk).map(|a| (a, a + chunk - 1))) {
+        let mut reply = agent
+            .get(&baseline)
+            .header("Range", format!("bytes={a}-{z}"))
+            .call()
+            .unwrap();
+        std::io::copy(&mut reply.body_mut().as_reader(), &mut std::io::sink()).unwrap();
+    }
+    assert_eq!(old.load(Ordering::SeqCst), 17);
     let (url, connections, requests) = server(vec![7u8; len]);
     for _ in 0..3 {
         let mut source = HttpRangeSource::open(&url).unwrap();
@@ -69,8 +82,8 @@ fn all_chunks_of_several_songs_share_one_connection() {
     }
     assert_eq!(
         requests.load(Ordering::SeqCst),
-        3 * 5,
-        "a probe and four chunks each"
+        3 * 6,
+        "a probe and five chunks each"
     );
     assert_eq!(connections.load(Ordering::SeqCst), 1);
 }

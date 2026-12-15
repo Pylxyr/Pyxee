@@ -16,6 +16,7 @@
 //! multi-source players do; here the second source is the tool the app already ships, so there is no instance list to
 //! keep alive and no third party that learns what is being played.
 
+use crate::gate::{Gate, GateConfig};
 use crate::ytmusic::parse_switch;
 use crate::{SourceError, StreamInfo, StreamMeta};
 use serde_json::{Value, json};
@@ -334,6 +335,7 @@ const COOLDOWN: Duration = Duration::from_mins(30);
 const LOUDNESS_CLIENT: &str = "ANDROID";
 
 /// How far above the reference level the song `id` is, as `LOUDNESS_CLIENT` states it; `None` when it does not.
+#[cfg(test)]
 fn loudness_from(endpoint: &str, id: &str) -> Option<f64> {
     let client = CLIENTS.iter().find(|c| c.key == LOUDNESS_CLIENT)?;
     let (code, body) = post_raw(client, endpoint, id).ok()?;
@@ -458,8 +460,27 @@ pub fn request_body(id: &str) -> String {
 
 /// The page that hands out a visitor id: the website's service-worker data, which any browser fetches first.
 const VISITOR_URL: &str = "https://music.youtube.com/sw.js_data";
-/// How long a visitor id is kept. A browser keeps its own for months; a few hours is plenty and bounds a bad one.
-const VISITOR_TTL: Duration = Duration::from_hours(6);
+static VISITOR_PATH: OnceLock<std::path::PathBuf> = OnceLock::new();
+
+pub(crate) fn persist_visitor(dir: &std::path::Path) {
+    let path = dir.join("youtube-visitor");
+    let mut kept = VISITOR
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if VISITOR_PATH.set(path.clone()).is_ok()
+        && path.metadata().is_ok_and(|m| m.len() <= 300)
+        && let Ok(v) = std::fs::read_to_string(path)
+        && is_visitor_id(&v)
+    {
+        *kept = Some((v, Instant::now()));
+    }
+}
+
+fn save_visitor(value: &str) {
+    if let Some(path) = VISITOR_PATH.get() {
+        let _ = std::fs::write(path, value);
+    }
+}
 
 static VISITOR: Mutex<Option<(String, Instant)>> = Mutex::new(None);
 static VISITOR_OFF: AtomicBool = AtomicBool::new(false);
@@ -477,6 +498,9 @@ pub fn use_visitor_data(on: bool) {
 
 /// Forgets the visitor id, so the next request gets a new one (after `YouTube` asked this one to prove it is not a bot).
 pub fn forget_visitor_data() {
+    if let Some(path) = VISITOR_PATH.get() {
+        let _ = std::fs::remove_file(path);
+    }
     *VISITOR
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
@@ -521,6 +545,7 @@ fn note_visitor_in(answer: &str) {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     if kept.is_none() {
+        save_visitor(&v);
         *kept = Some((v, Instant::now()));
     }
 }
@@ -541,7 +566,7 @@ fn is_visitor_id(s: &str) -> bool {
 }
 
 /// The visitor id of this session: the identity `YouTube` expects with every request, which an anonymous app that sends
-/// none looks like a script for. Fetched once from [`VISITOR_URL`] and kept for [`VISITOR_TTL`]; `None` when it cannot
+/// none looks like a script for. Fetched once from [`VISITOR_URL`] and kept until a bot check; `None` when it cannot
 /// be had (the request is then made without it, as before).
 #[must_use]
 pub fn visitor_data() -> Option<String> {
@@ -551,9 +576,7 @@ pub fn visitor_data() -> Option<String> {
     let mut kept = VISITOR
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if let Some((v, at)) = kept.as_ref()
-        && at.elapsed() < VISITOR_TTL
-    {
+    if let Some((v, _)) = kept.as_ref() {
         return Some(v.clone());
     }
     let mut failed = VISITOR_FAILED
@@ -571,6 +594,7 @@ pub fn visitor_data() -> Option<String> {
     }) {
         Ok(v) => {
             *failed = None;
+            save_visitor(&v);
             *kept = Some((v.clone(), Instant::now()));
             Some(v)
         }
@@ -679,6 +703,15 @@ fn endpoint_for<'a>(c: &Client, endpoint: &'a str) -> &'a str {
 /// What the `player` endpoint answered `c` for the video `id`, whatever the status: the status and the body. `Err` only
 /// when no answer came at all (offline). The probe tool reads error bodies with this; playing goes through [`post_as`].
 pub fn post_raw(c: &Client, endpoint: &str, id: &str) -> Result<(u16, String), SourceError> {
+    post_with_gate(c, endpoint, id, None)
+}
+
+fn post_with_gate(
+    c: &Client,
+    endpoint: &str,
+    id: &str,
+    gate: Option<&Gate>,
+) -> Result<(u16, String), SourceError> {
     // A test server is asked as it is; YouTube is asked as a visitor.
     let visitor = (endpoint == ENDPOINT).then(visitor_data).flatten();
     let body = request_body_with(c, id, visitor.as_deref());
@@ -706,6 +739,18 @@ pub fn post_raw(c: &Client, endpoint: &str, id: &str) -> Result<(u16, String), S
     match answer {
         Ok(mut r) => {
             let status = r.status().as_u16();
+            if status == 429
+                && let Some(gate) = gate
+            {
+                let seconds = r
+                    .headers()
+                    .get("Retry-After")
+                    .and_then(|v| v.to_str().ok())
+                    .and_then(|v| v.trim().parse().ok())
+                    .unwrap_or(120);
+                gate.retry_after(seconds);
+                return Err(SourceError::RateLimited);
+            }
             let text = r
                 .body_mut()
                 .with_config()
@@ -724,7 +769,16 @@ pub fn post_raw(c: &Client, endpoint: &str, id: &str) -> Result<(u16, String), S
 /// The body of the `player` endpoint's answer to `c` for the video `id`. Only a real "slow down" stops the caller from
 /// using yt-dlp; any other refusal may be this client alone.
 pub fn post_as(c: &Client, endpoint: &str, id: &str) -> Result<String, SourceError> {
-    match post_raw(c, endpoint, id)? {
+    post_checked(c, endpoint, id, None)
+}
+
+fn post_checked(
+    c: &Client,
+    endpoint: &str,
+    id: &str,
+    gate: Option<&Gate>,
+) -> Result<String, SourceError> {
+    match post_with_gate(c, endpoint, id, gate)? {
         (200..=299, body) => Ok(body),
         (429, _) => Err(SourceError::RateLimited),
         (code, _) => Err(SourceError::Failed(format!(
@@ -852,7 +906,15 @@ pub fn parse_player_as(client: &Client, body: &str, id: &str) -> Result<StreamIn
     let v: Value = serde_json::from_str(body).map_err(|e| SourceError::Parse(e.to_string()))?;
     let status = v.get("playabilityStatus").unwrap_or(&Value::Null);
     if status.get("status").and_then(Value::as_str) != Some("OK") {
-        return Err(SourceError::Unavailable(refusal(status)));
+        let reason = refusal(status);
+        let lower = reason.to_ascii_lowercase();
+        if lower.contains("try again later") || lower.contains("too many requests") {
+            return Err(SourceError::RateLimited);
+        }
+        if lower.contains("client") && (lower.contains("no longer") || lower.contains("update")) {
+            return Err(SourceError::Unsupported("outdated player client".into()));
+        }
+        return Err(SourceError::Unavailable(reason));
     }
     let details = v.get("videoDetails").unwrap_or(&Value::Null);
     // An answer about another video is never played under this one's name.
@@ -1202,7 +1264,39 @@ pub fn fetch_stream_as(
 /// media host hands out. A rate limit or being offline ends it at once (every other client would meet it too); any
 /// other failure is this client's, which then rests for a while.
 pub fn fetch_stream(endpoint: &str, id: &str) -> Result<StreamInfo, SourceError> {
+    let gate = Gate::new(GateConfig::NONE);
+    let mut stream = fetch_counted(endpoint, id, &gate)?;
+    if endpoint == ENDPOINT && stream.meta.loudness_db.is_none() {
+        stream.meta.loudness_db = extra_level(endpoint, id, &gate);
+    }
+    Ok(stream)
+}
+
+pub(crate) fn extra_level(endpoint: &str, id: &str, gate: &Gate) -> Option<f64> {
+    let client = CLIENTS.iter().find(|c| c.key == LOUDNESS_CLIENT)?;
+    let body = gate
+        .player("loudness", 1, || {
+            post_checked(client, endpoint, id, Some(gate))
+        })
+        .ok()?;
+    loudness_of(&serde_json::from_str(&body).ok()?)
+}
+
+pub(crate) fn terminal(e: &SourceError) -> bool {
+    is_bot_check(e)
+        || matches!(e, SourceError::Unavailable(reason) if {
+            let r = reason.to_ascii_lowercase();
+            r.contains("country") || r.contains("region") || r.contains("sign in to confirm")
+        })
+}
+
+pub(crate) fn fetch_counted(
+    endpoint: &str,
+    id: &str,
+    gate: &Gate,
+) -> Result<StreamInfo, SourceError> {
     fetch_stream_from(
+        gate,
         &ladder_from(std::env::var(CLIENTS_VAR).ok().as_deref()),
         endpoint,
         id,
@@ -1210,11 +1304,11 @@ pub fn fetch_stream(endpoint: &str, id: &str) -> Result<StreamInfo, SourceError>
 }
 
 fn fetch_stream_from(
+    gate: &Gate,
     ladder: &[&'static Client],
     endpoint: &str,
     id: &str,
 ) -> Result<StreamInfo, SourceError> {
-    let on_youtube = endpoint == ENDPOINT;
     // What is learned about the clients is about YouTube; a test server's answers are its own.
     let local = Mutex::new(Memory::default());
     let memory = if endpoint == ENDPOINT {
@@ -1234,28 +1328,23 @@ fn fetch_stream_from(
     let mut last = SourceError::Failed("no client to ask".into());
     // Whether some client got an answer: being offline is then one request's bad luck, not the state of the network.
     let mut answered = false;
-    // A visitor that was asked to prove it is not a bot is replaced once by a new one before giving up.
-    let mut renewed = endpoint != ENDPOINT;
-    for client in tries {
-        let found = match fetch_stream_as(client, endpoint, id) {
-            Err(e) if is_bot_check(&e) && !renewed => {
-                renewed = true;
-                forget_visitor_data();
-                fetch_stream_as(client, endpoint, id)
-            }
-            other => other,
-        };
+    for (attempt, client) in tries.into_iter().enumerate() {
+        let found = gate.player(if attempt == 0 { "resolve" } else { "retry" }, 1, || {
+            let body = post_checked(client, endpoint, id, Some(gate))?;
+            let stream = parse_player_as(client, &body, id)?;
+            probe(&stream)?;
+            Ok(stream)
+        });
         match found {
-            Ok(mut stream) => {
+            Ok(stream) => {
                 lock().served(client.key);
-                if on_youtube && stream.meta.loudness_db.is_none() {
-                    stream.meta.loudness_db = loudness_from(endpoint, id);
-                }
                 return Ok(stream);
             }
             Err(e @ SourceError::RateLimited) => return Err(e),
-            Err(e) if is_bot_check(&e) => {
-                log::info!("resolve: YouTube asks for proof that this is not a bot");
+            Err(e) if terminal(&e) => {
+                if is_bot_check(&e) && endpoint == ENDPOINT {
+                    forget_visitor_data();
+                }
                 return Err(e);
             }
             Err(SourceError::Offline) if !answered => return Err(SourceError::Offline),
@@ -1382,9 +1471,26 @@ pub fn fetch_videos(
     id: &str,
     max_height: u32,
 ) -> Result<Vec<VideoStream>, SourceError> {
+    counted_videos(endpoint, id, max_height, &Gate::new(GateConfig::NONE))
+}
+
+pub(crate) fn counted_videos(
+    endpoint: &str,
+    id: &str,
+    max_height: u32,
+    gate: &Gate,
+) -> Result<Vec<VideoStream>, SourceError> {
     let mut last = SourceError::Failed("no client to ask".into());
-    for client in ladder_from(std::env::var(CLIENTS_VAR).ok().as_deref()) {
-        match post_as(client, endpoint, id).and_then(|body| parse_videos(&body, id, max_height)) {
+    for (index, client) in ladder_from(std::env::var(CLIENTS_VAR).ok().as_deref())
+        .into_iter()
+        .enumerate()
+    {
+        match gate
+            .player(if index == 0 { "video" } else { "retry" }, 1, || {
+                post_checked(client, endpoint, id, Some(gate))
+            })
+            .and_then(|body| parse_videos(&body, id, max_height))
+        {
             Ok(found) if !found.is_empty() => return Ok(found),
             Ok(_) => last = SourceError::Failed("no video stream in the answer".into()),
             Err(
@@ -2088,6 +2194,78 @@ mod tests {
             let (url, _) = testserver::once(code, body);
             assert_eq!(loudness_from(&url, ID), None, "{code} {body}");
         }
+    }
+
+    #[test]
+    fn loopback_player_counts_for_replays_prefetch_and_offline() {
+        use crate::resolution::Resolutions;
+        // Replay the previous two-POST path and the shared path on identical local answers.
+        // No media probes here. Range GETs are counted separately in connection_reuse.
+        for (songs, passes, enabled, warm, before, after) in [
+            (1, 1, false, false, 2, 1),
+            (2, 1, false, false, 4, 2),
+            (1, 2, true, false, 4, 2),
+            (50, 1, false, false, 100, 50),
+            (50, 1, true, false, 100, 100),
+            (50, 1, true, true, 100, 50),
+        ] {
+            let response = r#"{"playerConfig":{"audioConfig":{"loudnessDb":3.9}}}"#;
+            let (url, calls) = testserver::many(&vec![(200, response); before + after]);
+            let pool = Resolutions::default();
+            let gate = Gate::new(GateConfig::DEFAULT);
+            for _ in 0..passes {
+                for i in 0..songs {
+                    let id = format!("{i:011}");
+                    post_as(&VISIONOS, &url, &id).unwrap();
+                    assert_eq!(loudness_from(&url, &id), Some(3.9));
+                }
+            }
+            assert_eq!(calls.try_iter().count(), before);
+            crate::gate::background(|| {
+                for _ in 0..passes {
+                    for i in 0..songs {
+                        let id = format!("{i:011}");
+                        if warm {
+                            pool.level(&id, Some(3.9), || unreachable!());
+                        }
+                        pool.resolve(&id, || {
+                            gate.player("resolve", 1, || {
+                                post_checked(&VISIONOS, &url, &id, Some(&gate))
+                            })?;
+                            let db = pool.level(&id, None, || {
+                                if enabled {
+                                    extra_level(&url, &id, &gate)
+                                } else {
+                                    None
+                                }
+                            });
+                            assert_eq!(db.is_some(), enabled);
+                            Ok(StreamInfo::default())
+                        })
+                        .unwrap();
+                    }
+                }
+            });
+            assert_eq!(calls.try_iter().count(), after);
+            assert!(
+                gate.status()
+                    .contains(&format!("{after} player requests · 0 refused"))
+            );
+        }
+    }
+
+    #[test]
+    fn a_429_ends_the_ladder_and_stops_the_next_request() {
+        let (url, calls) = testserver::once(429, "{}");
+        let gate = Gate::new(GateConfig::DEFAULT);
+        for _ in 0..2 {
+            assert_eq!(
+                fetch_counted(&url, ID, &gate),
+                Err(SourceError::RateLimited)
+            );
+        }
+        assert_eq!(calls.try_iter().count(), 1);
+        assert!(gate.status().contains("1 player requests · 1 refused"));
     }
 
     #[test]

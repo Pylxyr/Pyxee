@@ -264,6 +264,8 @@ pub struct YtDlpSource {
     preferred: Option<PathBuf>,
     timeout: Duration,
     gate: Gate,
+    resolutions: crate::resolution::Resolutions,
+    leveling: AtomicBool,
     /// Search-box suggestions: cached, and paused after a rate limit (they are not yt-dlp runs, so not the gate's).
     suggester: Suggester,
     /// Off: the search box never asks for suggestions (nothing typed leaves the app until a search is run).
@@ -299,6 +301,8 @@ impl YtDlpSource {
             preferred: None,
             timeout: Duration::from_secs(40),
             gate: Gate::new(GateConfig::DEFAULT),
+            resolutions: crate::resolution::Resolutions::default(),
+            leveling: AtomicBool::new(true),
             suggester: Suggester::new(),
             suggestions: true,
             cookies: Cookies::None,
@@ -594,6 +598,17 @@ impl YtDlpSource {
             .chain(self.js_runtime.args())
             .chain(self.cookies.args())
             .chain(player_client_args(|k| std::env::var(k).ok()))
+            .chain(
+                [
+                    "--sleep-requests",
+                    "0.75",
+                    "--extractor-retries",
+                    "0",
+                    "--retries",
+                    "0",
+                ]
+                .map(str::to_owned),
+            )
             .chain(args.iter().cloned())
             .collect();
         self.gate
@@ -1044,39 +1059,24 @@ fn video_id(key: &str) -> Result<&str, SourceError> {
     }
 }
 
-impl MusicSource for YtDlpSource {
-    fn search(&self, query: &str, filter: SearchFilter) -> Result<Vec<SearchItem>, SourceError> {
-        let q = query.trim();
-        if q.is_empty() {
-            return Ok(Vec::new());
-        }
-        let key = (q.to_lowercase(), format!("{filter:?}"));
-        if let Some(hit) = self.cached_search(&key) {
-            log::info!("search: answered from the session cache, no yt-dlp run");
-            return Ok(hit);
-        }
-        let items = self.search_fresh(query, filter)?;
-        self.store_search(key, &items);
-        Ok(items)
-    }
-
-    /// The player endpoint first (one request made here, checked to be fetchable, with no turn in the gate), yt-dlp when
-    /// that gives nothing: any failure but a rate limit or being offline, which yt-dlp would meet as well, falls through
-    /// to it (and its gate).
-    fn resolve_stream(&self, key: &str) -> Result<StreamInfo, SourceError> {
+impl YtDlpSource {
+    fn resolve_uncached(&self, key: &str) -> Result<StreamInfo, SourceError> {
         let id = video_id(key)?;
         if let Some(endpoint) = &self.player_endpoint {
-            // Nothing like yt-dlp's several requests: it takes no turn in the gate, so songs open at the speed of the
-            // network, but a cooldown still refuses it, and it counts against the hourly budget: two requests to
-            // YouTube's player (the stream's, and the loudness one).
-            match self
-                .gate
-                .player("resolve", 2, || innertube::fetch_stream(endpoint, id))
-            {
-                Ok(stream) => {
-                    log::info!("resolve: stream from YouTube's player endpoint, no yt-dlp run");
+            match innertube::fetch_counted(endpoint, id, &self.gate) {
+                Ok(mut stream) => {
+                    stream.meta.loudness_db =
+                        self.resolutions.level(id, stream.meta.loudness_db, || {
+                            if endpoint != innertube::ENDPOINT
+                                || !self.leveling.load(Ordering::Relaxed)
+                            {
+                                return None;
+                            }
+                            innertube::extra_level(endpoint, id, &self.gate)
+                        });
                     return Ok(stream);
                 }
+                Err(e) if innertube::terminal(&e) => return Err(e),
                 Err(e @ (SourceError::RateLimited | SourceError::Offline)) => return Err(e),
                 Err(e) if !self.tool_available() => {
                     log::warn!(
@@ -1125,6 +1125,46 @@ impl MusicSource for YtDlpSource {
             },
         })
     }
+}
+
+impl MusicSource for YtDlpSource {
+    fn pause_background(&self, wait: Duration) {
+        self.gate.pause_background(wait);
+    }
+    fn search(&self, query: &str, filter: SearchFilter) -> Result<Vec<SearchItem>, SourceError> {
+        let q = query.trim();
+        if q.is_empty() {
+            return Ok(Vec::new());
+        }
+        let key = (q.to_lowercase(), format!("{filter:?}"));
+        if let Some(hit) = self.cached_search(&key) {
+            log::info!("search: answered from the session cache, no yt-dlp run");
+            return Ok(hit);
+        }
+        let items = self.search_fresh(query, filter)?;
+        self.store_search(key, &items);
+        Ok(items)
+    }
+
+    /// The player endpoint first (one request made here, checked to be fetchable, with no turn in the gate), yt-dlp when
+    /// that gives nothing: any failure but a rate limit or being offline, which yt-dlp would meet as well, falls through
+    /// to it (and its gate).
+    fn resolve_stream(&self, key: &str) -> Result<StreamInfo, SourceError> {
+        self.resolutions.resolve(key, || self.resolve_uncached(key))
+    }
+    fn request_status(&self) -> String {
+        self.gate.status()
+    }
+    fn invalidate(&self, key: &str) {
+        self.resolutions.invalidate(key);
+    }
+    fn set_leveling(&self, enabled: bool) {
+        self.leveling.store(enabled, Ordering::Relaxed);
+    }
+    fn persist_stream_data(&self, dir: &Path) {
+        self.resolutions.load(dir);
+        innertube::persist_visitor(dir);
+    }
 
     /// The music video's picture, from `YouTube`'s player endpoint (one request per client tried, no yt-dlp run). Without
     /// the endpoint there is none.
@@ -1137,9 +1177,7 @@ impl MusicSource for YtDlpSource {
         let Some(endpoint) = &self.player_endpoint else {
             return Err(SourceError::Unsupported("video".into()));
         };
-        self.gate.player("video", 1, || {
-            innertube::fetch_videos(endpoint, id, max_height)
-        })
+        innertube::counted_videos(endpoint, id, max_height, &self.gate)
     }
 
     /// `YouTube` Music's own radio for the song first (one request made here, no yt-dlp run); yt-dlp's mix when that

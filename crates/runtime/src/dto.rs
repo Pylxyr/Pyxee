@@ -933,6 +933,7 @@ pub struct PlaylistSummaryDto {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct AudioCacheDto {
+    pub request_status: String,
     pub songs: u32,
     pub used_mb: u32,
     /// 0: nothing is kept.

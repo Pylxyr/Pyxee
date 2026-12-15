@@ -286,9 +286,15 @@ private fun KeptSongs() {
   val scope = rememberCoroutineScope()
   var saveFailed by remember { mutableStateOf(false) }
   var cache by remember { mutableStateOf<AudioCacheDto?>(null) }
-  LaunchedEffect(Unit) { cache = runCatching { engine.audioCache() }.getOrNull() }
+  LaunchedEffect(Unit) {
+    while (true) {
+      cache = runCatching { engine.audioCache() }.getOrNull() ?: cache
+      kotlinx.coroutines.delay(30_000)
+    }
+  }
   val c = cache ?: return
   Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
+    if (c.requestStatus.isNotBlank()) Text(c.requestStatus, style = Pyxee.Type.body, color = room.textDim)
     Text("Songs kept on this phone", style = Pyxee.Type.title, color = room.text)
     Text("${c.songs} songs, ${c.usedMb} MB", style = Pyxee.Type.small, color = room.textDim)
     LazyRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

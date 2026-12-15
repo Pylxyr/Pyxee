@@ -16,7 +16,7 @@ fn body(len: usize) -> Vec<u8> {
 
 #[test]
 fn the_hook_gets_every_byte_in_order_once_the_download_is_complete() {
-    // 1.3 MiB: three chunks of 512 KiB, the last one partial.
+    // 1.3 MiB: a small opening range and a partial second range.
     let bytes = body(1_300_000);
     let url = common::range_server(bytes.clone());
     let (tx, rx) = channel::<Vec<u8>>();

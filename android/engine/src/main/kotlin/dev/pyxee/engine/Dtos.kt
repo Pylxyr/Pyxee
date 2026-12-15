@@ -793,6 +793,7 @@ data class PlaylistSummaryDto(
  */
 @Serializable
 data class AudioCacheDto(
+  val requestStatus: String,
   val songs: Long,
   val usedMb: Long,
   /**

@@ -31,7 +31,7 @@ const RECHECK_NETWORK: Duration = Duration::from_secs(15);
 /// The library could not be read.
 const RECHECK_ERROR: Duration = Duration::from_secs(60);
 /// Between two songs: a listener's pace, not a crawler's.
-const BETWEEN_SONGS: Duration = Duration::from_secs(1);
+const BETWEEN_SONGS: Duration = Duration::from_secs(12);
 /// How long the keeper waits after `YouTube` said to slow down (or the hourly budget for background work was used)
 /// before it asks for the next song. The songs stay as they were: nothing is marked as failed.
 const RATE_LIMIT_PAUSE: Duration = Duration::from_mins(10);
@@ -477,6 +477,9 @@ fn download(
     if stopped() {
         return Fetch::Stopped;
     }
+    if cache.kept_len(key).is_some() {
+        return Fetch::Kept;
+    }
     // Nobody is waiting for these songs: they take the turn of background work, which the hourly budget holds back.
     let info = match pyxee_sources::gate::background(|| source.resolve_stream(key)) {
         Err(_) if stopped() => return Fetch::Stopped,
@@ -511,6 +514,7 @@ fn download(
         Some(Arc::new(allowed)),
     ) {
         Ok(s) => s,
+        Err(pyxee_audio::AudioError::RateLimited) => return Fetch::RateLimited,
         Err(_) if stopped() => return Fetch::Stopped,
         Err(e) => return Fetch::Failed(e.to_string()),
     };
@@ -533,6 +537,7 @@ fn download(
             Ok(0) => break,
             Ok(_) => {}
             Err(_) if stopped() => return Fetch::Stopped,
+            Err(e) if pyxee_audio::http::rate_limited(&e) => return Fetch::RateLimited,
             Err(e) => return Fetch::Failed(e.to_string()),
         }
     }
@@ -571,14 +576,18 @@ impl World for AppWorld<'_> {
     }
 
     fn download(&self, key: &str, room: u64, stop: &dyn Fn() -> bool) -> Fetch {
-        download(
+        let result = download(
             self.state.source.as_ref(),
             &self.state.audio_cache,
             key,
             room,
             stop,
             &self.state.fetch_ahead,
-        )
+        );
+        if matches!(result, Fetch::RateLimited) {
+            self.state.source.pause_background(RATE_LIMIT_PAUSE);
+        }
+        result
     }
 
     fn report(&self, status: &OfflineDto) {
@@ -909,6 +918,19 @@ mod tests {
         o.set_kept(List::Liked, true).unwrap();
         settle(&o, &w);
         assert_eq!(o.status().lists[0].kept, 4);
+    }
+
+    #[test]
+    fn fifty_songs_are_kept_once_even_on_a_second_pass() {
+        let dir = scratch("fifty");
+        let w = fake(&dir, 64);
+        *w.liked.borrow_mut() = (0..50).map(|i| song(&format!("yt:{i:011}"))).collect();
+        let o = Offline::load(None);
+        o.set_kept(List::Liked, true).unwrap();
+        settle(&o, &w);
+        settle(&o, &w);
+        assert_eq!(o.status().lists[0].kept, 50);
+        assert_eq!(w.downloads.borrow().len(), 50);
     }
 
     #[test]

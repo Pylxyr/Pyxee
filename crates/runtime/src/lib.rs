@@ -138,6 +138,7 @@ pub fn start(config: Config) -> Arc<AppState> {
     // Before anything is written: a data folder made now is for its owner alone (an existing one is left as it is).
     if let Some(dir) = &data_dir {
         let _ = pyxee_shell::datadir::create_private(dir);
+        config.source.persist_stream_data(dir);
     }
     // Logging first, so everything that follows (and every panic) is recorded.
     let log_dir = data_dir
