@@ -114,6 +114,7 @@
           <button
             class="lyric t-subtitle text-left text-fg"
             style="--d:{index < 0 ? 0 : Math.min(Math.abs(i - index), 4)}"
+            aria-current={i === index ? 'true' : undefined}
             data-current={i === index}
             onclick={() => player.seek(line.timeMs)}
           >{#if i === index && line.words?.length}{#each line.words as w, wi (wi)}{#if wi === wordIndex}<span class="lyric-word text-fg" data-sung="true" data-sweeping style="--wd:{wordMs(wi)}ms; --into:-{into}ms">{w.text}</span>{:else}<span class="lyric-word {wi < wordIndex ? 'text-fg' : 'text-muted'}" data-sung={wi < wordIndex}>{w.text}</span>{/if}{/each}{:else if i === index && !line.text.trim() && gapMs(i) >= 2000}<span class="breath" data-testid="breath" style="--gap:{gapMs(i)}ms; --into:-{into}ms" aria-hidden="true"><i style="--k:0"></i><i style="--k:1"></i><i style="--k:2"></i></span><span class="sr-only">Instrumental</span>{:else}{line.text || '♪'}{/if}</button>

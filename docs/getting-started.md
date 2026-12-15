@@ -4,6 +4,10 @@
 2. Add what you find to your queue and let it play.
 3. Open **Settings** (at the bottom of the sidebar, or the gear icon at the top right of a narrow window) to change how Pyxee looks and behaves.
 
+Home puts the featured record next to recent songs when space allows. Use **See all** for history. In **Library → Liked songs**, filter by song, artist or album. Selecting a filtered row plays the matches. **Play all** still plays every like. The **Playlist** action on the top search result opens the playlist picker directly.
+
+Use **Queue → Now playing** to return to the current song. Open the cover for **Up next**, **Lyrics** and **About**. Choose **Focus lyrics** for a larger reading view.
+
 | Where in Settings | What you find there |
 |---|---|
 | **Appearance** | Themes, colour taken from the album art, and the interface size. |

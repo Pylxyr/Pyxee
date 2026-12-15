@@ -165,6 +165,10 @@
         <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
         <div class="mt-3 min-h-0 flex-1 overflow-y-auto" role="tabpanel" data-testid="np-scroll" data-scroll tabindex="0">
           {#if nav.tab === 'upnext'}
+            <div class="queue-summary">
+              <span>Now playing</span>
+              <span class="nums">{player.upNext.length} remaining</span>
+            </div>
             <ul class="space-y-0.5" bind:this={upNextEl} use:flipList>
               <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
               <li class="row-edit px-2 py-1.5" data-current="true" oncontextmenu={(ev) => openTrackMenu(entry.track, { event: ev, extras: queueMenu(entry), queue: true })}>

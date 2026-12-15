@@ -137,13 +137,13 @@ describe('pages keep their header in place while the body scrolls', () => {
     await fireEvent.click(screen.getByRole('button', { name: /Queue/ }));
     await screen.findByRole('list', { name: 'Queue' });
     expectPinnedHeader();
+    expect(screen.getByRole('button', { name: 'Jump to current song' })).toBeTruthy();
     expect(within(screen.getByTestId('page-header')).getByRole('button', { name: 'Clear queue' })).toBeTruthy();
     expect(within(screen.getByTestId('page-scroll')).getByRole('list', { name: 'Queue' })).toBeTruthy();
   });
 
   it('Library: the title and tabs stay, the lists scroll', async () => {
-    mock.recordPlay(DEMO_TRACKS[1]!);
-  mock.recordPlay(DEMO_TRACKS[0]!);
+    await mock.setLiked(DEMO_TRACKS[0]!, true);
     await openApp();
     await fireEvent.click(screen.getByRole('button', { name: /Library/ }));
     await screen.findByRole('list', { name: 'Liked songs' });
@@ -294,7 +294,8 @@ it('clears a draft without losing the keyboard search target', async () => {
 });
 
 it('keeps history actions with the record on Home', async () => {
-  await mock.setLiked(DEMO_TRACKS[0]!, true);
+  mock.recordPlay(DEMO_TRACKS[1]!);
+  mock.recordPlay(DEMO_TRACKS[0]!);
   await openApp();
   expect(await screen.findByRole('region', { name: 'Featured' })).toBeTruthy();
   expect(document.querySelector('.listening-start .banner')).toBeTruthy();

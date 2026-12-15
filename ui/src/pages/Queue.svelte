@@ -87,6 +87,13 @@
   {#snippet header()}
     <PageHeader title="Queue" meta={songs(queue.length)} detail={total || null}>
       {#snippet actions()}
+        {#if nowIndex >= 0}
+          <Button aria-label="Jump to current song" onclick={() => {
+            const row = rows()[nowIndex];
+            row?.querySelector<HTMLElement>('.row-edit-main')?.focus({ preventScroll: true });
+            row?.scrollIntoView?.({ block: 'center' });
+          }}>Now playing</Button>
+        {/if}
         <Button aria-pressed={prefs.hideUpcoming} title="Veil the songs still to come, so a radio or a shuffle stays a surprise" onclick={() => prefs.setHideUpcoming(!prefs.hideUpcoming)}>Hide what's next</Button>
         <Button disabled={queue.length === 0} onclick={saveAsPlaylist}>Save as playlist</Button>
         <Button disabled={queue.length === 0} onclick={clearQueue}>Clear queue</Button>

@@ -122,6 +122,9 @@
     <nav class="settings-nav" aria-label="Settings categories">
       <h2 class="settings-nav-title">Settings</h2>
       <input class="field settings-find" type="search" placeholder="Find a setting" aria-label="Find a setting" bind:value={find} onkeydown={findKeys} />
+      {#if find.trim() && shown.length}
+        <p class="setting-search-count" role="status">{shown.length} {shown.length === 1 ? 'category' : 'categories'} · Enter opens {shown[0]?.label}</p>
+      {/if}
       <div class="settings-tabs" role="tablist" aria-orientation="vertical" tabindex="-1" onkeydown={navKeys} use:needle={{ key: `${tab.id}|${shown.map((t) => t.id).join()}` }}>
         {#each shown as t (t.id)}
           <button
