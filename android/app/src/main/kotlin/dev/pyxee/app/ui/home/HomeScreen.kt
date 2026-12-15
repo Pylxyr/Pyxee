@@ -1,5 +1,10 @@
 package dev.pyxee.app.ui.home
 
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
+import dev.pyxee.app.ui.common.Pill
+import dev.pyxee.app.ui.common.Trouble
+import dev.pyxee.app.ui.common.Waiting
 import dev.pyxee.app.ui.shell.SettingsRoute
 import dev.pyxee.app.ui.shell.LocalNotices
 import dev.pyxee.app.ui.common.RoundIcon
@@ -107,10 +112,29 @@ fun HomeScreen(onDrawn: () -> Unit) {
         RoundIcon(Icons.Settings, "Settings", onClick = { navigation.open(SettingsRoute) }, modifier = Modifier.padding(end = 8.dp))
       }
     }
+    if (home is Loadable.Loading) item(key = "loading") { Waiting() }
+    if (home is Loadable.Failed) item(key = "failure") { Trouble(home.message, refreshHome) }
     (home as? Loadable.Ready)?.value?.let { h ->
+      if (h.recent.isEmpty() && h.quickPicks.isEmpty()) {
+        item(key = "welcome") {
+          Text("Search for your first song. Your recent plays and favourites will appear here.",
+            style = Pyxee.Type.title, color = Pyxee.room.textDim, modifier = Modifier.padding(20.dp))
+        }
+      }
+      h.recent.firstOrNull()?.let { latest ->
+        item(key = "replay") { Replay(latest) }
+      }
       val artists = yourArtists(h.recent + h.quickPicks)
       // Artists of one song share its seed, and so its mix: show that mix once (and keep the list's keys unique).
       val mixes = artists.distinctBy { it.seed.key }
+      if (h.recent.size > 1) {
+        item(key = "recent:title", contentType = "section") { SectionTitle("Played lately") }
+        item(key = "recent", contentType = "shelf") {
+          LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            itemsIndexed(h.recent.drop(1), key = { _, t -> t.key }) { i, t -> SongCard(h.recent, i + 1, size = 132.dp, menuExtra = listOf(outOfLately(t))) }
+          }
+        }
+      }
       if (h.quickPicks.isNotEmpty()) {
         item(key = "picks:title", contentType = "section") { SectionTitle("Quick picks") }
         item(key = "picks", contentType = "picks") { QuickPicks(h.quickPicks, ::outOfPicks) }
@@ -120,17 +144,35 @@ fun HomeScreen(onDrawn: () -> Unit) {
         item(key = "artists", contentType = "artists") { ArtistRow(artists) }
       }
       mixes.firstOrNull()?.let { a -> item(key = "mix:" + a.seed.key, contentType = "mix") { MixShelf(a) } }
-      if (h.recent.isNotEmpty()) {
-        item(key = "recent:title", contentType = "section") { SectionTitle("Played lately") }
-        item(key = "recent", contentType = "shelf") {
-          LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            itemsIndexed(h.recent, key = { _, t -> t.key }) { i, t -> SongCard(h.recent, i, size = 172.dp, menuExtra = listOf(outOfLately(t))) }
-          }
-        }
-      }
       mixes.drop(1).take(2).forEach { a -> item(key = "mix:" + a.seed.key, contentType = "mix") { MixShelf(a) } }
     }
   }
+}
+
+@Composable
+private fun Replay(track: TrackDto) {
+  val player = LocalPlayer.current
+  val room = Pyxee.room
+  Row(
+    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+      .clip(Pyxee.Shape.card).background(room.surface).padding(16.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(16.dp),
+  ) {
+    Cover(track.thumbnail, 104.dp, Modifier.size(104.dp), shape = Pyxee.Shape.cover)
+    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+      Text("Last played", style = Pyxee.Type.label, color = room.accent)
+      Text(track.title, style = Pyxee.Type.section, color = room.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+      Text(track.artist, style = Pyxee.Type.body, color = room.textDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+      Pill("Replay", onClick = { player.play(listOf(track)) }, strong = true, icon = Icons.Play)
+    }
+  }
+}
+
+internal fun pickColumns(widthDp: Int) = when {
+  widthDp >= 960 -> 3
+  widthDp >= 600 -> 2
+  else -> 1
 }
 
 /** An artist the listener plays, with the cover of their latest song and the song to seed their mix from. */
@@ -200,7 +242,7 @@ private fun QuickPicks(tracks: List<TrackDto>, remove: (TrackDto) -> MenuAction)
   val grid = rememberLazyGridState()
   val rows = tracks.size.coerceIn(1, 4)
   BoxWithConstraints(Modifier.fillMaxWidth()) {
-    val column = maxWidth - 56.dp
+    val column = (maxWidth - 56.dp) / pickColumns(maxWidth.value.toInt())
     LazyHorizontalGrid(
       rows = GridCells.Fixed(rows),
       state = grid,

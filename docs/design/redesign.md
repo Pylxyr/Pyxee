@@ -50,3 +50,18 @@ Keep selection keyed to all rows while mounting a small slice for long track lis
 Chromium headless on Windows, Vite mock at 1440 × 900, ?home&perf&len=210. Playing the feature, TaskDuration over 10.5 seconds used 0.30% of one core on the renderer main thread. The first perf.ts interval including startup reported 558 nodes, 153 mutations, one running animation, one long task and three long frames. No ambient animation was added. Native decoder, GPU, WebKitGTK and minimised CPU remain unmeasured.
 
 Injected 5,000 unique mock likes in memory. Scrolling 34 CSS pixels per animation frame for 150 frames gave median 16.7 ms and p95 18.4 ms. At most 32 song rows mounted. Jumping to the bottom and clicking Song 5000 played Song 5000. The mixed navigation and scroll interval had 1,539 mutations, six long frames and no long tasks. Disabling recycled entrances reduced sampled running animations from 147 to 23 in these runs. This is a developer smoke measurement, not a sustained native frame guarantee.
+
+## Android, 15 December 2026
+
+- Material 3 suggests using shape and motion for hierarchy. Keep the existing theme and touch feedback. [Source](https://developer.android.com/develop/ui/compose/designsystems/material3)
+- Preserve predictive back on the player sheet. [Source](https://developer.android.com/develop/ui/compose/system/predictive-back?hl=en)
+- Inset the scrolling content and keep controls clear of navigation bars. [Source](https://developer.android.com/develop/ui/compose/system/insets)
+- Size by available width even in multi-window mode. [Source](https://developer.android.com/blog/posts/jetpack-compose-november-2026-release?hl=en)
+- Poweramp users ask for a visible queue entry. Provide a labelled way back to the current item. [Source](https://www.reddit.com/r/PowerAmp/comments/1r1mz7r/how_can_i_add_queue_button_on_player_screen/)
+- Namida brings several playback modes together. Keep actions near the track. [Source](https://docs.namida.app/whats-new/)
+- Musicolet makes queues first-class. Show position and remaining count. [Source](https://play.google.com/store/apps/details?gl=us&hl=en&id=in.krosbits.musicolet)
+- Metrolist checks playback flows. Preserve media-session state while navigating. [Source](https://github.com/MetrolistGroup/Metrolist/blob/main/docs/checks.md)
+- An ArchiveTune gesture request illustrates why swipes need a visible alternative. [Source](https://github.com/rukamori/ArchiveTune/issues/710)
+- YumaPlayer release notes provided context for player iteration. No code or resolver was ported. [Source](https://github.com/MuwMx/YumaPlayer/releases)
+
+Source audit found Home lacked loading, first-use and failure content beyond the greeting. Quick picks always spanned almost the whole window. A large album carousel before history would bury familiar music. Choose one replay action with cover, title and artist, then recent songs before discovery. Keep the existing player drag, predictive back and inset clearance. At 600 dp fit two quick-pick columns and at 960 dp fit three. The queue should expose position without making the listener scroll back manually. Strengthen lyric contrast and announce selection. Avoid new effects or shaders. ADB reported no device and the available SDK has no emulator. The project has unit tests but no screenshot suite. Device visuals and frame times remain unverified.
