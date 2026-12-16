@@ -9,36 +9,41 @@ use pyxee_sources::content::Access;
 use std::fs::File;
 use std::io;
 use std::os::fd::FromRawFd;
-use std::sync::Once;
 use std::time::Duration;
 
-static INIT: Once = Once::new();
+/// The steps of `init`: the Android context, the certificate check, the content opener. A step that failed is tried
+/// again by the next `init` (the app calls it again after an error); one that worked is never run twice.
+static INIT: crate::once_each::OnceEach<3> = crate::once_each::OnceEach::new();
 
 fn init(env: &mut Env, context: &JObject) -> Result<(), jni::errors::Error> {
-    let mut result = Ok(());
-    INIT.call_once(|| {
-        result = (|| {
+    INIT.run(|step| match step {
+        0 => {
             let vm = env.get_java_vm()?;
             // The application context lives as long as the process; its global reference is never released.
             let global = env.new_global_ref(context)?;
             // SAFETY: a valid `JavaVM` and a global reference to the application context, set once per process
-            // (`INIT`) before anything reads them (cpal's audio output, the content opener).
+            // (`INIT` runs this step until it has worked, then never again) before anything reads them (cpal's audio
+            // output, the content opener).
             unsafe {
                 ndk_context::initialize_android_context(
                     vm.get_raw().cast(),
                     global.into_raw().cast(),
                 );
             }
-            // SAFETY: the context outlives this call: the reference above keeps it.
+            Ok(())
+        }
+        1 => {
+            // SAFETY: the context outlives this call: the global reference made in step 0 keeps it.
             let local = unsafe { JObject::from_raw(env, context.as_raw()) };
-            rustls_platform_verifier::android::init_with_env(env, local)?;
+            rustls_platform_verifier::android::init_with_env(env, local)
+        }
+        _ => {
             if !pyxee_sources::content::set_opener(Box::new(open_content)) {
                 log::warn!("android: a content opener was already registered");
             }
             Ok(())
-        })();
-    });
-    result
+        }
+    })
 }
 
 /// `Native.init(context)`: called once, by the `Application`, before anything else.

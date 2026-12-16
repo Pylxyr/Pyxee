@@ -23,6 +23,8 @@ pub mod calls;
 pub mod events;
 #[cfg(target_os = "android")]
 mod jni_api;
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+mod once_each;
 
 use events::{Events, QueueUi};
 use serde::Deserialize;
