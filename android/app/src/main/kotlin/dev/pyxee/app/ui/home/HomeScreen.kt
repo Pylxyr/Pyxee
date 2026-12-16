@@ -81,7 +81,7 @@ import kotlinx.coroutines.launch
  * All of that comes from the library on the phone, so it shows at once.
  *
  * Before there is any listening (the first start, or after the history is cleared), Home is not left empty: it shows
- * YouTube Music's Explore page under "Start here", the one time Home asks the network for something the listener did
+ * YouTube Music's charts, moods and genres under "Start here", the one time Home asks the network for something the listener did
  * not choose. It stays under the listener's own sections until they have played six songs, then goes.
  */
 @Composable
@@ -145,7 +145,7 @@ fun HomeScreen(onDrawn: () -> Unit) {
         item(key = "artists", contentType = "artists") { ArtistRow(artists) }
       }
       mixes.take(3).forEach { a -> item(key = "mix:" + a.seed.key, contentType = "mix") { MixShelf(a) } }
-      // Little listening yet: Home would end after a few rows, so the Explore page follows until there is more.
+      // Little listening yet: Home would end after a few rows, so YouTube Music's charts and genres follow until there is more.
       if (h.recent.size < 6) item(key = "explore") { ExploreFeed("explore:home") }
       if (h.recent.size > 6) {
         item(key = "lately:title", contentType = "section") { SectionTitle("Played lately") }
@@ -180,7 +180,7 @@ private fun SearchEntry(onClick: () -> Unit) {
   }
 }
 
-/** The first start: what Home will become, said once, above the Explore page. */
+/** The first start: what Home will become, said once, above YouTube Music's charts and genres. */
 @Composable
 private fun StartHere() {
   val room = Pyxee.room

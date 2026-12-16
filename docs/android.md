@@ -26,7 +26,7 @@ first, which removes the app's data.
 
 ## Listening
 
-Jump back in on Home lists the songs you played last; tap one to play from there, long-press it to manage it. Before you have played six songs, Home and Search also show YouTube Music's Explore page. Tap the search field on Home to start typing. Quick picks use one to three columns as the window grows. With six or more playlists, type part of a name in Library to filter on the phone. Tap the queue heading to return to the current song. Tap a timed lyric to seek.
+Jump back in on Home lists the songs you played last; tap one to play from there, long-press it to manage it. Before you have played six songs, Home also shows YouTube Music's charts and its moods and genres; Search shows the moods and genres before you type. Only playlists YouTube Music made are shown there. Tap the search field on Home to start typing. Quick picks use one to three columns as the window grows. With six or more playlists, type part of a name in Library to filter on the phone. Tap the queue heading to return to the current song. Tap a timed lyric to seek.
 
 ## What is different on a phone
 

@@ -222,7 +222,7 @@ fun SearchScreen() {
       Results.None ->
         LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = PaddingValues(bottom = LocalDockClearance.current)) {
           item(key = "hint") { Hint() }
-          item(key = "explore") { ExploreFeed("explore:search") }
+          item(key = "explore") { ExploreFeed("explore:search", charts = false) }
         }
       Results.Waiting -> Waiting()
       is Results.Failed -> Trouble(r.message, onRetry = { attempt++ })
@@ -304,12 +304,12 @@ private fun Result(title: String, subtitle: String, cover: String?, round: Boole
   }
 }
 
-/** Before a search: what the field takes, then YouTube Music's Explore page to browse. */
+/** Before a search: what the field takes, then YouTube Music's moods and genres to browse. */
 @Composable
 private fun Hint() {
   val room = Pyxee.room
   Text(
-    "Find a song by its name, a line you remember, or who sings it. Or browse what's new below.",
+    "Find a song by its name, a line you remember, or who sings it. Or browse a mood below.",
     style = Pyxee.Type.body,
     color = room.textDim,
     modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),

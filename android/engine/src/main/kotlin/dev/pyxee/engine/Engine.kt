@@ -307,6 +307,17 @@ class Engine(
 
   suspend fun explore(): List<ExploreShelfDto> = call("explore", null, ListSerializer(ExploreShelfDto.serializer()))
 
+  /** YouTube Music's moods and genres: their names, and what opens each one's page. */
+  suspend fun genres(): List<GenreDto> = call("genres", null, ListSerializer(GenreDto.serializer()))
+
+  /** One mood or genre's page (`params` from [genres]): mostly YouTube Music's own playlists. */
+  suspend fun genre(params: String): List<ExploreShelfDto> =
+    call("genre", buildJsonObject { put("params", params) }, ListSerializer(ExploreShelfDto.serializer()))
+
+  /** YouTube Music's charts for [country] (an ISO code; null: the country of the network). */
+  suspend fun charts(country: String? = null): ChartsDto =
+    call("charts", buildJsonObject { if (country != null) put("country", country) }, ChartsDto.serializer())
+
   suspend fun related(key: String, count: Int): List<TrackDto> =
     call(
       "related",
