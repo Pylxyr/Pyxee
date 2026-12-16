@@ -186,7 +186,7 @@
     <div class="mt-5">
       <Toggle
         label="Allow the playback helper for this session"
-        hint="If the usual players fail, Pyxee can run rustypipe-botguard from its data folder or PATH. It contacts YouTube BotGuard and uses the video and visitor IDs. Only enable a copy you trust. This resets when Pyxee quits."
+        hint="If the usual players fail, Pyxee can run rustypipe-botguard. Only the pinned copy that Install playback helper puts in its tools folder is used. It contacts YouTube BotGuard and uses the video and visitor IDs. This resets when Pyxee quits."
         disabled={helperBusy}
         checked={pendingHelper ?? prefs.playbackHelper}
         onchange={(on) => void helper(on)}
