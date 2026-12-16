@@ -1,14 +1,7 @@
 package dev.pyxee.app.ui.home
 
 import androidx.compose.foundation.background
-import androidx.compose.ui.draw.clip
-import dev.pyxee.app.ui.common.Pill
-import dev.pyxee.app.ui.common.Trouble
-import dev.pyxee.app.ui.common.Waiting
-import dev.pyxee.app.ui.shell.SettingsRoute
-import dev.pyxee.app.ui.shell.LocalNotices
-import dev.pyxee.app.ui.common.RoundIcon
-import dev.pyxee.app.ui.common.MenuAction
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.snapping.SnapPosition
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.Arrangement
@@ -17,6 +10,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -30,50 +24,65 @@ import androidx.compose.foundation.lazy.grid.LazyHorizontalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import dev.pyxee.app.ui.shell.ArtistRoute
-import dev.pyxee.app.ui.common.artistsOf
-import kotlinx.coroutines.launch
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.pyxee.app.ui.common.Bars
 import dev.pyxee.app.ui.common.Cover
+import dev.pyxee.app.ui.common.ExploreFeed
 import dev.pyxee.app.ui.common.LocalEngine
 import dev.pyxee.app.ui.common.LocalPlayer
 import dev.pyxee.app.ui.common.Loadable
+import dev.pyxee.app.ui.common.MenuAction
+import dev.pyxee.app.ui.common.RoundIcon
+import dev.pyxee.app.ui.common.ScreenHeader
 import dev.pyxee.app.ui.common.SectionTitle
 import dev.pyxee.app.ui.common.SongCard
 import dev.pyxee.app.ui.common.TrackMenu
+import dev.pyxee.app.ui.common.Trouble
+import dev.pyxee.app.ui.common.Waiting
+import dev.pyxee.app.ui.common.artistsOf
 import dev.pyxee.app.ui.common.press
 import dev.pyxee.app.ui.common.rememberLoad
 import dev.pyxee.app.ui.common.screenPadding
-import dev.pyxee.app.ui.common.shelf
+import dev.pyxee.app.ui.shell.ArtistRoute
 import dev.pyxee.app.ui.shell.HomeRoute
 import dev.pyxee.app.ui.shell.LocalNavigation
+import dev.pyxee.app.ui.shell.LocalNotices
+import dev.pyxee.app.ui.shell.SettingsRoute
 import dev.pyxee.app.ui.theme.Icons
 import dev.pyxee.app.ui.theme.Pyxee
 import dev.pyxee.engine.TrackDto
 import dev.pyxee.engine.TransportDto
+import java.time.LocalDate
 import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import kotlinx.coroutines.launch
 
 /**
- * Home: the time of day as its title, then only what grows from the listener's own listening: quick picks, the
- * artists they play, mixes seeded from their songs ("More like ..."), and what they played lately. YouTube Music's
- * anonymous Explore feed (worldwide trending, bulk releases, re-upload channels) is not shown: it knows nothing of the
- * listener. Everything but the mixes comes from the library on the phone, so it shows at once.
+ * Home: the day and the part of it as its head, a way into Search, then what grows from the listener's own listening:
+ * the songs to jump back into, quick picks, the artists they play, and mixes seeded from their songs ("More like ...").
+ * All of that comes from the library on the phone, so it shows at once.
+ *
+ * Before there is any listening (the first start, or after the history is cleared), Home is not left empty: it shows
+ * YouTube Music's Explore page under "Start here", the one time Home asks the network for something the listener did
+ * not choose. It stays under the listener's own sections until they have played six songs, then goes.
  */
 @Composable
 fun HomeScreen(onDrawn: () -> Unit) {
@@ -105,35 +114,27 @@ fun HomeScreen(onDrawn: () -> Unit) {
       }
     }
 
-  LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = screenPadding(top = 12.dp)) {
+  LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = screenPadding(top = 4.dp)) {
     item(key = "title", contentType = "title") {
-      Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(partOfDay(), style = Pyxee.Type.screen, color = Pyxee.room.text, modifier = Modifier.weight(1f).padding(horizontal = 20.dp, vertical = 8.dp))
-        RoundIcon(Icons.Settings, "Settings", onClick = { navigation.open(SettingsRoute) }, modifier = Modifier.padding(end = 8.dp))
+      ScreenHeader(partOfDay(), eyebrow = today()) {
+        RoundIcon(Icons.Settings, "Settings", onClick = { navigation.open(SettingsRoute) }, tint = Pyxee.room.textDim)
       }
     }
+    item(key = "search", contentType = "search") { SearchEntry(onClick = navigation::startSearch) }
     if (home is Loadable.Loading) item(key = "loading") { Waiting() }
     if (home is Loadable.Failed) item(key = "failure") { Trouble(home.message, refreshHome) }
     (home as? Loadable.Ready)?.value?.let { h ->
       if (h.recent.isEmpty() && h.quickPicks.isEmpty()) {
-        item(key = "welcome") {
-          Text("Search for your first song. Your recent plays and favourites will appear here.",
-            style = Pyxee.Type.title, color = Pyxee.room.textDim, modifier = Modifier.padding(20.dp))
-        }
-      }
-      h.recent.firstOrNull()?.let { latest ->
-        item(key = "replay") { Replay(h.recent, outOfLately(latest)) }
+        item(key = "start") { StartHere() }
+        item(key = "explore") { ExploreFeed("explore:home") }
+        return@let
       }
       val artists = yourArtists(h.recent + h.quickPicks)
       // Artists of one song share its seed, and so its mix: show that mix once (and keep the list's keys unique).
       val mixes = artists.distinctBy { it.seed.key }
-      if (h.recent.size > 1) {
-        item(key = "recent:title", contentType = "section") { SectionTitle("Played lately") }
-        item(key = "recent", contentType = "shelf") {
-          LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            itemsIndexed(h.recent.drop(1), key = { _, t -> t.key }) { i, t -> SongCard(h.recent, i + 1, size = 132.dp, menuExtra = listOf(outOfLately(t))) }
-          }
-        }
+      if (h.recent.isNotEmpty()) {
+        item(key = "recent:title", contentType = "section") { SectionTitle("Jump back in") }
+        item(key = "recent", contentType = "recent") { JumpBackIn(h.recent.take(6), h.recent, ::outOfLately) }
       }
       if (h.quickPicks.isNotEmpty()) {
         item(key = "picks:title", contentType = "section") { SectionTitle("Quick picks") }
@@ -143,38 +144,100 @@ fun HomeScreen(onDrawn: () -> Unit) {
         item(key = "artists:title", contentType = "section") { SectionTitle("Your artists") }
         item(key = "artists", contentType = "artists") { ArtistRow(artists) }
       }
-      mixes.firstOrNull()?.let { a -> item(key = "mix:" + a.seed.key, contentType = "mix") { MixShelf(a) } }
-      mixes.drop(1).take(2).forEach { a -> item(key = "mix:" + a.seed.key, contentType = "mix") { MixShelf(a) } }
+      mixes.take(3).forEach { a -> item(key = "mix:" + a.seed.key, contentType = "mix") { MixShelf(a) } }
+      // Little listening yet: Home would end after a few rows, so the Explore page follows until there is more.
+      if (h.recent.size < 6) item(key = "explore") { ExploreFeed("explore:home") }
+      if (h.recent.size > 6) {
+        item(key = "lately:title", contentType = "section") { SectionTitle("Played lately") }
+        item(key = "lately", contentType = "shelf") {
+          LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            itemsIndexed(h.recent.drop(6), key = { _, t -> t.key }) { i, t -> SongCard(h.recent, i + 6, size = 128.dp, menuExtra = listOf(outOfLately(t))) }
+          }
+        }
+      }
+    }
+  }
+}
+
+/** Looks like Search's field; a tap opens Search with the keyboard up. */
+@Composable
+private fun SearchEntry(onClick: () -> Unit) {
+  val room = Pyxee.room
+  Row(
+    Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+      .fillMaxWidth()
+      .height(52.dp)
+      .clip(Pyxee.Shape.pill)
+      .background(room.surface)
+      .border(1.dp, room.line.copy(alpha = 0.5f), Pyxee.Shape.pill)
+      .press(pressed = 0.98f, label = "Search", onClick = onClick)
+      .padding(horizontal = 18.dp),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Icon(Icons.Search, null, Modifier.size(20.dp), tint = room.textDim)
+    Spacer(Modifier.width(12.dp))
+    Text("Songs, artists, a line you remember", style = Pyxee.Type.body, color = room.textDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+  }
+}
+
+/** The first start: what Home will become, said once, above the Explore page. */
+@Composable
+private fun StartHere() {
+  val room = Pyxee.room
+  Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 20.dp)) {
+    Text("Start here", style = Pyxee.Type.section, color = room.text)
+    Text(
+      "Play anything below or search for a song. What you play makes this page yours: songs to return to, quick picks and mixes from your artists.",
+      style = Pyxee.Type.body,
+      color = room.textDim,
+      modifier = Modifier.padding(top = 4.dp),
+    )
+  }
+}
+
+/**
+ * The newest songs played, two to a row: a small cover and the title, a tap plays from there on. The one playing shows
+ * its bars; a long press opens its menu, which can take it out of the history.
+ */
+@Composable
+private fun JumpBackIn(shown: List<TrackDto>, all: List<TrackDto>, remove: (TrackDto) -> MenuAction) {
+  Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    shown.chunked(2).forEachIndexed { row, pair ->
+      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        pair.forEachIndexed { col, _ -> RecentTile(all, row * 2 + col, remove, Modifier.weight(1f)) }
+        if (pair.size == 1) Spacer(Modifier.weight(1f))
+      }
     }
   }
 }
 
 @Composable
-private fun Replay(recent: List<TrackDto>, remove: MenuAction) {
-  val track = recent.first()
-  var showMenu by remember { mutableStateOf(false) }
-  if (showMenu) TrackMenu(track, onDismiss = { showMenu = false }, extra = listOf(remove))
-  val player = LocalPlayer.current
+private fun RecentTile(tracks: List<TrackDto>, index: Int, remove: (TrackDto) -> MenuAction, modifier: Modifier) {
   val room = Pyxee.room
+  val player = LocalPlayer.current
+  val state by LocalEngine.current.state.collectAsStateWithLifecycle()
+  val track = tracks[index]
+  val current = state?.let { s -> s.queue.firstOrNull { it.id == s.current }?.track?.key } == track.key
+  var menu by remember { mutableStateOf(false) }
   Row(
-    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
-      .clip(Pyxee.Shape.card).background(room.surface).padding(16.dp),
+    modifier.height(56.dp).clip(Pyxee.Shape.card).background(room.surface)
+      .press(pressed = 0.97f, label = "Play ${track.title}", onLongClick = { menu = true }) { player.play(tracks, index) },
     verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(16.dp),
   ) {
-    Cover(track.thumbnail, 104.dp, Modifier.size(104.dp).press(
-      label = "Play ${track.title}", onLongClick = { showMenu = true },
-    ) { player.play(recent) }, shape = Pyxee.Shape.cover)
-    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-      Text("Last played", style = Pyxee.Type.label, color = room.accent)
-      Text(track.title, style = Pyxee.Type.section, color = room.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-      Text(track.artist, style = Pyxee.Type.body, color = room.textDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
-      Row(verticalAlignment = Alignment.CenterVertically) {
-        Pill("Replay", onClick = { player.play(recent) }, strong = true)
-        RoundIcon(Icons.More, "More for ${track.title}", onClick = { showMenu = true })
-      }
+    Box {
+      Cover(track.thumbnail, 56.dp, Modifier.size(56.dp), shape = androidx.compose.ui.graphics.RectangleShape)
+      if (current) Bars(state?.transport is TransportDto.Playing, Modifier.align(Alignment.Center))
     }
+    Text(
+      track.title,
+      style = Pyxee.Type.small.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Medium),
+      color = if (current) room.accent else room.text,
+      maxLines = 2,
+      overflow = TextOverflow.Ellipsis,
+      modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
+    )
   }
+  if (menu) TrackMenu(track, onDismiss = { menu = false }, extra = listOf(remove(track)))
 }
 
 internal fun pickColumns(widthDp: Int) = when {
@@ -295,3 +358,6 @@ private fun partOfDay(): String =
     in 17..21 -> "This evening"
     else -> "Tonight"
   }
+
+/** The date over Home's title, as the phone's language writes it: Wednesday, 16 December 2026. */
+private fun today(): String = LocalDate.now().format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL))

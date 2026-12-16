@@ -77,6 +77,15 @@ class Navigation(private val current: MutableState<NavKey>, val stacks: Map<NavK
     } else destination = to
   }
 
+  /** Search was asked for from another screen's search field: Search puts the cursor in its own, then clears this. */
+  var wantsTyping by androidx.compose.runtime.mutableStateOf(false)
+
+  /** Opens Search ready to type. */
+  fun startSearch() {
+    wantsTyping = true
+    open(SearchRoute)
+  }
+
   /** Set by the shell: what to do before a screen opens (Now Playing gets out of the way). */
   var beforeOpen: () -> Unit = {}
 

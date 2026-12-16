@@ -55,6 +55,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.pyxee.app.ui.common.Cover
 import dev.pyxee.app.ui.common.CoverCard
 import dev.pyxee.app.ui.common.Pill
+import dev.pyxee.app.ui.common.ExploreFeed
+import dev.pyxee.app.ui.common.ScreenHeader
+import androidx.compose.foundation.border
 import dev.pyxee.app.ui.common.SectionTitle
 import dev.pyxee.app.ui.common.LocalEngine
 import dev.pyxee.app.ui.common.LocalPlayer
@@ -156,16 +159,24 @@ fun SearchScreen() {
     suggestions = runCatching { engine.suggest(query) }.getOrDefault(emptyList())
   }
   LaunchedEffect(navigation) { navigation.reselected.collect { if (it == SearchRoute) focus.requestFocus() } }
+  // Arrived from Home's search field: the keyboard comes up here.
+  LaunchedEffect(navigation.wantsTyping) {
+    if (navigation.wantsTyping) {
+      navigation.wantsTyping = false
+      focus.requestFocus()
+    }
+  }
 
   Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
-    Text("Search", style = Pyxee.Type.screen, color = room.text, modifier = Modifier.padding(start = 20.dp, top = 20.dp, bottom = 12.dp))
+    ScreenHeader("Search")
     Row(
-      Modifier.padding(horizontal = 16.dp).fillMaxWidth().height(56.dp).clip(Pyxee.Shape.pill).background(room.raised).padding(start = 18.dp, end = 4.dp),
+      Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().height(52.dp).clip(Pyxee.Shape.pill).background(room.surface)
+        .border(1.dp, room.line.copy(alpha = 0.5f), Pyxee.Shape.pill).padding(start = 18.dp, end = 4.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      Icon(Icons.Search, null, Modifier.size(22.dp), tint = room.textDim)
+      Icon(Icons.Search, null, Modifier.size(20.dp), tint = room.textDim)
       Box(Modifier.weight(1f).padding(start = 12.dp)) {
-        if (query.isEmpty()) Text("Songs, artists, albums", style = Pyxee.Type.title, color = room.textDim)
+        if (query.isEmpty()) Text("Songs, artists, a line you remember", style = Pyxee.Type.body, color = room.textDim, maxLines = 1)
         BasicTextField(
           state = field,
           lineLimits = TextFieldLineLimits.SingleLine,
@@ -201,14 +212,18 @@ fun SearchScreen() {
           Text(
             label,
             style = Pyxee.Type.label,
-            color = if (on) room.onAccent else room.text,
-            modifier = Modifier.semantics { selected = on }.clip(Pyxee.Shape.pill).background(if (on) room.accent else room.surface).press(pressed = 0.94f) { filter = f }.padding(horizontal = 16.dp, vertical = 15.dp),
+            color = if (on) room.background else room.text,
+            modifier = Modifier.semantics { selected = on }.clip(Pyxee.Shape.pill).background(if (on) room.text else room.surface).press(pressed = 0.94f) { filter = f }.padding(horizontal = 16.dp, vertical = 12.dp),
           )
         }
       }
     }
     when (val r = results) {
-      Results.None -> Hint()
+      Results.None ->
+        LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = PaddingValues(bottom = LocalDockClearance.current)) {
+          item(key = "hint") { Hint() }
+          item(key = "explore") { ExploreFeed("explore:search") }
+        }
       Results.Waiting -> Waiting()
       is Results.Failed -> Trouble(r.message, onRetry = { attempt++ })
       is Results.Top ->
@@ -289,13 +304,16 @@ private fun Result(title: String, subtitle: String, cover: String?, round: Boole
   }
 }
 
-/** Before the first search: a quiet line, large. */
+/** Before a search: what the field takes, then YouTube Music's Explore page to browse. */
 @Composable
 private fun Hint() {
   val room = Pyxee.room
-  Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 40.dp)) {
-    Text("Find a song by its name, a line you remember, or who sings it.", style = Pyxee.Type.section.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Medium), color = room.textDim)
-  }
+  Text(
+    "Find a song by its name, a line you remember, or who sings it. Or browse what's new below.",
+    style = Pyxee.Type.body,
+    color = room.textDim,
+    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
+  )
 }
 
 /** Retain successful sections and distinguish a failed request from a real empty result. */
@@ -336,7 +354,7 @@ private fun BestArtist(artist: SearchItemDto.Artist, onClick: () -> Unit) {
   ) {
     Cover(artist.thumbnail, 88.dp, Modifier.size(88.dp), shape = CircleShape, placeholder = Icons.Person)
     Column(Modifier.weight(1f).padding(start = 18.dp)) {
-      Text("ARTIST", style = Pyxee.Type.label, color = room.textDim)
+      Text("Artist", style = Pyxee.Type.eyebrow, color = room.accent)
       Text(artist.name, style = Pyxee.Type.section.copy(fontSize = androidx.compose.ui.unit.TextUnit(26f, androidx.compose.ui.unit.TextUnitType.Sp)), color = room.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
   }

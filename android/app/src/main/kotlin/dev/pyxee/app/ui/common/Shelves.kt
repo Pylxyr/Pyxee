@@ -75,32 +75,65 @@ fun SongCard(tracks: List<TrackDto>, index: Int, size: Dp = 152.dp, menuExtra: L
 
 /** One of YouTube Music's shelves (Explore, an artist's page) as a titled row of cards. */
 fun LazyListScope.shelf(shelf: ExploreShelfDto) {
-  val title =
+  item(key = "title:" + shelf.key(), contentType = "section") { SectionTitle(shelf.title()) }
+  item(key = "row:" + shelf.key(), contentType = "shelf") { ShelfRow(shelf) }
+}
+
+/** A shelf's cards, swiped sideways. */
+@Composable
+fun ShelfRow(shelf: ExploreShelfDto, size: Dp = 152.dp) {
+  val navigation = LocalNavigation.current
+  LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
     when (shelf) {
-      is ExploreShelfDto.Songs -> shelf.title
-      is ExploreShelfDto.Albums -> shelf.title
-      is ExploreShelfDto.Playlists -> shelf.title
-      is ExploreShelfDto.Artists -> shelf.title
-    }
-  item(key = "title:" + shelf.key(), contentType = "section") { SectionTitle(title) }
-  item(key = "row:" + shelf.key(), contentType = "shelf") {
-    val navigation = LocalNavigation.current
-    LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-      when (shelf) {
-        is ExploreShelfDto.Songs -> itemsIndexed(shelf.tracks, key = { _, t -> t.key }) { i, _ -> SongCard(shelf.tracks, i) }
-        is ExploreShelfDto.Albums ->
-          items(shelf.albums, key = { it.id }) { a ->
-            CoverCard(a.title, a.artist, a.thumbnail, onClick = { navigation.open(ReleaseRoute(a.id, a.title, a.artist, a.thumbnail, a.artist, albumPage = true)) })
-          }
-        is ExploreShelfDto.Playlists ->
-          items(shelf.playlists, key = { it.id }) { p ->
-            CoverCard(p.title, p.subtitle, p.thumbnail, onClick = { navigation.open(ReleaseRoute(p.id, p.title, p.subtitle, p.thumbnail)) })
-          }
-        is ExploreShelfDto.Artists -> items(shelf.artists, key = { it.id }) { a -> ArtistCard(a) }
-      }
+      is ExploreShelfDto.Songs -> itemsIndexed(shelf.tracks, key = { _, t -> t.key }) { i, _ -> SongCard(shelf.tracks, i, size = size) }
+      is ExploreShelfDto.Albums ->
+        items(shelf.albums, key = { it.id }) { a ->
+          CoverCard(a.title, a.artist, a.thumbnail, size = size, onClick = { navigation.open(ReleaseRoute(a.id, a.title, a.artist, a.thumbnail, a.artist, albumPage = true)) })
+        }
+      is ExploreShelfDto.Playlists ->
+        items(shelf.playlists, key = { it.id }) { p ->
+          CoverCard(p.title, p.subtitle, p.thumbnail, size = size, onClick = { navigation.open(ReleaseRoute(p.id, p.title, p.subtitle, p.thumbnail)) })
+        }
+      is ExploreShelfDto.Artists -> items(shelf.artists, key = { it.id }) { a -> ArtistCard(a, size = size * 0.8f) }
     }
   }
 }
+
+/**
+ * YouTube Music's Explore page, shelf after shelf: what Home and Search show before the listener has played anything,
+ * so a first start is not an empty screen. Asked for only where it is shown; quiet (a line and a retry) offline.
+ */
+@Composable
+fun ExploreFeed(key: String, modifier: Modifier = Modifier) {
+  val (explore, retry) = rememberLoad(key) { it.explore() }
+  Column(modifier) {
+    when (explore) {
+      Loadable.Loading -> Waiting()
+      is Loadable.Failed -> Trouble("Couldn't reach YouTube Music. Search still works when you're back online.", retry)
+      is Loadable.Ready ->
+        for (s in explore.value.filter { it.size() > 0 }) {
+          SectionTitle(s.title())
+          ShelfRow(s, size = 140.dp)
+        }
+    }
+  }
+}
+
+fun ExploreShelfDto.title(): String =
+  when (this) {
+    is ExploreShelfDto.Songs -> title
+    is ExploreShelfDto.Albums -> title
+    is ExploreShelfDto.Playlists -> title
+    is ExploreShelfDto.Artists -> title
+  }
+
+private fun ExploreShelfDto.size(): Int =
+  when (this) {
+    is ExploreShelfDto.Songs -> tracks.size
+    is ExploreShelfDto.Albums -> albums.size
+    is ExploreShelfDto.Playlists -> playlists.size
+    is ExploreShelfDto.Artists -> artists.size
+  }
 
 fun ExploreShelfDto.key(): String =
   when (this) {
