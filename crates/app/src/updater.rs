@@ -667,7 +667,22 @@ pub async fn update_install_ytdlp(
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value)] // Tauri command arguments are extracted by value.
 pub fn set_playback_helper(state: State<'_, AppState>, on: bool) -> Result<bool, String> {
-    Ok(pyxee_sources::po::enable(&data_dir(&state)?, on))
+    Ok(pyxee_sources::po::enable(&data_dir(&state)?, on, |path| {
+        is_pinned_helper(path, std::env::consts::OS, std::env::consts::ARCH)
+    }))
+}
+
+/// Whether the file at `path` is the pinned helper build for this platform (its SHA-256 matches): what the update
+/// screen installed, not something put in its place.
+fn is_pinned_helper(path: &std::path::Path, os: &str, arch: &str) -> bool {
+    let Some((_, _, exe)) = helper_asset(os, arch) else {
+        return false;
+    };
+    let pinned = std::fs::read(path).is_ok_and(|bytes| update::sha256_hex(&bytes) == exe);
+    if !pinned {
+        log::warn!("playback helper: the installed file is not the pinned build; it is not used");
+    }
+    pinned
 }
 
 // v0.1.2, commit 13e7e7d11d70e3541f48cb1f3b3ec70dd5cb9072. Both archive and executable are pinned.
@@ -732,7 +747,7 @@ pub async fn install_playback_helper(state: State<'_, AppState>) -> Result<(), S
     let _guard = InstallGuard::acquire()?;
     tauri::async_runtime::spawn_blocking(move||{
         let (asset,archive,exe)=helper_asset(std::env::consts::OS,std::env::consts::ARCH).ok_or("No published helper for this platform")?;
-        let target=dir.join("tools").join(pyxee_sources::po::NAME);
+        let target=pyxee_sources::po::installed(&dir);
         if target.exists(){return Err("A playback helper is already installed in the tools folder.".into())}
         let url=format!("https://codeberg.org/ThetaDev/rustypipe-botguard/releases/download/v0.1.2/rustypipe-botguard-v0.1.2-{asset}");
         let bytes=unpack_helper(get(&url,20*1024*1024)?,archive)?;
@@ -818,6 +833,29 @@ mod tests {
         assert!(recheck_installer(&file, &good).is_ok());
         std::fs::write(&file, b"MZ swapped").unwrap();
         assert!(recheck_installer(&file, &good).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn only_the_pinned_helper_build_is_turned_on() {
+        let dir = std::env::temp_dir().join(format!("pyxee-helper-pin-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("tools")).unwrap();
+        let file = pyxee_sources::po::installed(&dir);
+        std::fs::write(&file, b"MZ planted").unwrap();
+        assert!(
+            !is_pinned_helper(&file, "windows", "x86_64"),
+            "a file in its place is not run"
+        );
+        assert!(!pyxee_sources::po::enable(
+            &dir,
+            true,
+            |p| is_pinned_helper(p, "windows", "x86_64")
+        ));
+        assert!(
+            !is_pinned_helper(&file, "android", "aarch64"),
+            "no pinned build: nothing is trusted"
+        );
+        assert!(!is_pinned_helper(&dir.join("missing"), "windows", "x86_64"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
