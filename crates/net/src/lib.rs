@@ -13,7 +13,16 @@
 
 use std::io::ErrorKind;
 use std::time::{Duration, Instant, SystemTime};
-static MEDIA_UNTIL: std::sync::Mutex<Option<Instant>> = std::sync::Mutex::new(None);
+
+/// Media hosts that answered a download with HTTP 429, and until when new downloads from each one wait. Only media
+/// downloads from that host wait: searches, song details and the other hosts are not held back.
+static MEDIA_HOLDS: std::sync::Mutex<Vec<(String, Instant)>> = std::sync::Mutex::new(Vec::new());
+/// How long a media host is left alone after a 429 that said nothing about how long (no `Retry-After`).
+const MEDIA_HOLD_DEFAULT: Duration = Duration::from_secs(30);
+/// The shortest and longest a media host is left alone after a 429, whatever its `Retry-After` says: a stream address
+/// expires within hours, and a song that waits longer than this is better tried from another host.
+const MEDIA_HOLD_MIN: Duration = Duration::from_secs(5);
+const MEDIA_HOLD_MAX: Duration = Duration::from_mins(2);
 
 fn delay(raw: &str, now: SystemTime) -> Option<u64> {
     let raw = raw.trim();
@@ -30,20 +39,63 @@ fn delay(raw: &str, now: SystemTime) -> Option<u64> {
     })
 }
 
+/// The seconds a `Retry-After` header asks for, if the answer has one that can be read. A caller with no such header
+/// picks its own wait: there is no one default that suits every kind of request.
 #[must_use]
-pub fn retry_after(headers: &ureq::http::HeaderMap) -> u64 {
+pub fn retry_after(headers: &ureq::http::HeaderMap) -> Option<u64> {
     headers
         .get("Retry-After")
         .and_then(|v| v.to_str().ok())
         .and_then(|s| delay(s, SystemTime::now()))
-        .unwrap_or(120)
 }
 
+/// How long a media host is left alone after a 429 that asked for `retry_after` seconds.
+fn media_hold(retry_after: Option<u64>) -> Duration {
+    retry_after.map_or(MEDIA_HOLD_DEFAULT, |s| {
+        Duration::from_secs(s).clamp(MEDIA_HOLD_MIN, MEDIA_HOLD_MAX)
+    })
+}
+
+/// The media host `url` downloads from, when it is one (`*.googlevideo.com`).
+fn media_host(url: &str) -> Option<&str> {
+    url.strip_prefix("https://")
+        .and_then(|v| v.split(['/', '?']).next())
+        .filter(|h| h.ends_with(".googlevideo.com"))
+}
+
+/// How long new downloads from the media host of `url` still wait after it answered 429, if they do.
 #[must_use]
-pub fn media_until() -> Option<Instant> {
-    *MEDIA_UNTIL
+pub fn media_held(url: &str) -> Option<Duration> {
+    let host = media_host(url)?;
+    let now = Instant::now();
+    MEDIA_HOLDS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .iter()
+        .find(|(h, _)| h == host)
+        .and_then(|(_, until)| until.checked_duration_since(now))
+        .filter(|d| !d.is_zero())
+}
+
+/// New downloads from `host` wait `hold` (plus a little jitter, so that several do not start again together).
+fn hold_media(host: &str, hold: Duration) {
+    let jitter = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .unwrap_or_default()
+        .subsec_millis();
+    let now = Instant::now();
+    let until = now + hold + Duration::from_millis(u64::from(jitter % 1000) + 1);
+    let mut holds = MEDIA_HOLDS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    holds.retain(|(_, t)| *t > now);
+    match holds.iter_mut().find(|(h, _)| h == host) {
+        Some((_, t)) => *t = (*t).max(until),
+        None => holds.push((host.to_owned(), until)),
+    }
+    log::info!(
+        "media: {host} is limiting downloads (HTTP 429); new downloads from it wait {hold:?}"
+    );
 }
 
 /// Finish existing transfers. Defer new media opens after a host limit, even with a cached address.
@@ -52,32 +104,45 @@ pub fn media_get(
     req: ureq::RequestBuilder<ureq::typestate::WithoutBody>,
     opening: bool,
 ) -> Result<ureq::http::Response<ureq::Body>, ureq::Error> {
-    let media = url
-        .strip_prefix("https://")
-        .and_then(|v| v.split('/').next())
-        .is_some_and(|h| h.ends_with(".googlevideo.com"));
-    if media && opening && media_until().is_some_and(|until| until > Instant::now()) {
+    let host = media_host(url);
+    if opening && media_held(url).is_some() {
         return Err(ureq::Error::StatusCode(429));
     }
     let answer = req.config().http_status_as_error(false).build().call()?;
     let status = answer.status().as_u16();
-    if media && status == 429 {
-        let jitter = SystemTime::now()
-            .duration_since(SystemTime::UNIX_EPOCH)
-            .unwrap_or_default()
-            .subsec_millis();
-        let until = Instant::now()
-            + Duration::from_secs(retry_after(answer.headers()).clamp(120, 86400))
-            + Duration::from_millis(u64::from(jitter) + 1);
-        let mut next = MEDIA_UNTIL
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        *next = Some(next.map_or(until, |old| old.max(until)));
+    if let Some(host) = host
+        && status == 429
+    {
+        hold_media(host, media_hold(retry_after(answer.headers())));
     }
     if status >= 400 {
         return Err(ureq::Error::StatusCode(status));
     }
     Ok(answer)
+}
+
+#[test]
+fn a_media_429_holds_its_host_briefly_half_a_minute_without_a_retry_after_and_two_minutes_at_most()
+{
+    assert_eq!(media_hold(None), Duration::from_secs(30));
+    assert_eq!(media_hold(Some(86_400)), Duration::from_mins(2));
+    assert_eq!(media_hold(Some(0)), Duration::from_secs(5));
+    assert_eq!(media_hold(Some(40)), Duration::from_secs(40));
+}
+
+#[test]
+fn a_media_429_holds_back_only_downloads_from_that_host() {
+    hold_media("rr1---held.googlevideo.com", Duration::from_secs(30));
+    let left = media_held("https://rr1---held.googlevideo.com/videoplayback?x=1").unwrap();
+    assert!(left <= Duration::from_secs(32), "{left:?}");
+    assert_eq!(
+        media_held("https://rr2---other.googlevideo.com/videoplayback"),
+        None
+    );
+    assert_eq!(
+        media_held("https://music.youtube.com/youtubei/v1/player"),
+        None
+    );
 }
 
 #[test]

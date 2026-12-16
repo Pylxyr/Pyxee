@@ -805,7 +805,8 @@ fn post_authorized(
             if status == 429
                 && let Some(gate) = gate
             {
-                let seconds = pyxee_net::retry_after(r.headers());
+                // Without a `Retry-After`, two minutes: this holds back direct requests only, never yt-dlp or media.
+                let seconds = pyxee_net::retry_after(r.headers()).unwrap_or(120);
                 gate.retry_after(seconds);
                 return Err(SourceError::RateLimited);
             }

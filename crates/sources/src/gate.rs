@@ -194,6 +194,9 @@ struct State {
     background_until: Option<Instant>,
     /// Set by a rate limit answered to a yt-dlp run: every request waits.
     cooldown_until: Option<Instant>,
+    /// Set by yt-dlp runs refused (HTTP 403) [`FORBIDDEN_LIMIT`] times in a row: only yt-dlp runs wait. A direct request
+    /// asks other clients, which rest on their own when they are refused, so it keeps its turn.
+    runs_until: Option<Instant>,
     /// Set by a rate limit answered to a direct request (`YouTube`'s own endpoints): only direct requests wait. yt-dlp
     /// asks other clients from other code paths, so it is the next option, and it keeps its turn until it is limited too.
     direct_until: Option<Instant>,
@@ -221,18 +224,15 @@ impl State {
         }
     }
 
-    /// Time left on the cooldown that holds back a direct request, if one is on.
+    /// Time left on the cooldown that holds back a direct request, if one is on. A media host limiting downloads
+    /// (see `pyxee_net::media_get`) is not one: it holds back media downloads only.
     fn cooling(&self, now: Instant) -> Option<Duration> {
-        left(self.cooling_runs_until().max(self.direct_until), now)
+        left(self.cooldown_until.max(self.direct_until), now)
     }
 
     /// Time left on the cooldown that holds back a yt-dlp run, if one is on.
     fn cooling_runs(&self, now: Instant) -> Option<Duration> {
-        left(self.cooling_runs_until(), now)
-    }
-
-    fn cooling_runs_until(&self) -> Option<Instant> {
-        self.cooldown_until.max(pyxee_net::media_until())
+        left(self.cooldown_until.max(self.runs_until), now)
     }
 
     /// How long the caller that owns the slot must still wait before it may start, given the gap that applies to it.
@@ -285,6 +285,7 @@ impl State {
     /// A run ended: record the gap (and the cooldown after a rate limit, returning how long it is).
     fn finished(&mut self, now: Instant, cfg: GateConfig, outcome: Outcome) -> Option<Duration> {
         self.last_end = Some(now);
+        let forbidden = outcome == Outcome::Forbidden;
         let outcome = match outcome {
             Outcome::Forbidden => {
                 self.forbidden_in_a_row = self.forbidden_in_a_row.saturating_add(1);
@@ -304,8 +305,12 @@ impl State {
             Outcome::RateLimited if !cfg.cooldown.is_zero() => {
                 let pause = escalate(cfg.cooldown, cfg.max_cooldown, self.strikes);
                 self.strikes = self.strikes.saturating_add(1);
-                let until = now + pause;
-                self.cooldown_until = Some(self.cooldown_until.map_or(until, |old| old.max(until)));
+                let until = Some(now + pause);
+                if forbidden {
+                    self.runs_until = self.runs_until.max(until);
+                } else {
+                    self.cooldown_until = self.cooldown_until.max(until);
+                }
                 Some(pause)
             }
             Outcome::Succeeded => {
@@ -524,16 +529,21 @@ impl Gate {
             st.refused.len(),
             st.attempts.iter().filter(|(_, retry)| *retry).count()
         );
-        if let Some(until) = st
-            .cooldown_until
-            .max(st.direct_until)
-            .max(st.background_until)
-            .max(pyxee_net::media_until())
-            .filter(|t| *t > now)
-        {
-            let mins = (until - now).as_millis().div_ceil(60_000);
+        let mins = |until: Instant| (until - now).as_millis().div_ceil(60_000);
+        if let Some(until) = st.cooldown_until.max(st.direct_until).filter(|t| *t > now) {
             line = format!(
-                "YouTube asked Pyxee to slow down. Background work resumes in {mins} min. {line}"
+                "YouTube asked Pyxee to slow down. Searches and new songs resume in {} min. {line}",
+                mins(until)
+            );
+        } else if let Some(until) = st.runs_until.filter(|t| *t > now) {
+            line = format!(
+                "YouTube refused several yt-dlp requests. yt-dlp is tried again in {} min. {line}",
+                mins(until)
+            );
+        } else if let Some(until) = st.background_until.filter(|t| *t > now) {
+            line = format!(
+                "Pyxee used its hourly allowance. Background work resumes in {} min. {line}",
+                mins(until)
             );
         }
         line
@@ -897,7 +907,51 @@ mod tests {
             Some(Duration::from_mins(2)),
             "the third in a row is treated like a rate limit"
         );
-        assert!(st.cooling(t0).is_some());
+        assert!(st.cooling_runs(t0).is_some());
+    }
+
+    #[test]
+    fn three_refused_yt_dlp_runs_hold_back_yt_dlp_but_not_direct_requests() {
+        let gate = Gate::new(cfg(0, 60_000));
+        for _ in 0..FORBIDDEN_LIMIT {
+            let _ = gate.run("t", || Err::<(), _>(SourceError::Forbidden));
+        }
+        assert_eq!(
+            gate.run("t", || -> Result<(), SourceError> {
+                panic!("must not run")
+            }),
+            Err(SourceError::RateLimited)
+        );
+        assert_eq!(
+            gate.direct("search", || Ok(1)),
+            Ok(1),
+            "other clients are still asked"
+        );
+        assert!(
+            gate.status().contains("yt-dlp is tried again"),
+            "{}",
+            gate.status()
+        );
+    }
+
+    #[test]
+    fn the_status_says_what_a_rate_limit_holds_back() {
+        let gate = Gate::new(cfg(0, 60_000));
+        assert!(!gate.status().contains("resume"));
+        let _ = gate.direct("search", || Err::<(), _>(SourceError::RateLimited));
+        let line = gate.status();
+        assert!(
+            line.contains("Searches and new songs resume in 1 min"),
+            "{line}"
+        );
+        assert!(!line.contains("Background work"), "{line}");
+        let gate = Gate::new(cfg(0, 60_000));
+        gate.pause_background(Duration::from_secs(90));
+        assert!(
+            gate.status().contains("Background work resumes in 2 min"),
+            "{}",
+            gate.status()
+        );
     }
 
     #[test]
