@@ -48,10 +48,10 @@ A gapless music player for Windows and Android (Linux is experimental) that play
 ### Android
 
 <p>
-<a href="docs/screenshots/android/home.webp"><img src="docs/screenshots/android/home.webp" alt="Pyxee on Android, Home: Quick picks, Your artists and a mix made from them, with the player above the navigation bar" width="24%" /></a>
+<a href="docs/screenshots/android/home.webp"><img src="docs/screenshots/android/home.webp" alt="Pyxee on Android, Home: the last song played fills the top with Play and Radio, then more like that artist, with the player above the navigation bar" width="24%" /></a>
+<a href="docs/screenshots/android/search.webp"><img src="docs/screenshots/android/search.webp" alt="Search: the search field above coloured cards for the moods and genres of YouTube Music" width="24%" /></a>
 <a href="docs/screenshots/android/now-playing-glass.webp"><img src="docs/screenshots/android/now-playing-glass.webp" alt="Now Playing in the Liquid Glass look: the cover fills the top, a line of the lyrics, the moving seek line and glass controls" width="24%" /></a>
 <a href="docs/screenshots/android/lyrics.webp"><img src="docs/screenshots/android/lyrics.webp" alt="Now Playing with the lyrics in place of the cover, the line being sung lit up" width="24%" /></a>
-<a href="docs/screenshots/android/artist.webp"><img src="docs/screenshots/android/artist.webp" alt="An artist page: the artist picture, Play, Shuffle and Radio, and their songs" width="24%" /></a>
 </p>
 <p>
 <a href="docs/screenshots/android/now-playing-bloom.webp"><img src="docs/screenshots/android/now-playing-bloom.webp" alt="Now Playing in the Bloom look: the cover in a soft rounded shape and tonal colours" width="24%" /></a>
@@ -60,7 +60,7 @@ A gapless music player for Windows and Android (Linux is experimental) that play
 <a href="docs/screenshots/android/settings.webp"><img src="docs/screenshots/android/settings.webp" alt="Settings: the four looks shown as small previews, colour, true black and light effects" width="24%" /></a>
 </p>
 
-<sub>Taken from the current builds of both apps. Album art and artist images shown belong to their respective owners and appear only to show the app; the Android screenshots play songs by NoCopyrightSounds. More screenshots in [docs/screenshots/real](docs/screenshots/real) and [docs/screenshots/android](docs/screenshots/android).</sub>
+<sub>Taken from the current builds of both apps. Album art and artist images shown belong to their respective owners and appear only to show the app; the Android Now Playing screenshots play songs by NoCopyrightSounds. More screenshots in [docs/screenshots/real](docs/screenshots/real) and [docs/screenshots/android](docs/screenshots/android).</sub>
 
 > [!NOTE]
 > Pyxee is a hobby project, not affiliated with YouTube or Google. It streams music from YouTube directly; [yt-dlp](https://github.com/yt-dlp/yt-dlp) is an optional fallback you can install from **Settings** -> **Updates**.
