@@ -1216,17 +1216,15 @@ impl Library {
         Ok(())
     }
 
+    /// Drops the copy kept for Undo, then writes the database through and empties its write-ahead log: until then the
+    /// cleared rows can still be read from `library.db-wal`, `secure_delete` or not.
     pub fn discard_parked_history(&mut self) -> Result<()> {
         self.conn
             .execute_batch("DROP TABLE IF EXISTS temp.history_undo;")?;
+        // In memory there is no log and this does nothing; a reader that holds the log open only delays it.
+        self.conn
+            .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
         Ok(())
-    }
-
-    /// Empties the history and returns it so it can be restored (Undo).
-    pub fn clear_history(&mut self) -> Result<Vec<HistoryItem>> {
-        let all = self.history(usize::MAX >> 1)?;
-        self.conn.execute("DELETE FROM history", [])?;
-        Ok(all)
     }
 
     /// Forgets every play of one song (it leaves Recently played and counts for nothing in the quick picks) and returns

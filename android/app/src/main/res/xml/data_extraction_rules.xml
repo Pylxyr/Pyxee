@@ -5,8 +5,11 @@
   An allowlist: only what is named here goes. Anything the engine or the app adds later (a sign-in token, a log, an
   index of cached files) stays on the phone until it is listed here on purpose.
 
-  Taken: the library (liked songs, playlists, history), with SQLite's WAL and shared-memory files so the database is
-  restored as it was; and the session (the queue and where playback was).
+  Taken: the library (liked songs, playlists, history) and the session (the queue and where playback was).
+
+  Not SQLite's side files (library.db-wal, library.db-shm): the shared-memory file means nothing on another phone, and a
+  log copied apart from its database can restore a torn copy or bring back history that was cleared. Changes still in
+  the log when the backup runs wait for the next one.
 
   Left behind:
   - The cache folder (kept songs, lyrics, measurements) and everything in it: Android never backs it up.
@@ -19,14 +22,10 @@
 <data-extraction-rules>
     <cloud-backup>
         <include domain="file" path="library.db" />
-        <include domain="file" path="library.db-wal" />
-        <include domain="file" path="library.db-shm" />
         <include domain="file" path="session.json" />
     </cloud-backup>
     <device-transfer>
         <include domain="file" path="library.db" />
-        <include domain="file" path="library.db-wal" />
-        <include domain="file" path="library.db-shm" />
         <include domain="file" path="session.json" />
     </device-transfer>
 </data-extraction-rules>

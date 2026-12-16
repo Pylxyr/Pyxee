@@ -36,6 +36,15 @@ class BackupRulesTest {
   fun whatMustStayOnThePhoneIsNotListed() {
     val listed = read("backup_rules.xml").rules().map { it.substringAfter(':') }
     for (path in listOf("audio-cache.json", "logs", "logs/pyxee.log")) assertTrue(path !in listed)
+  }
+
+  @Test
+  fun theLibraryIsBackedUpWithoutItsSqliteSideFiles() {
+    val listed = read("backup_rules.xml").rules().map { it.substringAfter(':') }
+    assertTrue("library.db" in listed)
+    // The shared-memory file means nothing on another phone, and a log taken apart from its database can restore a
+    // torn copy or bring cleared history back.
+    for (path in listOf("library.db-wal", "library.db-shm")) assertTrue("$path is listed", path !in listed)
     assertTrue("no other domain than the app's files", read("backup_rules.xml").rules().all { " file:" in it })
   }
 }

@@ -357,22 +357,6 @@ impl LibraryService {
         Ok(())
     }
 
-    pub fn clear_history(&mut self) -> Res<Vec<HistoryItemDto>> {
-        let r = self
-            .lib
-            .clear_history()
-            .map(|all| {
-                all.iter()
-                    .map(|h| HistoryItemDto {
-                        track: track(&h.track),
-                        played_at: h.played_at,
-                    })
-                    .collect()
-            })
-            .map_err(err);
-        self.changed(r)
-    }
-
     pub fn remove_from_history(&mut self, key: &str) -> Res<Vec<HistoryItemDto>> {
         let r = self
             .lib
@@ -746,24 +730,6 @@ mod tests {
                 );
             }
         }
-    }
-
-    #[test]
-    fn clearing_history_hands_back_what_it_removed_for_undo() {
-        let mut s = svc();
-        s.record_play(&t("a").into(), 10).unwrap();
-        s.record_play(&t("b").into(), 20).unwrap();
-        let cleared = s.clear_history().unwrap();
-        assert_eq!(s.snapshot().unwrap().history_count, 0);
-        s.restore_history(&cleared).unwrap();
-        assert_eq!(
-            s.history(10)
-                .unwrap()
-                .iter()
-                .map(|h| h.played_at)
-                .collect::<Vec<_>>(),
-            [20, 10]
-        );
     }
 
     #[test]

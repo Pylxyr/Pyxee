@@ -5,7 +5,5 @@
 -->
 <full-backup-content>
     <include domain="file" path="library.db" />
-    <include domain="file" path="library.db-wal" />
-    <include domain="file" path="library.db-shm" />
     <include domain="file" path="session.json" />
 </full-backup-content>

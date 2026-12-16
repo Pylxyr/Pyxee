@@ -167,6 +167,12 @@ struct Limit {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+struct Token {
+    token: u64,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Percent {
     percent: u8,
 }
@@ -386,6 +392,7 @@ pub const METHODS: &[&str] = &[
     "playlistMoveEntry",
     "history",
     "historyClear",
+    "historyUndoClear",
     "historyRemove",
     "historyRestore",
     "home",
@@ -555,7 +562,11 @@ pub fn call(engine: &Engine, method: &str, arguments: Value) -> Result<Value, Ca
         "history" => {
             ok(api::history(state, args::<Limit>(method, a)?.limit).map_err(library_error)?)
         }
-        "historyClear" => ok(api::history_clear(state).map_err(library_error)?),
+        "historyClear" => ok(api::history_clear(&engine.state).map_err(library_error)?),
+        "historyUndoClear" => ok(
+            api::history_undo_clear(state, args::<Token>(method, a)?.token)
+                .map_err(library_error)?,
+        ),
         "historyRemove" => {
             ok(api::history_remove(state, &args::<Key>(method, a)?.key).map_err(library_error)?)
         }

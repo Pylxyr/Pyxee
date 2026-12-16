@@ -462,10 +462,9 @@ fn clearing_history_can_be_undone_with_original_times() {
     l.record_play(&t("a"), 100).unwrap();
     l.record_play(&t("b"), 200).unwrap();
     let before = l.history(10).unwrap();
-    let cleared = l.clear_history().unwrap();
+    l.park_history().unwrap();
     assert_eq!(l.history_count().unwrap(), 0);
-    assert_eq!(cleared, before);
-    l.restore_history(&cleared).unwrap();
+    l.unpark_history().unwrap();
     assert_eq!(l.history(10).unwrap(), before);
     assert_eq!(
         l.history(10)
@@ -475,6 +474,33 @@ fn clearing_history_can_be_undone_with_original_times() {
             .collect::<Vec<_>>(),
         [200, 100]
     );
+}
+
+#[test]
+fn cleared_history_does_not_stay_in_the_write_ahead_log() {
+    let dir = std::env::temp_dir().join(format!("pyxee-wal-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("library.db");
+    let wal = dir.join("library.db-wal");
+    let mut l = Library::open(&path).unwrap();
+    for i in 0..50 {
+        l.record_play(&t(&i.to_string()), i).unwrap();
+    }
+    l.park_history().unwrap();
+    assert!(
+        std::fs::metadata(&wal).unwrap().len() > 0,
+        "the plays went through the log"
+    );
+    l.discard_parked_history().unwrap();
+    assert_eq!(
+        std::fs::metadata(&wal).map_or(0, |m| m.len()),
+        0,
+        "the log was emptied"
+    );
+    assert_eq!(l.history_count().unwrap(), 0);
+    drop(l);
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

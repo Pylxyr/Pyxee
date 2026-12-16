@@ -13,6 +13,7 @@ use crate::library_service::LibraryService;
 use crate::state::{AppState, emit_library, now_ms, publish, with_library};
 use pyxee_sources::local::LocalTrack;
 use pyxee_sources::{SearchFilter, SourceError, gate};
+use std::sync::Arc;
 
 fn source_error(e: &SourceError) -> SearchErrorDto {
     SearchErrorDto::from(e)
@@ -515,8 +516,30 @@ pub fn history(state: &AppState, limit: usize) -> Result<Vec<HistoryItemDto>, St
     read_library(state, |l| l.history(limit))
 }
 
-pub fn history_clear(state: &AppState) -> Result<Vec<HistoryItemDto>, String> {
-    with_library(state, LibraryService::clear_history)
+/// How long a cleared history can be brought back.
+pub const HISTORY_UNDO_SECS: u64 = 60;
+
+/// Clears the history, keeping it for [`HISTORY_UNDO_SECS`] so Undo ([`history_undo_clear`]) can bring it back, and
+/// returns the token Undo needs. Nothing crosses to the UI, however long the history; afterwards the kept copy is
+/// dropped and the database's log emptied, so the plays are gone from disk too. Desktop and Android both clear this way.
+pub fn history_clear(state: &Arc<AppState>) -> Result<u64, String> {
+    let token = with_library(state, LibraryService::park_history)?;
+    let weak = Arc::downgrade(state);
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(HISTORY_UNDO_SECS));
+        if let Some(state) = weak.upgrade()
+            && let Ok(mut lib) = state.library.lock()
+            && let Err(e) = lib.discard_parked(token)
+        {
+            log::warn!("could not discard history Undo: {e}");
+        }
+    });
+    Ok(token)
+}
+
+/// Brings back the history cleared by [`history_clear`] with `token`, within [`HISTORY_UNDO_SECS`].
+pub fn history_undo_clear(state: &AppState, token: u64) -> Result<(), String> {
+    with_library(state, |lib| lib.undo_history_clear(token))
 }
 
 pub fn history_remove(state: &AppState, key: &str) -> Result<Vec<HistoryItemDto>, String> {
