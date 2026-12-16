@@ -363,8 +363,6 @@ pub const MUSIC_ENDPOINT: &str = "https://music.youtube.com/youtubei/v1/player?p
 /// The setting (environment variable) that narrows the clients tried when a song plays to the ones it lists, in the
 /// order given: `VISIONOS,IOS`. The probe tool prints the line to use. Empty or unset: every client of the ladder.
 pub const CLIENTS_VAR: &str = "PYXEE_STREAM_CLIENTS";
-/// Clients tried for one song before it is left to yt-dlp: every refusal is another request `YouTube` sees.
-const MAX_TRIES: usize = 3;
 /// A client that was refused is not asked again for this long.
 const COOLDOWN: Duration = Duration::from_mins(30);
 /// The client asked for a song's loudness when the one that gave the stream does not state it: `VISIONOS` does not,
@@ -445,7 +443,8 @@ fn memory() -> &'static Mutex<Memory> {
 }
 
 /// The clients to try for one song: the one that worked last first, then the ladder in order, without the ones
-/// still cooling down, at most [`MAX_TRIES`].
+/// still cooling down. Every one of them is asked before the song is handed to the next option (yt-dlp, then the
+/// last resort): a client that is not asked can not help.
 fn plan(
     ladder: &[&'static Client],
     last_good: Option<&str>,
@@ -458,7 +457,6 @@ fn plan(
         .into_iter()
         .chain(ladder.iter().filter(|c| Some(c.key) != last_good))
         .filter(cold)
-        .take(MAX_TRIES)
         .copied()
         .collect()
 }
@@ -1085,11 +1083,42 @@ fn range_get(url: &str, headers: &[(String, String)], range: &str) -> Result<(),
     }
 }
 
+/// What the media host said to the one-byte check of a stream (see [`probe`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Probe {
+    /// It handed out the byte: the stream plays.
+    Fine,
+    /// It is limiting requests (HTTP 429), or a limit it set a moment ago still holds. That says nothing about the
+    /// client or its stream: the next client is asked, and this stream is kept in case none does better.
+    Limited,
+    /// No answer from the media host. The player endpoint did answer, so the network is up: the next client is asked.
+    Unreachable,
+    /// It refused the address (this client's URLs need something this network does not have): the client rests.
+    Refused(String),
+}
+
+impl Probe {
+    /// The stream as one client's answer, for a caller that asks one client only.
+    fn into_result(self, stream: StreamInfo) -> Result<StreamInfo, SourceError> {
+        match self {
+            Self::Fine => Ok(stream),
+            Self::Limited => Err(SourceError::RateLimited),
+            Self::Unreachable => Err(SourceError::Offline),
+            Self::Refused(why) => Err(SourceError::Failed(why)),
+        }
+    }
+}
+
 /// Asks the media host for the first byte of `stream`, which is what opening it does. An address the host refuses
 /// (this client's URLs need something this network does not have, or the answer was stale) must not be handed to the
-/// player: it would fail there, where yt-dlp can no longer be asked. Refused here, the caller asks yt-dlp instead.
-fn probe(stream: &StreamInfo) -> Result<(), SourceError> {
-    range_get(&stream.url, &stream.headers, "bytes=0-0")
+/// player: it would fail there, where yt-dlp can no longer be asked. Refused here, the caller asks the next client.
+fn probe(stream: &StreamInfo) -> Probe {
+    match range_get(&stream.url, &stream.headers, "bytes=0-0") {
+        Ok(()) => Probe::Fine,
+        Err(SourceError::RateLimited) => Probe::Limited,
+        Err(SourceError::Offline) => Probe::Unreachable,
+        Err(e) => Probe::Refused(e.to_string()),
+    }
 }
 
 /// How a client fared for one video, as the probe tool reports it. The stream address is kept private: it carries a
@@ -1330,13 +1359,11 @@ pub fn fetch_stream_as(
     id: &str,
 ) -> Result<StreamInfo, SourceError> {
     let stream = parse_player_as(client, &post_as(client, endpoint, id)?, id)?;
-    probe(&stream)?;
-    Ok(stream)
+    probe(&stream).into_result(stream)
 }
 
-/// The audio stream of the video `id`: the clients of the ladder in turn (see [`plan`]) until one gives a stream the
-/// media host hands out. A rate limit or being offline ends it at once (every other client would meet it too); any
-/// other failure is this client's, which then rests for a while.
+/// The audio stream of the video `id`: every eligible client of the ladder in turn (see [`plan`] and [`run_ladder`])
+/// until one gives a stream the media host hands out.
 pub fn fetch_stream(endpoint: &str, id: &str) -> Result<StreamInfo, SourceError> {
     let gate = Gate::new(GateConfig::NONE);
     let mut stream = fetch_counted(endpoint, id, &gate)?;
@@ -1356,12 +1383,14 @@ pub(crate) fn extra_level(endpoint: &str, id: &str, gate: &Gate) -> Option<f64> 
     loudness_of(&serde_json::from_str(&body).ok()?)
 }
 
-pub(crate) fn terminal(e: &SourceError) -> bool {
-    is_bot_check(e)
-        || matches!(e, SourceError::Unavailable(reason) if {
-            let r = reason.to_ascii_lowercase();
-            ["country","region","sign in","premium","members only","private video","age-restricted","purchase","rent this"].iter().any(|s|r.contains(s))
-        })
+/// Whether `YouTube` refused the video for a reason no client and no yt-dlp run can get past: it is blocked where the
+/// listener is, private, or must be bought. A refusal that a sign-in may lift (an age check, members only, premium,
+/// the bot check) is not one: another client, or yt-dlp with the listener's cookies, may still play it.
+pub(crate) fn unplayable_anywhere(e: &SourceError) -> bool {
+    matches!(e, SourceError::Unavailable(reason) if {
+        let r = reason.to_ascii_lowercase();
+        ["country", "region", "private video", "purchase", "rent this"].iter().any(|s| r.contains(s))
+    })
 }
 
 pub(crate) fn fetch_counted(
@@ -1369,6 +1398,11 @@ pub(crate) fn fetch_counted(
     id: &str,
     gate: &Gate,
 ) -> Result<StreamInfo, SourceError> {
+    fetch_stream_from(gate, &eligible(endpoint), endpoint, id)
+}
+
+/// The clients a song may be asked of at `endpoint`, in the order of the ladder (see [`CLIENTS_VAR`]).
+fn eligible(endpoint: &str) -> Vec<&'static Client> {
     let setting = std::env::var(CLIENTS_VAR).ok();
     let mut clients = ladder_from(setting.as_deref());
     if endpoint == ENDPOINT
@@ -1387,7 +1421,70 @@ pub(crate) fn fetch_counted(
     } else {
         clients.retain(|c| c.eligible(false));
     }
-    fetch_stream_from(gate, &clients, endpoint, id)
+    clients
+}
+
+/// The last option for the video `id`, once every client that was not resting and yt-dlp gave no stream: the client
+/// that was refused longest ago (before `since`, when this song was first looked for) is asked again although its rest
+/// is not over. `None` when no client is resting, so there is nothing left to try.
+pub(crate) fn last_resort(
+    endpoint: &str,
+    id: &str,
+    gate: &Gate,
+    since: Instant,
+) -> Option<Result<StreamInfo, SourceError>> {
+    let memory = memory_for(endpoint);
+    let pick = oldest_resting(
+        &memory
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
+        &eligible(endpoint),
+        since,
+        Instant::now(),
+    )?;
+    log::info!(
+        "resolve: last resort: asking {} again, the client refused longest ago (its rest is not over)",
+        pick.key
+    );
+    Some(run_ladder(endpoint, &[pick], memory, |_, c| {
+        ask(gate, c, endpoint, id, "retry")
+    }))
+}
+
+/// Of `clients`, the one still resting at `now` that was refused longest ago, before `since`.
+fn oldest_resting(
+    m: &Memory,
+    clients: &[&'static Client],
+    since: Instant,
+    now: Instant,
+) -> Option<&'static Client> {
+    clients
+        .iter()
+        .filter(|c| {
+            m.cooling
+                .iter()
+                .any(|(k, until)| *k == c.key && *until > now)
+        })
+        .filter_map(|c| m.strikes.get(c.key).map(|(_, at)| (*at, *c)))
+        .filter(|(at, _)| *at < since)
+        .min_by_key(|(at, _)| *at)
+        .map(|(_, c)| c)
+}
+
+/// What is remembered about the clients at `endpoint`: `YouTube`'s for the real one; each test server has its own.
+fn memory_for(endpoint: &str) -> &'static Mutex<Memory> {
+    static OTHERS: OnceLock<Mutex<std::collections::HashMap<String, &'static Mutex<Memory>>>> =
+        OnceLock::new();
+    if endpoint == ENDPOINT {
+        return memory();
+    }
+    let mut others = OTHERS
+        .get_or_init(Mutex::default)
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    others
+        .entry(endpoint.to_owned())
+        .or_insert_with(|| Box::leak(Box::new(Mutex::new(Memory::default()))))
 }
 
 fn proofs(
@@ -1428,87 +1525,199 @@ fn fetch_stream_from(
     endpoint: &str,
     id: &str,
 ) -> Result<StreamInfo, SourceError> {
-    // What is learned about the clients is about YouTube; a test server's answers are its own.
-    let local = Mutex::new(Memory::default());
-    let memory = if endpoint == ENDPOINT {
-        memory()
-    } else {
-        &local
-    };
-    let lock = || {
-        memory
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-    };
+    let memory = memory_for(endpoint);
     let tries = {
-        let m = lock();
+        let m = memory
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let now = Instant::now();
         let (plain, protected): (Vec<_>, Vec<_>) = ladder
             .iter()
             .copied()
             .partition(|c| c.token == TokenContext::None);
         let mut ordered = plan(&plain, m.last_good, &m.cooling, now);
-        // Preserve the three-attempt cap. A token client can never displace a plain one.
-        if ordered.len() < MAX_TRIES
-            && let Some(&fallback) = plan(&protected, m.last_good, &m.cooling, now).first()
-        {
-            ordered.push(fallback);
+        // Plain clients first: a token client costs the playback helper a run.
+        ordered.extend(plan(&protected, m.last_good, &m.cooling, now));
+        let resting: Vec<_> = ladder
+            .iter()
+            .filter(|c| !ordered.iter().any(|o| o.key == c.key))
+            .map(|c| c.key)
+            .collect();
+        if !resting.is_empty() {
+            log::info!(
+                "resolve: skipping {} (refused a short while ago, still resting)",
+                resting.join(", ")
+            );
         }
         ordered
     };
-    let mut last = SourceError::Failed("no client to ask".into());
-    // Whether some client got an answer: being offline is then one request's bad luck, not the state of the network.
-    let mut answered = false;
-    for (attempt, client) in tries.into_iter().enumerate() {
-        let found = gate.player(if attempt == 0 { "resolve" } else { "retry" }, 1, || {
-            let (content, session) = proofs(client, endpoint, id)?;
-            let body = authorized_answer(client, endpoint, id, Some(gate), content.as_deref())?;
-            let body = if client.javascript {
-                if endpoint != ENDPOINT {
-                    return Err(SourceError::Parse("Local player script disabled".into()));
-                }
-                crate::player_js::prepare(&body, id, VISITOR_PATH.get().and_then(|p| p.parent()))?
-            } else {
-                body
-            };
-            let mut stream = parse_player_as(client, &body, id)?;
-            if let Some(value) = session {
-                stream.url = crate::player_js::replace(&stream.url, "pot", &value);
+    run_ladder(endpoint, &tries, memory, |attempt, client| {
+        ask(
+            gate,
+            client,
+            endpoint,
+            id,
+            if attempt == 0 { "resolve" } else { "retry" },
+        )
+    })
+}
+
+/// One client's answer for a song: its stream and what the media host said to it, or why there is none.
+type Attempt = Result<(StreamInfo, Probe), SourceError>;
+
+/// Asks `client` for the stream of the video `id`, in the gate's turn for player requests.
+fn ask(gate: &Gate, client: &'static Client, endpoint: &str, id: &str, what: &str) -> Attempt {
+    gate.player(what, 1, || {
+        let (content, session) = proofs(client, endpoint, id)?;
+        let body = authorized_answer(client, endpoint, id, Some(gate), content.as_deref())?;
+        let body = if client.javascript {
+            if endpoint != ENDPOINT {
+                return Err(SourceError::Parse("Local player script disabled".into()));
             }
-            probe(&stream)?;
-            Ok(stream)
-        });
+            crate::player_js::prepare(&body, id, VISITOR_PATH.get().and_then(|p| p.parent()))?
+        } else {
+            body
+        };
+        let mut stream = parse_player_as(client, &body, id)?;
+        if let Some(value) = session {
+            stream.url = crate::player_js::replace(&stream.url, "pot", &value);
+        }
+        let verdict = probe(&stream);
+        Ok((stream, verdict))
+    })
+}
+
+/// Asks the clients `tries` in turn, through `attempt`, until one gives a stream the media host hands out, and logs
+/// one line for every client: what it answered and what is tried next.
+///
+/// - A refused stream or a failing client: the client rests for a while (see [`Memory::refused`]), the next is asked.
+/// - A media host limiting requests (HTTP 429): the stream is kept, in case no client does better, and the client
+///   does not rest; the next is asked.
+/// - A host that does not answer: the clients that ask the same host are skipped, the others are asked.
+/// - A bot check: the visitor id is renewed once and the next client is asked; it says nothing about the client.
+/// - A video that is blocked where the listener is, private or for sale: no client can play it; the ladder ends.
+/// - A rate limit of the player endpoint itself: every other client would meet it too; the ladder ends, and the
+///   caller tries yt-dlp, which that limit does not hold back.
+fn run_ladder(
+    endpoint: &str,
+    tries: &[&'static Client],
+    memory: &Mutex<Memory>,
+    mut attempt: impl FnMut(usize, &'static Client) -> Attempt,
+) -> Result<StreamInfo, SourceError> {
+    let lock = || {
+        memory
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    };
+    let mut last: Option<SourceError> = None;
+    let mut held: Option<StreamInfo> = None;
+    let mut unreachable: Vec<String> = Vec::new();
+    let mut visitor_renewed = false;
+    let mut asked = 0;
+    for (i, client) in tries.iter().copied().enumerate() {
+        let host = host_of(endpoint_for(client, endpoint));
+        if unreachable.contains(&host) {
+            log::info!("resolve: skipping {} ({host} did not answer)", client.key);
+            continue;
+        }
+        let found = attempt(asked, client);
+        asked += 1;
+        if matches!(found, Err(SourceError::Offline)) {
+            unreachable.push(host.clone());
+        }
+        let next = tries[i + 1..]
+            .iter()
+            .find(|c| !unreachable.contains(&host_of(endpoint_for(c, endpoint))))
+            .map_or_else(
+                || "no client left".to_owned(),
+                |c| format!("trying {}", c.key),
+            );
         match found {
-            Ok(stream) => {
+            Ok((stream, Probe::Fine)) => {
                 lock().served(client.key);
                 return Ok(stream);
             }
-            Err(e @ SourceError::RateLimited) => return Err(e),
-            Err(e) if terminal(&e) => {
-                if is_bot_check(&e) && endpoint == ENDPOINT {
-                    forget_visitor_data();
-                }
-                return Err(e);
-            }
-            Err(SourceError::Offline) if !answered => return Err(SourceError::Offline),
-            // An error after an answer was had: the answer's error is the one to report.
-            Err(SourceError::Offline) => {}
-            Err(e) => {
-                answered = true;
+            Ok((stream, Probe::Limited)) => {
                 log::info!(
-                    "resolve: {} gave no stream ({})",
+                    "resolve: {} gave a stream but its media host is limiting requests (HTTP 429); stream kept; {next}",
+                    client.key
+                );
+                held.get_or_insert(stream);
+            }
+            Ok((_, Probe::Unreachable)) => {
+                log::info!(
+                    "resolve: {} gave a stream but its media host did not answer the check; {next}",
+                    client.key
+                );
+                last.get_or_insert(SourceError::Offline);
+            }
+            Ok((_, Probe::Refused(why))) => {
+                log::info!(
+                    "resolve: {} gave a stream its media host refused ({}); it rests; {next}",
+                    client.key,
+                    crate::scrub(&why)
+                );
+                lock().refused(client.key, Instant::now() + COOLDOWN);
+                last = Some(SourceError::Failed(why));
+            }
+            Err(SourceError::RateLimited) => {
+                let then = if held.is_some() {
+                    "the stream kept earlier is used"
+                } else {
+                    "next: yt-dlp"
+                };
+                log::info!(
+                    "resolve: {} was rate limited; every other client would be refused too; {then}",
+                    client.key
+                );
+                return held.ok_or(SourceError::RateLimited);
+            }
+            Err(SourceError::Offline) => {
+                log::info!("resolve: {} could not reach {host}; {next}", client.key);
+                last.get_or_insert(SourceError::Offline);
+            }
+            Err(e) if unplayable_anywhere(&e) => {
+                log::info!(
+                    "resolve: {} says no client can play it ({}); the ladder ends",
                     client.key,
                     crate::scrub(&e.to_string())
                 );
-                // A video that is unavailable is unavailable to every client: that says nothing about this one.
-                if !matches!(e, SourceError::Unavailable(_)) {
+                return held.ok_or(e);
+            }
+            Err(e) => {
+                let bot = is_bot_check(&e);
+                // An unavailable video (or a bot check) says nothing about this client: it does not rest.
+                let rests = !bot && !matches!(e, SourceError::Unavailable(_));
+                if bot && !visitor_renewed && endpoint == ENDPOINT {
+                    forget_visitor_data();
+                    visitor_renewed = true;
+                }
+                log::info!(
+                    "resolve: {} gave no stream ({}){}; {next}",
+                    client.key,
+                    crate::scrub(&e.to_string()),
+                    if rests { "; it rests" } else { "" }
+                );
+                if rests {
                     lock().refused(client.key, Instant::now() + COOLDOWN);
                 }
-                last = e;
+                last = Some(e);
             }
         }
     }
-    Err(last)
+    if let Some(stream) = held {
+        log::info!(
+            "resolve: no client did better; using the stream whose media host was limiting requests"
+        );
+        return Ok(stream);
+    }
+    Err(last.unwrap_or_else(|| SourceError::Failed("no client to ask".into())))
+}
+
+/// The host of `url` (without scheme or path), or `url` itself when it has none.
+fn host_of(url: &str) -> String {
+    let rest = url.split_once("://").map_or(url, |(_, r)| r);
+    rest.split(['/', '?']).next().unwrap_or(rest).to_owned()
 }
 
 /// One video-only stream of a video, for the picture behind Now Playing (muted: it carries no sound).
@@ -1961,7 +2170,7 @@ mod tests {
             ..StreamInfo::default()
         };
         let (url, request) = testserver::once(206, "x");
-        assert_eq!(probe(&stream(url)), Ok(()));
+        assert_eq!(probe(&stream(url)), Probe::Fine);
         let sent = request
             .recv_timeout(Duration::from_secs(5))
             .unwrap()
@@ -1971,11 +2180,9 @@ mod tests {
         assert!(sent.contains("user-agent: ua/1"), "{sent}");
 
         let (url, _) = testserver::once(403, "");
-        assert!(
-            matches!(probe(&stream(url)), Err(SourceError::Failed(m)) if m.contains("HTTP 403"))
-        );
+        assert!(matches!(probe(&stream(url)), Probe::Refused(m) if m.contains("HTTP 403")));
         let (url, _) = testserver::once(429, "");
-        assert_eq!(probe(&stream(url)), Err(SourceError::RateLimited));
+        assert_eq!(probe(&stream(url)), Probe::Limited);
     }
 
     #[test]
@@ -2089,18 +2296,22 @@ mod tests {
     }
 
     #[test]
-    fn the_plan_puts_the_last_good_client_first_skips_resting_ones_and_stops_at_three() {
+    fn the_plan_puts_the_last_good_client_first_skips_resting_ones_and_keeps_every_other() {
         let ladder = ladder_from(None);
         let now = Instant::now();
         let later = now + Duration::from_secs(60);
         let keys = |p: Vec<&Client>| p.iter().map(|c| c.key).collect::<Vec<_>>();
         let fresh = keys(plan(&ladder, None, &[], now));
-        assert_eq!(fresh.len(), MAX_TRIES);
+        assert_eq!(
+            fresh.len(),
+            ladder.len(),
+            "every client that is not resting"
+        );
         assert_eq!(fresh[0], ladder[0].key);
         let good = ladder[4].key;
         let p = keys(plan(&ladder, Some(good), &[], now));
         assert_eq!(p[0], good);
-        assert_eq!(p.len(), MAX_TRIES);
+        assert_eq!(p.len(), ladder.len());
         assert!(!p[1..].contains(&good));
         let resting = [(ladder[0].key, later), (ladder[1].key, later)];
         assert_eq!(keys(plan(&ladder, None, &resting, now))[0], ladder[2].key);
@@ -2454,6 +2665,155 @@ mod tests {
         }
         assert_eq!(calls.try_iter().count(), 1);
         assert!(gate.status().contains("1 player requests · 1 refused"));
+    }
+
+    /// The clients of the default ladder that need no proof of origin: what a test server is asked by.
+    fn plain_ladder() -> Vec<&'static Client> {
+        ladder_from(None)
+            .into_iter()
+            .filter(|c| c.token == TokenContext::None)
+            .collect()
+    }
+
+    #[test]
+    fn every_eligible_client_is_asked_before_the_ladder_gives_up() {
+        let clients = plain_ladder();
+        assert!(clients.len() > 3, "the ladder is longer than the old cap");
+        let answers = vec![(500, "{}"); clients.len()];
+        let (url, calls) = testserver::many(&answers);
+        let gate = Gate::new(GateConfig::NONE);
+        assert!(fetch_stream_from(&gate, &clients, &url, ID).is_err());
+        assert_eq!(calls.try_iter().count(), clients.len());
+    }
+
+    #[test]
+    fn a_bot_check_moves_on_to_the_next_client() {
+        let bot = r#"{"playabilityStatus":{"status":"LOGIN_REQUIRED","reason":"Sign in to confirm you’re not a bot"}}"#;
+        let (url, calls) = testserver::many(&[(200, bot), (500, "{}")]);
+        let gate = Gate::new(GateConfig::NONE);
+        let clients = [client("VISIONOS"), client("VISIONOS_0_1")];
+        assert!(fetch_stream_from(&gate, &clients, &url, ID).is_err());
+        assert_eq!(calls.try_iter().count(), 2, "the second client was asked");
+    }
+
+    fn stream(url: &str) -> StreamInfo {
+        StreamInfo {
+            url: url.into(),
+            ..StreamInfo::default()
+        }
+    }
+
+    #[test]
+    fn an_unreachable_host_skips_only_the_clients_that_ask_it() {
+        let music: Vec<_> = CLIENTS.iter().filter(|c| c.music_host).take(2).collect();
+        let www = CLIENTS
+            .iter()
+            .find(|c| !c.music_host && c.token == TokenContext::None)
+            .unwrap();
+        assert_eq!(music.len(), 2);
+        let tries = [music[0], music[1], www];
+        let memory = Mutex::new(Memory::default());
+        let mut asked = Vec::new();
+        let found = run_ladder(ENDPOINT, &tries, &memory, |_, c| {
+            asked.push(c.key);
+            if c.music_host {
+                Err(SourceError::Offline)
+            } else {
+                Ok((stream("https://w.googlevideo.com/a"), Probe::Fine))
+            }
+        });
+        assert_eq!(found.unwrap().url, "https://w.googlevideo.com/a");
+        assert_eq!(
+            asked,
+            [music[0].key, www.key],
+            "the second music client was skipped"
+        );
+    }
+
+    #[test]
+    fn a_media_429_on_the_check_moves_on_without_resting_the_client_and_its_stream_is_kept() {
+        let tries = [client("VISIONOS"), client("VISIONOS_0_1")];
+        let memory = Mutex::new(Memory::default());
+        let found = run_ladder("http://127.0.0.1:9/", &tries, &memory, |_, c| {
+            if c.key == "VISIONOS" {
+                Ok((stream("https://a.googlevideo.com/held"), Probe::Limited))
+            } else {
+                Err(SourceError::Failed("no stream".into()))
+            }
+        });
+        assert_eq!(found.unwrap().url, "https://a.googlevideo.com/held");
+        let m = memory.lock().unwrap();
+        let resting: Vec<_> = m.cooling.iter().map(|(k, _)| *k).collect();
+        assert_eq!(
+            resting,
+            ["VISIONOS_0_1"],
+            "a busy media host is not the client's fault"
+        );
+    }
+
+    #[test]
+    fn a_media_host_that_does_not_answer_the_check_moves_on_to_the_next_client() {
+        let tries = [client("VISIONOS"), client("VISIONOS_0_1")];
+        let memory = Mutex::new(Memory::default());
+        let mut asked = 0;
+        let found = run_ladder("http://127.0.0.1:9/", &tries, &memory, |_, c| {
+            asked += 1;
+            let probe = if c.key == "VISIONOS" {
+                Probe::Unreachable
+            } else {
+                Probe::Fine
+            };
+            Ok((stream(c.key), probe))
+        });
+        assert_eq!(found.unwrap().url, "VISIONOS_0_1");
+        assert_eq!(asked, 2);
+    }
+
+    #[test]
+    fn a_video_no_client_can_play_stops_the_ladder_at_once() {
+        let tries = [client("VISIONOS"), client("VISIONOS_0_1")];
+        let memory = Mutex::new(Memory::default());
+        let mut asked = 0;
+        let found = run_ladder("http://127.0.0.1:9/", &tries, &memory, |_, _| {
+            asked += 1;
+            Err(SourceError::Unavailable(
+                "The uploader has not made this video available in your country".into(),
+            ))
+        });
+        assert!(matches!(found, Err(SourceError::Unavailable(_))));
+        assert_eq!(asked, 1);
+        // Whereas a video that needs a sign-in may still play for another client (or yt-dlp with cookies).
+        assert!(!unplayable_anywhere(&SourceError::Unavailable(
+            "Sign in to confirm your age".into()
+        )));
+    }
+
+    #[test]
+    fn the_last_resort_is_the_resting_client_refused_longest_ago_before_this_song() {
+        let now = Instant::now();
+        let ago = |mins| now.checked_sub(Duration::from_mins(mins)).unwrap();
+        let mut m = Memory::default();
+        for (key, refused) in [
+            ("VISIONOS", ago(5)),
+            ("VISIONOS_0_1", ago(10)),
+            ("ANDROID_VR_1_61_48", now),
+        ] {
+            m.strikes.insert(key, (1, refused));
+            m.cooling.push((key, now + Duration::from_mins(1)));
+        }
+        let ladder = [
+            client("VISIONOS"),
+            client("VISIONOS_0_1"),
+            client("ANDROID_VR_1_61_48"),
+        ];
+        assert_eq!(
+            oldest_resting(&m, &ladder, ago(1), now).unwrap().key,
+            "VISIONOS_0_1"
+        );
+        // A client refused while this song was being looked for is not asked again so soon.
+        assert!(oldest_resting(&m, &ladder[2..], ago(1), now).is_none());
+        // Nobody resting: there is no last resort to try.
+        assert!(oldest_resting(&Memory::default(), &ladder, now, now).is_none());
     }
 
     #[test]

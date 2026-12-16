@@ -521,7 +521,6 @@ impl YtDlpSource {
                     return Ok(items);
                 }
                 Ok(_) => log::info!("{filter:?} search: YouTube Music listed none"),
-                Err(SourceError::RateLimited) => return Err(SourceError::RateLimited),
                 Err(e) => {
                     log::warn!(
                         "{filter:?} search: YouTube Music did not answer ({})",
@@ -587,6 +586,11 @@ impl YtDlpSource {
 
     /// One yt-dlp run, when the gate says it is this call's turn.
     fn run(&self, what: &str, args: &[String]) -> Result<String, SourceError> {
+        self.run_as(what, args, true)
+    }
+
+    /// [`Self::run`], with the listener's cookies only when `cookies` is set.
+    fn run_as(&self, what: &str, args: &[String], cookies: bool) -> Result<String, SourceError> {
         if !self.switch.is_on() {
             return Err(self.needs_tool());
         }
@@ -596,7 +600,11 @@ impl YtDlpSource {
         let all: Vec<String> = std::iter::once("--ignore-config".to_string())
             .chain(self.cache_dir.args())
             .chain(self.js_runtime.args())
-            .chain(self.cookies.args())
+            .chain(if cookies {
+                self.cookies.args()
+            } else {
+                Vec::new()
+            })
             .chain(player_client_args(|k| std::env::var(k).ok()))
             .chain(
                 [
@@ -1060,39 +1068,80 @@ fn video_id(key: &str) -> Result<&str, SourceError> {
 }
 
 impl YtDlpSource {
+    /// The stream of `key`, trying every option before giving up: every eligible client of the player endpoint, then
+    /// yt-dlp (with the listener's cookies, then without them), then the client refused longest ago. Every step leaves
+    /// one log line saying what was tried and why it moved on.
     fn resolve_uncached(&self, key: &str) -> Result<StreamInfo, SourceError> {
         let id = video_id(key)?;
+        let since = Instant::now();
+        let mut direct = None;
         if let Some(endpoint) = &self.player_endpoint {
             match innertube::fetch_counted(endpoint, id, &self.gate) {
-                Ok(mut stream) => {
-                    stream.meta.loudness_db =
-                        self.resolutions.level(id, stream.meta.loudness_db, || {
-                            if endpoint != innertube::ENDPOINT
-                                || !self.leveling.load(Ordering::Relaxed)
-                            {
-                                return None;
-                            }
-                            innertube::extra_level(endpoint, id, &self.gate)
-                        });
-                    return Ok(stream);
-                }
-                Err(e) if innertube::terminal(&e) => return Err(e),
-                Err(e @ (SourceError::RateLimited | SourceError::Offline)) => return Err(e),
-                Err(e) if !self.tool_available() => {
-                    log::warn!(
-                        "resolve: the player endpoint gave no stream ({})",
+                Ok(stream) => return Ok(self.with_level(endpoint, id, stream)),
+                Err(e) if innertube::unplayable_anywhere(&e) => {
+                    log::info!(
+                        "resolve: no client can play it ({}); yt-dlp is not asked",
                         scrub(&e.to_string())
                     );
-                    return Err(without_tool(e));
+                    return Err(e);
                 }
-                Err(e) => log::warn!(
-                    "resolve: the player endpoint gave no stream ({}); using yt-dlp",
-                    scrub(&e.to_string())
-                ),
+                Err(e) => direct = Some(e),
             }
         } else if !self.tool_available() {
             return Err(self.needs_tool());
         }
+        let tool = if self.tool_available() {
+            if let Some(e) = &direct {
+                log::info!(
+                    "resolve: the player endpoint gave no stream ({}); next: yt-dlp",
+                    scrub(&e.to_string())
+                );
+            }
+            match self.resolve_with_tool(id) {
+                Ok(stream) => return Ok(stream),
+                Err(e) => Some(e),
+            }
+        } else {
+            log::info!("resolve: yt-dlp is not available, so it is not asked");
+            None
+        };
+        if let Some(endpoint) = &self.player_endpoint
+            && let Some(found) = innertube::last_resort(endpoint, id, &self.gate, since)
+        {
+            match found {
+                Ok(stream) => return Ok(self.with_level(endpoint, id, stream)),
+                Err(e) => log::info!(
+                    "resolve: the last resort gave no stream either ({})",
+                    scrub(&e.to_string())
+                ),
+            }
+        }
+        let e = match (tool, direct) {
+            (Some(e), _) => e,
+            (None, Some(e)) => without_tool(e),
+            (None, None) => self.needs_tool(),
+        };
+        log::warn!(
+            "resolve: every option was tried; giving up ({})",
+            scrub(&e.to_string())
+        );
+        Err(e)
+    }
+
+    /// `stream`, from the player endpoint, with the song's loudness when it can be had.
+    fn with_level(&self, endpoint: &str, id: &str, mut stream: StreamInfo) -> StreamInfo {
+        stream.meta.loudness_db = self.resolutions.level(id, stream.meta.loudness_db, || {
+            if endpoint != innertube::ENDPOINT || !self.leveling.load(Ordering::Relaxed) {
+                return None;
+            }
+            innertube::extra_level(endpoint, id, &self.gate)
+        });
+        stream
+    }
+
+    /// The stream of the video `id` from yt-dlp: with the listener's cookies, and when that run fails for a reason
+    /// the cookies may be behind (they expired, or the account is refused), once more without them.
+    fn resolve_with_tool(&self, id: &str) -> Result<StreamInfo, SourceError> {
         let args: Vec<String> = [
             "--no-playlist",
             "--no-warnings",
@@ -1104,27 +1153,62 @@ impl YtDlpSource {
         .map(|s| (*s).to_string())
         .chain([format!("https://www.youtube.com/watch?v={id}")])
         .collect();
-        let out = self.run("resolve", &args)?;
-        let line = out
-            .lines()
-            .find(|l| l.starts_with('{'))
-            .ok_or_else(|| SourceError::Parse("empty answer".into()))?;
-        let r = parse_dump(line)?;
-        Ok(StreamInfo {
-            url: r.stream_url,
-            ext: r.ext,
-            acodec: r.acodec,
-            abr_kbps: r.abr_kbps,
-            headers: r.headers,
-            meta: StreamMeta {
-                title: None,
-                artist: r.artist,
-                duration_secs: r.duration_secs,
-                thumbnail: r.thumbnail,
-                loudness_db: None,
-            },
-        })
+        let first = self
+            .run("resolve", &args)
+            .and_then(|out| stream_from_dump(&out));
+        let e = match first {
+            Ok(stream) => return Ok(stream),
+            Err(e) => e,
+        };
+        let worth_retrying = !matches!(self.cookies, Cookies::None)
+            && !matches!(
+                e,
+                SourceError::RateLimited
+                    | SourceError::Offline
+                    | SourceError::ToolMissing(_)
+                    | SourceError::Unsupported(_)
+            )
+            && !innertube::unplayable_anywhere(&e);
+        if !worth_retrying {
+            log::info!("resolve: yt-dlp gave no stream ({})", scrub(&e.to_string()));
+            return Err(e);
+        }
+        log::info!(
+            "resolve: yt-dlp with cookies gave no stream ({}); next: yt-dlp without cookies",
+            scrub(&e.to_string())
+        );
+        self.run_as("resolve", &args, false)
+            .and_then(|out| stream_from_dump(&out))
+            .inspect_err(|again| {
+                log::info!(
+                    "resolve: yt-dlp without cookies gave no stream either ({})",
+                    scrub(&again.to_string())
+                );
+            })
     }
+}
+
+/// The stream described by the first JSON line of a yt-dlp `-j` run.
+fn stream_from_dump(out: &str) -> Result<StreamInfo, SourceError> {
+    let line = out
+        .lines()
+        .find(|l| l.starts_with('{'))
+        .ok_or_else(|| SourceError::Parse("empty answer".into()))?;
+    let r = parse_dump(line)?;
+    Ok(StreamInfo {
+        url: r.stream_url,
+        ext: r.ext,
+        acodec: r.acodec,
+        abr_kbps: r.abr_kbps,
+        headers: r.headers,
+        meta: StreamMeta {
+            title: None,
+            artist: r.artist,
+            duration_secs: r.duration_secs,
+            thumbnail: r.thumbnail,
+            loudness_db: None,
+        },
+    })
 }
 
 impl MusicSource for YtDlpSource {
@@ -1195,7 +1279,6 @@ impl MusicSource for YtDlpSource {
                 }
                 Ok(_) if !self.tool_available() => return Ok(Vec::new()),
                 Ok(_) => log::info!("related: YouTube Music's radio listed nothing; using yt-dlp"),
-                Err(SourceError::RateLimited) => return Err(SourceError::RateLimited),
                 Err(e) if !self.tool_available() => return Err(e),
                 Err(e) => log::warn!(
                     "related: YouTube Music's radio did not answer ({}); using yt-dlp",
@@ -2519,6 +2602,188 @@ mod tests {
         }
     }
 
+    // What is tried after what when a song's stream is looked for, with a stand-in yt-dlp that runs here too: a batch
+    // file on Windows, a shell script elsewhere. Not on Android, which never runs yt-dlp.
+    #[cfg(not(target_os = "android"))]
+    mod fallbacks {
+        use super::*;
+        use crate::ytmusic::testserver;
+
+        const DUMP: &str = r#"{"id":"abc12345678","title":"Neon Harbor","uploader":"Lowtide","duration":200.0,"url":"https://stream.example/a","ext":"m4a","acodec":"mp4a.40.2","abr":129.0}"#;
+        const REFUSED: &str =
+            "ERROR: [youtube] abc12345678: Video unavailable. This content isn't available";
+
+        /// A stand-in yt-dlp: notes each run (its arguments) in the log, prints `DUMP` for a resolve and `TRACK` for
+        /// a search. With `refuse_cookies`, a run that carries a cookie file fails as if that account could not see
+        /// the video.
+        fn stand_in(name: &str, refuse_cookies: bool) -> (PathBuf, PathBuf) {
+            let dir =
+                std::env::temp_dir().join(format!("pyxee-stand-in-{}-{name}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let log = dir.join("args.log");
+            let _ = std::fs::remove_file(&log);
+            #[cfg(windows)]
+            let script = {
+                let script = dir.join("yt-dlp.cmd");
+                let refuse = if refuse_cookies {
+                    format!(
+                        "echo %* | findstr /C:\"--cookies \" >nul && (echo {REFUSED} 1>&2 & exit /b 1)\r\n"
+                    )
+                } else {
+                    String::new()
+                };
+                std::fs::write(
+                    &script,
+                    format!(
+                        "@echo off\r\necho run %*>>\"{}\"\r\n{refuse}echo %* | findstr /C:\"watch?v=\" >nul && (echo {DUMP}& exit /b 0)\r\necho {TRACK}\r\n",
+                        log.display()
+                    ),
+                )
+                .unwrap();
+                script
+            };
+            #[cfg(unix)]
+            let script = {
+                use std::os::unix::fs::PermissionsExt;
+                let script = dir.join("yt-dlp");
+                let refuse = if refuse_cookies {
+                    format!(
+                        "case \"$*\" in *'--cookies '*) echo \"{REFUSED}\" >&2; exit 1;; esac\n"
+                    )
+                } else {
+                    String::new()
+                };
+                std::fs::write(
+                    &script,
+                    format!(
+                        "#!/bin/sh\necho \"run $*\" >> '{}'\n{refuse}case \"$*\" in *watch?v=*) printf '%s\\n' '{DUMP}' ;; *) printf '%s\\n' '{TRACK}' ;; esac\n",
+                        log.display()
+                    ),
+                )
+                .unwrap();
+                std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+                script
+            };
+            (script, log)
+        }
+
+        fn runs(log: &Path) -> Vec<String> {
+            std::fs::read_to_string(log)
+                .map_or_else(|_| Vec::new(), |t| t.lines().map(str::to_owned).collect())
+        }
+
+        /// A gate whose cooldown is long enough to see: a 429 is remembered for the rest of the test.
+        fn cooling() -> GateConfig {
+            GateConfig {
+                min_gap: Duration::ZERO,
+                cooldown: Duration::from_mins(1),
+                max_cooldown: Duration::ZERO,
+                ..GateConfig::NONE
+            }
+        }
+
+        fn with_player(script: &Path, endpoint: &str) -> YtDlpSource {
+            YtDlpSource::new(script)
+                .with_gate(cooling())
+                .without_music_search()
+                .with_player_endpoint(endpoint)
+        }
+
+        #[test]
+        fn the_stand_in_answers_a_resolve_and_a_search() {
+            let (script, log) = stand_in("plain", false);
+            let s = YtDlpSource::new(&script)
+                .with_gate(GateConfig::NONE)
+                .without_music_search()
+                .without_direct_streams();
+            assert_eq!(
+                s.resolve_stream("yt:abc12345678").unwrap().url,
+                "https://stream.example/a"
+            );
+            assert_eq!(s.search("neon", SearchFilter::Videos).unwrap().len(), 1);
+            assert_eq!(runs(&log).len(), 2);
+        }
+
+        #[test]
+        fn a_bot_check_from_the_player_endpoint_hands_the_song_to_yt_dlp() {
+            let bot = r#"{"playabilityStatus":{"status":"LOGIN_REQUIRED","reason":"Sign in to confirm you’re not a bot"}}"#;
+            let (script, log) = stand_in("bot", false);
+            let (url, _) = testserver::many(&[(200, bot); 12]);
+            let stream = with_player(&script, &url)
+                .resolve_stream("yt:abc12345678")
+                .unwrap();
+            assert_eq!(stream.url, "https://stream.example/a");
+            assert_eq!(runs(&log).len(), 1, "yt-dlp resolved it");
+        }
+
+        #[test]
+        fn a_rate_limited_player_endpoint_still_lets_yt_dlp_try() {
+            let (script, log) = stand_in("limited", false);
+            let (url, _) = testserver::once(429, "{}");
+            let stream = with_player(&script, &url)
+                .resolve_stream("yt:abc12345678")
+                .unwrap();
+            assert_eq!(stream.url, "https://stream.example/a");
+            assert_eq!(runs(&log).len(), 1);
+        }
+
+        #[test]
+        fn an_unreachable_player_endpoint_still_lets_yt_dlp_try() {
+            let (script, log) = stand_in("unreachable", false);
+            let gone = {
+                let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+                format!("http://{}/", l.local_addr().unwrap())
+            };
+            let stream = with_player(&script, &gone)
+                .resolve_stream("yt:abc12345678")
+                .unwrap();
+            assert_eq!(stream.url, "https://stream.example/a");
+            assert_eq!(runs(&log).len(), 1);
+        }
+
+        #[test]
+        fn yt_dlp_is_asked_again_without_cookies_when_the_run_with_them_fails() {
+            let (script, log) = stand_in("cookies", true);
+            let cookies = log.with_file_name("cookies.txt");
+            std::fs::write(&cookies, "# Netscape HTTP Cookie File\n").unwrap();
+            let s = YtDlpSource::new(&script)
+                .with_gate(GateConfig::NONE)
+                .without_music_search()
+                .without_direct_streams()
+                .with_cookies(Cookies::File(cookies));
+            let stream = s.resolve_stream("yt:abc12345678").unwrap();
+            assert_eq!(stream.url, "https://stream.example/a");
+            let runs = runs(&log);
+            assert_eq!(runs.len(), 2, "{runs:?}");
+            assert!(runs[0].contains("--cookies "), "{runs:?}");
+            assert!(!runs[1].contains("--cookies"), "{runs:?}");
+        }
+
+        #[test]
+        fn a_rate_limited_youtube_music_search_falls_back_to_the_yt_dlp_search() {
+            let (script, log) = stand_in("search-limited", false);
+            let (url, _) = testserver::once(429, "{}");
+            let s = YtDlpSource::new(&script)
+                .with_gate(cooling())
+                .without_direct_streams()
+                .with_music_endpoint(&url);
+            assert_eq!(s.search("neon", SearchFilter::Videos).unwrap().len(), 1);
+            assert_eq!(runs(&log).len(), 1);
+        }
+
+        #[test]
+        fn a_video_no_client_can_play_is_not_handed_to_yt_dlp() {
+            let country = r#"{"playabilityStatus":{"status":"UNPLAYABLE","reason":"The uploader has not made this video available in your country"}}"#;
+            let (script, log) = stand_in("country", false);
+            let (url, _) = testserver::many(&[(200, country); 12]);
+            assert!(matches!(
+                with_player(&script, &url).resolve_stream("yt:abc12345678"),
+                Err(SourceError::Unavailable(_))
+            ));
+            assert_eq!(runs(&log), Vec::<String>::new());
+        }
+    }
+
     // A shell script stands in for yt-dlp (`#!/bin/sh`). Not on Android: there is no `/bin/sh`, and the phone app never
     // runs yt-dlp.
     #[cfg(all(unix, not(target_os = "android")))]
@@ -2716,24 +2981,27 @@ esac"#,
         }
 
         #[test]
-        fn a_rate_limited_or_unreachable_player_endpoint_does_not_start_yt_dlp() {
+        fn a_rate_limited_or_unreachable_player_endpoint_still_lets_yt_dlp_resolve_it() {
             use crate::ytmusic::testserver;
             let (script, log) = fake("player-limited", &canned());
             let (url, _) = testserver::once(429, "{}");
             let s = with_player(&script, &url);
             assert_eq!(
-                s.resolve_stream("yt:abc12345678"),
-                Err(SourceError::RateLimited)
+                s.resolve_stream("yt:abc12345678").unwrap().url,
+                "https://stream.example/a"
             );
             let gone = {
                 let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
                 format!("http://{}/", l.local_addr().unwrap())
             };
             assert_eq!(
-                with_player(&script, &gone).resolve_stream("yt:abc12345678"),
-                Err(SourceError::Offline)
+                with_player(&script, &gone)
+                    .resolve_stream("yt:abc12345678")
+                    .unwrap()
+                    .url,
+                "https://stream.example/a"
             );
-            assert_eq!(runs_logged(&log), 0, "yt-dlp was started");
+            assert_eq!(runs_logged(&log), 2, "yt-dlp resolved both");
         }
 
         #[test]
@@ -2840,12 +3108,13 @@ esac"#,
         }
 
         #[test]
-        fn a_radio_that_gives_nothing_usable_falls_back_to_yt_dlp_and_a_rate_limit_does_not() {
+        fn a_radio_that_gives_nothing_usable_or_is_rate_limited_falls_back_to_yt_dlp() {
             use crate::ytmusic::testserver;
             for (name, status, body) in [
                 ("garbage", 200, "<html>"),
                 ("empty", 200, "{}"),
                 ("refused", 500, "{}"),
+                ("limited", 429, "{}"),
             ] {
                 let (script, log) = fake(&format!("radio-{name}"), &canned());
                 let (url, _) = testserver::once(status, body);
@@ -2857,15 +3126,6 @@ esac"#,
                 assert_eq!(found[0].title, "Paper Planes", "{name}: yt-dlp's mix");
                 assert_eq!(runs_logged(&log), 1, "{name}");
             }
-            let (script, log) = fake("radio-limited", &canned());
-            let (url, _) = testserver::once(429, "{}");
-            assert_eq!(
-                quick(&script)
-                    .with_next_endpoint(url)
-                    .related("yt:abc12345678", 5),
-                Err(SourceError::RateLimited)
-            );
-            assert_eq!(runs_logged(&log), 0, "yt-dlp was started");
         }
 
         #[test]

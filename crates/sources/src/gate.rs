@@ -154,6 +154,13 @@ pub(crate) fn escalate(base: Duration, max: Duration, strikes: u32) -> Duration 
 /// client or network altogether: from then on the gate behaves as after a rate limit.
 const FORBIDDEN_LIMIT: u32 = 3;
 
+/// The time from `now` until `until`, when that is still ahead.
+fn left(until: Option<Instant>, now: Instant) -> Option<Duration> {
+    until
+        .and_then(|t| t.checked_duration_since(now))
+        .filter(|d| !d.is_zero())
+}
+
 /// How one gated run ended, as far as the pacing cares.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Outcome {
@@ -185,7 +192,11 @@ struct State {
     attempts: VecDeque<(Instant, bool)>,
     refused: VecDeque<Instant>,
     background_until: Option<Instant>,
+    /// Set by a rate limit answered to a yt-dlp run: every request waits.
     cooldown_until: Option<Instant>,
+    /// Set by a rate limit answered to a direct request (`YouTube`'s own endpoints): only direct requests wait. yt-dlp
+    /// asks other clients from other code paths, so it is the next option, and it keeps its turn until it is limited too.
+    direct_until: Option<Instant>,
     /// Rate limits in a row, with no successful run between them. Sets how long the next cooldown is.
     strikes: u32,
     /// Refused requests (403) in a row, with no successful run between them.
@@ -210,12 +221,18 @@ impl State {
         }
     }
 
-    /// Time left on the cooldown, if one is on.
+    /// Time left on the cooldown that holds back a direct request, if one is on.
     fn cooling(&self, now: Instant) -> Option<Duration> {
-        self.cooldown_until
-            .max(pyxee_net::media_until())
-            .and_then(|t| t.checked_duration_since(now))
-            .filter(|d| !d.is_zero())
+        left(self.cooling_runs_until().max(self.direct_until), now)
+    }
+
+    /// Time left on the cooldown that holds back a yt-dlp run, if one is on.
+    fn cooling_runs(&self, now: Instant) -> Option<Duration> {
+        left(self.cooling_runs_until(), now)
+    }
+
+    fn cooling_runs_until(&self) -> Option<Instant> {
+        self.cooldown_until.max(pyxee_net::media_until())
     }
 
     /// How long the caller that owns the slot must still wait before it may start, given the gap that applies to it.
@@ -418,11 +435,13 @@ impl Gate {
             Err(_) => Outcome::Failed,
         };
         let mut st = self.lock();
-        // Not a yt-dlp run: the gap after the last one is not its to move.
-        let last_end = st.last_end;
+        // Not a yt-dlp run: the gap after the last one is not its to move, nor is the cooldown that holds back runs.
+        let (last_end, runs_until) = (st.last_end, st.cooldown_until);
         if let Some(pause) = st.finished(Instant::now(), self.cfg, outcome) {
+            st.direct_until = st.direct_until.max(st.cooldown_until);
+            st.cooldown_until = runs_until;
             log::warn!(
-                "{what} was rate limited ({} in a row): new requests are refused for {pause:?}",
+                "{what} was rate limited ({} in a row): direct requests are refused for {pause:?}; yt-dlp may still be tried",
                 st.strikes
             );
         }
@@ -485,7 +504,8 @@ impl Gate {
         let until = Instant::now()
             + Duration::from_secs(seconds.min(86_400))
             + Duration::from_millis(u64::from(jitter) + 1);
-        st.cooldown_until = Some(st.cooldown_until.map_or(until, |old| old.max(until)));
+        // A `Retry-After` from `YouTube`'s own endpoint: it holds back direct requests (see `direct_until`).
+        st.direct_until = Some(st.direct_until.map_or(until, |old| old.max(until)));
     }
 
     pub(crate) fn pause_background(&self, wait: Duration) {
@@ -506,6 +526,7 @@ impl Gate {
         );
         if let Some(until) = st
             .cooldown_until
+            .max(st.direct_until)
             .max(st.background_until)
             .max(pyxee_net::media_until())
             .filter(|t| *t > now)
@@ -521,7 +542,7 @@ impl Gate {
     fn enter(&self, what: &str) -> Result<Permit<'_>, SourceError> {
         let queued_at = Instant::now();
         let mut st = self.lock();
-        if let Some(left) = st.cooling(queued_at) {
+        if let Some(left) = st.cooling_runs(queued_at) {
             return Err(Self::refuse(what, left));
         }
         let mut ahead = 0;
@@ -548,7 +569,7 @@ impl Gate {
         }
         // We own the slot. A rate limit may have been answered while we waited: do not start
         // another run into it, pass the slot on (the next waiter is refused the same way).
-        if let Some(left) = st.cooling(Instant::now()) {
+        if let Some(left) = st.cooling_runs(Instant::now()) {
             self.release(st);
             return Err(Self::refuse(what, left));
         }
@@ -622,7 +643,8 @@ mod tests {
     }
 
     #[test]
-    fn a_rate_limit_answered_to_a_direct_request_starts_a_cooldown_that_refuses_both_kinds() {
+    fn a_rate_limit_answered_to_a_direct_request_holds_back_direct_requests_and_leaves_yt_dlp_its_turn()
+     {
         let g = Gate::new(cfg(0, 60_000));
         assert_eq!(
             g.direct("d", || Err::<u8, _>(SourceError::RateLimited)),
@@ -634,8 +656,17 @@ mod tests {
             Ok(1u8)
         };
         assert_eq!(g.direct("d", count), Err(SourceError::RateLimited));
+        assert_eq!(ran.load(Ordering::SeqCst), 0, "no direct request was made");
+        // yt-dlp is the next option: it still gets its turn.
+        assert_eq!(g.run("r", count), Ok(1));
+        assert_eq!(ran.load(Ordering::SeqCst), 1);
+        // Once yt-dlp is limited as well, everything waits.
+        assert_eq!(
+            g.run("r", || Err::<u8, _>(SourceError::RateLimited)),
+            Err(SourceError::RateLimited)
+        );
         assert_eq!(g.run("r", count), Err(SourceError::RateLimited));
-        assert_eq!(ran.load(Ordering::SeqCst), 0, "nothing was started");
+        assert_eq!(ran.load(Ordering::SeqCst), 1, "nothing more was started");
     }
 
     fn with_budget(budget: u32) -> GateConfig {
