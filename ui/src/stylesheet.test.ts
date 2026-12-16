@@ -25,4 +25,22 @@ describe('the stylesheet', () => {
     expect(css).toMatch(/@layer components \{/);
     expect(css.split('\n').length).toBeGreaterThan(5000);
   });
+
+  it('keeps every keyboard focus ring visible in high-contrast mode', () => {
+    // Windows high-contrast mode drops box-shadows. A focus ring drawn only with one, after `outline: none`, vanishes
+    // there unless a `forced-colors` rule gives that element an outline back.
+    const css = readStylesheet().replace(/\/\*[\s\S]*?\*\//g, '');
+    const forced = [...css.matchAll(/@media \(forced-colors: active\) \{([\s\S]*?)\n\}/g)].map((m) => m[1]).join('\n');
+    const bodies = new Map<string, string>();
+    for (const [, selectors, body] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      for (const selector of selectors!.split(',').map((s) => s.trim())) {
+        if (selector.includes(':focus-visible')) bodies.set(selector, (bodies.get(selector) ?? '') + body);
+      }
+    }
+    const lost = [...bodies]
+      .filter(([, body]) => /outline:\s*none/.test(body) && /box-shadow:[^;]*var\(--accent\)/.test(body))
+      .map(([selector]) => selector)
+      .filter((selector) => !forced.includes(selector));
+    expect(lost).toEqual([]);
+  });
 });

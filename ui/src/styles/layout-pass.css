@@ -203,9 +203,12 @@
 .ctx-item:hover,
 .ctx-item:focus-visible {
   background: var(--hover);
-  outline: none;
 }
+/* The ring is the box-shadow. The transparent outline is there for Windows high-contrast mode, which drops box-shadows
+   and draws outlines in the system colour, so keyboard focus stays visible there. */
 .ctx-item:focus-visible {
+  outline: 2px solid transparent;
+  outline-offset: -2px;
   box-shadow: inset 0 0 0 2px var(--accent);
 }
 .ctx-item[data-danger] {
