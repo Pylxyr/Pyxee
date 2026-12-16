@@ -1795,6 +1795,7 @@ fn prepare(
     if permission.as_ref().is_some_and(|allow| !allow()) {
         return Err(Failure::Offline);
     }
+    let cached = cache.lock().is_ok_and(|c| c.contains_key(key));
     let stream = resolve_cached(source, cache, key, false).map_err(|e| failure_from_source(&e))?;
     match build(&stream, stream.meta.loudness_db) {
         Ok(opened) => {
@@ -1808,8 +1809,19 @@ fn prepare(
         Err(AudioError::UrlExpired(code)) => {
             // The server refused this URL (stale, or refused for these headers): drop it and
             // resolve again, once.
-            log::warn!("{key}: the server refused the stream URL (HTTP {code}); resolving again");
             forget(cache, key);
+            // An address asked for a moment ago is not stale. YouTube refuses fresh addresses like this when it has
+            // limited the visitor id they were asked for: it serves the first part of each song, then nothing (HTTP
+            // 403), and the id is kept between runs, so every song stops after a few seconds. A new id ends it.
+            if cached {
+                log::warn!("{key}: the server refused the stream URL (HTTP {code}); resolving again");
+            } else {
+                log::warn!(
+                    "{key}: the server refused a stream URL just resolved (HTTP {code}); renewing the visitor id and \
+                     resolving again"
+                );
+                pyxee_sources::innertube::forget_visitor_data();
+            }
             if permission.as_ref().is_some_and(|allow| !allow()) {
                 return Err(Failure::Offline);
             }
