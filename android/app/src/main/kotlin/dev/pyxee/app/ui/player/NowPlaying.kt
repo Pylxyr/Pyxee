@@ -373,7 +373,7 @@ fun NowPlaying(
           AnimatedContent(track.title, transitionSpec = { fadeIn(Pyxee.Motion.fade()) togetherWith fadeOut(Pyxee.Motion.fade()) }, label = "title") { t ->
             Text(
               t,
-              style = Pyxee.Type.screen.copy(fontSize = 36.sp, lineHeight = 40.sp, shadow = Shadow(Color.Black.copy(alpha = 0.5f), blurRadius = 28f)),
+              style = Pyxee.Type.poster.copy(fontSize = 36.sp, lineHeight = 40.sp, shadow = Shadow(Color.Black.copy(alpha = 0.5f), blurRadius = 28f)),
               color = room.text,
               maxLines = 1,
               modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 2500),

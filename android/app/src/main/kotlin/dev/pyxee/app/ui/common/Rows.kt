@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -35,6 +36,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -119,11 +121,24 @@ fun RoundIcon(icon: ImageVector, label: String, onClick: () -> Unit, modifier: M
   }
 }
 
+/** A screen's head: a quiet line over the title (the date, what a page is), the title, its actions at the end. */
+@Composable
+fun ScreenHeader(title: String, eyebrow: String? = null, actions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {}) {
+  val room = Pyxee.room
+  Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Column(Modifier.weight(1f)) {
+      if (eyebrow != null) Text(eyebrow, style = Pyxee.Type.eyebrow, color = room.accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+      Text(title, style = Pyxee.Type.screen, color = room.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
+    }
+    actions()
+  }
+}
+
 /** A shelf's title, with an optional action at its end. */
 @Composable
 fun SectionTitle(text: String, modifier: Modifier = Modifier, action: (@Composable () -> Unit)? = null) {
-  Row(modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 20.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-    Text(text, style = Pyxee.Type.section, color = Pyxee.room.text, modifier = Modifier.weight(1f))
+  Row(modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 20.dp, end = 8.dp, top = 18.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    Text(text, style = Pyxee.Type.section, color = Pyxee.room.text, modifier = Modifier.weight(1f).semantics { heading() })
     action?.invoke()
   }
 }

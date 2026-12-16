@@ -45,12 +45,16 @@ object Pyxee {
     )
 
   object Type {
-    /** A screen's title: Home, Library, an artist's name. */
-    val screen = TextStyle(fontFamily = Display, fontWeight = FontWeight.Black, fontSize = 40.sp, lineHeight = 42.sp, letterSpacing = (-0.02).em)
+    /** A screen's title: Home, Library, an artist's name. Plain and compact: the covers carry the screen, not it. */
+    val screen = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 28.sp, lineHeight = 34.sp, letterSpacing = (-0.015).em)
+    /** The line over a screen's title: the part of the day, what a page is. */
+    val eyebrow = TextStyle(fontWeight = FontWeight.Medium, fontSize = 13.sp, lineHeight = 16.sp, letterSpacing = 0.02.em)
+    /** The large condensed face Now Playing's looks set a song in. */
+    val poster = TextStyle(fontFamily = Display, fontWeight = FontWeight.Black, fontSize = 40.sp, lineHeight = 42.sp, letterSpacing = (-0.02).em)
     /** The song in Now Playing. */
     val song = TextStyle(fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 28.sp, lineHeight = 32.sp, letterSpacing = (-0.01).em)
     /** A shelf's title. */
-    val section = TextStyle(fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 22.sp, lineHeight = 26.sp)
+    val section = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 18.sp, lineHeight = 24.sp, letterSpacing = (-0.005).em)
     val title = TextStyle(fontWeight = FontWeight.Medium, fontSize = 15.sp, lineHeight = 20.sp)
     val body = TextStyle(fontWeight = FontWeight.Normal, fontSize = 14.sp, lineHeight = 19.sp)
     val small = TextStyle(fontWeight = FontWeight.Normal, fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.01.em)
@@ -61,10 +65,12 @@ object Pyxee {
   }
 
   object Shape {
-    val surface = RoundedCornerShape(28.dp)
-    val card = RoundedCornerShape(20.dp)
-    val cover = RoundedCornerShape(14.dp)
-    val coverSmall = RoundedCornerShape(10.dp)
+    val surface = RoundedCornerShape(22.dp)
+    val card = RoundedCornerShape(12.dp)
+    val cover = RoundedCornerShape(10.dp)
+    val coverSmall = RoundedCornerShape(6.dp)
+    /** The dock's top edge. */
+    val dock = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
     val pill = RoundedCornerShape(percent = 50)
   }
 
