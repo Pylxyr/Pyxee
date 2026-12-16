@@ -393,6 +393,38 @@ fn on_a_metered_connection_the_next_song_waits_until_ahead_is_allowed() {
 }
 
 #[test]
+fn the_next_song_the_player_is_waiting_for_is_resolved_in_the_foreground() {
+    let priorities = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&priorities);
+    let mut r = Rig::new(TestSource {
+        related: Vec::new(),
+        resolve: Box::new(move |k| {
+            seen.lock()
+                .unwrap()
+                .push(pyxee_sources::gate::in_background());
+            LocalSource.resolve_stream(k)
+        }),
+    });
+    // Metered: nothing is opened ahead, so the second song is asked for when the first ends and the player waits.
+    let fetch_ahead = pyxee_shell::fetch_ahead::FetchAhead::new();
+    fetch_ahead.set_metered(true);
+    r.engine.set_fetch_ahead(fetch_ahead);
+    r.cmd(Command::SetAutoplay(false));
+    r.cmd(Command::PlayTracks {
+        tracks: vec![file_track("a_44k.wav"), file_track("b_48k.wav")],
+        start: 0,
+    });
+    let ids = r.entry_ids();
+    assert!(r.run_until(10, |r| r.snapshot().audible.map(|i| i.0) == Some(ids[1])));
+    let priorities = priorities.lock().unwrap();
+    assert!(priorities.len() >= 2, "{priorities:?}");
+    assert!(
+        priorities.iter().all(|background| !background),
+        "a song the player waits for went to the back of the line: {priorities:?}"
+    );
+}
+
+#[test]
 fn metered_playback_advances_without_a_manual_skip() {
     let mut r = Rig::new(LocalSource);
     r.engine
@@ -1912,6 +1944,13 @@ fn a_server_that_ignores_range_requests_fails_the_song_cleanly() {
 // ---- every failure has one clear meaning: transient (stay on the song) or permanent (skip) ------
 
 #[test]
+fn a_refused_request_says_it_was_refused_not_that_requests_are_limited() {
+    use crate::engine::{failure_from_source, skip_reason};
+    let why = skip_reason(&failure_from_source(&SourceError::Forbidden));
+    assert!(why.contains("refused") && why.contains("HTTP 403"), "{why}");
+}
+
+#[test]
 fn source_and_stream_errors_map_to_transient_or_permanent_failures() {
     use crate::engine::{failure_from_audio, failure_from_source, skip_reason};
     use pyxee_audio::AudioError;
@@ -1940,6 +1979,10 @@ fn source_and_stream_errors_map_to_transient_or_permanent_failures() {
         (
             "unavailable",
             failure_from_source(&SourceError::Unavailable("gone".into())),
+        ),
+        (
+            "request refused",
+            failure_from_source(&SourceError::Forbidden),
         ),
         (
             "URL refused",

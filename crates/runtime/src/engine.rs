@@ -184,8 +184,11 @@ impl Measure {
 pub fn failure_from_source(e: &SourceError) -> Failure {
     match e {
         SourceError::Offline => Failure::Offline,
-        // A refused request is as temporary as a rate limit: stay on the song, offer Try again.
-        SourceError::RateLimited | SourceError::Forbidden => Failure::RateLimited,
+        SourceError::RateLimited => Failure::RateLimited,
+        // Refused (HTTP 403) after every option was tried: said as what it is, like a refused stream address. Refusals
+        // in a row hold back yt-dlp in the gate, and what it refuses then is a rate limit: the queue is not skipped
+        // through.
+        SourceError::Forbidden => Failure::Expired(Some(403)),
         SourceError::Unavailable(_) => Failure::Unavailable,
         SourceError::ToolMissing(_) | SourceError::Parse(_) | SourceError::ToolBroken(_) => {
             Failure::Tool(e.to_string())
@@ -878,6 +881,8 @@ impl Engine {
     }
 
     fn spawn_prepare(&self, id: EntryId, key: String, start_ms: u64, purpose: Purpose) {
+        // The next song waits behind searches and the song being played, unless the player is waiting for it now.
+        let background = purpose == Purpose::Prefetch && !self.prefetch_due;
         let disk = self.audio_cache.clone();
         let permission: Option<TransferGuard> = if purpose == Purpose::Prefetch {
             self.prefetch_revision.map(|revision| {
@@ -921,7 +926,6 @@ impl Engine {
             let on_quality = move |label: String| {
                 let _ = quality_tx.send(Work::Quality { id, label });
             };
-            // The next song's address is not needed yet: let searches and the song being played go first.
             let permitted = permission.clone();
             let run = || {
                 if permission.as_ref().is_some_and(|allow| !allow()) {
@@ -966,7 +970,7 @@ impl Engine {
                     run,
                 )
             };
-            let result = if purpose == Purpose::Prefetch {
+            let result = if background {
                 pyxee_sources::gate::background(run)
             } else {
                 run()

@@ -143,6 +143,12 @@ fn current_priority() -> Priority {
     CURRENT.with(std::cell::Cell::get)
 }
 
+/// Whether gated work started on this thread now waits as background work (inside [`background`]).
+#[must_use]
+pub fn in_background() -> bool {
+    current_priority() == Priority::Background
+}
+
 /// How long to stay quiet after the `strikes`-th rate limit in a row (0 for the first): `base`, then twice that, and so
 /// on, never more than `max` (and never less than `base`). Shared with the search suggestions' own back-off.
 pub(crate) fn escalate(base: Duration, max: Duration, strikes: u32) -> Duration {
