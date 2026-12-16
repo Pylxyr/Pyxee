@@ -92,8 +92,8 @@ private enum class Sheet {
 }
 
 /**
- * The dock and Now Playing, one surface. Collapsed, it is a capsule above the gesture bar: the song on top, the three
- * destinations under it. Dragged or tapped, the song's part grows to fill the screen and becomes Now Playing while the
+ * The dock and Now Playing, one surface. Collapsed, it is a sheet along the bottom edge, the gesture bar on it: the
+ * song on top, the three destinations under it. Its bottom corners lie below the screen, so only the top ones show. Dragged or tapped, the song's part grows to fill the screen and becomes Now Playing while the
  * destinations sink away. Back (with the predictive gesture: the page follows the finger) brings it down again.
  *
  * Positions are read in the layout and draw phases only, so the drag moves frames, not compositions.
@@ -162,20 +162,20 @@ fun PlayerLayer(state: PlayerStateDto?, navigation: Navigation, openAtStart: Boo
     )
 
     // Nothing playing: the destinations' capsule stands alone.
+    val corner = with(density) { 24.dp.toPx() }
     if (entry == null) {
       NavCapsule(
         navigation = navigation,
         alone = true,
         modifier =
           Modifier.layout { m, c ->
-            val p = m.measure(Constraints.fixed((width - 2 * margin).roundToInt(), navH.roundToInt()))
+            val p = m.measure(Constraints.fixed((width - 2 * margin).roundToInt(), (navH + bottomInset + margin + corner).roundToInt()))
             layout(c.maxWidth, c.maxHeight) { p.placeRelative(margin.roundToInt(), (dockBottom - navH).roundToInt()) }
           },
       )
     }
 
     if (entry != null) {
-      val corner = with(density) { 26.dp.toPx() }
       val thumb = with(density) { 48.dp.toPx() }
       val thumbLeft = with(density) { 10.dp.toPx() }
       val thumbTop = (miniH - thumb) / 2
@@ -185,8 +185,8 @@ fun PlayerLayer(state: PlayerStateDto?, navigation: Navigation, openAtStart: Boo
             val p = progress()
             val left = lerp(margin, 0f, p)
             val top = lerp(collapsedTop, 0f, p)
-            // Collapsed, the surface reaches under the destinations (one capsule); they are drawn over it.
-            val bottom = lerp(dockBottom, full, p)
+            // Collapsed, the surface reaches under the destinations and past the screen's edge (its bottom corners hidden).
+            val bottom = lerp(full + corner, full, p)
             val placeable = m.measure(Constraints.fixed((width - 2 * left).roundToInt(), (bottom - top).roundToInt()))
             layout(c.maxWidth, c.maxHeight) { placeable.placeRelative(left.roundToInt(), top.roundToInt()) }
           }
@@ -347,12 +347,12 @@ private fun Mini(
   }
 }
 
-/** Home, Search and Library: icon over label; the one in front sits on a pill of the accent. */
+/** Home, Search and Library: icon over label; the one in front in the accent, its label in full colour and heavier. */
 @Composable
 private fun NavCapsule(navigation: Navigation, alone: Boolean, modifier: Modifier) {
   val room = Pyxee.room
   val backdrop = LocalBackdrop.current
-  val corner = with(LocalDensity.current) { 26.dp.toPx() }
+  val corner = with(LocalDensity.current) { 24.dp.toPx() }
   Box(modifier) {
     if (alone) Glass(backdrop, corner = { corner }, tint = room.surface, modifier = Modifier.matchParentSize())
     NavRow(navigation)
@@ -363,7 +363,7 @@ private fun NavCapsule(navigation: Navigation, alone: Boolean, modifier: Modifie
 private fun NavRow(navigation: Navigation) {
   val room = Pyxee.room
   Row(
-    Modifier.fillMaxSize()
+    Modifier.fillMaxWidth().height(Dock.nav)
       .padding(horizontal = 8.dp),
     horizontalArrangement = Arrangement.SpaceEvenly,
     verticalAlignment = Alignment.CenterVertically,
@@ -386,23 +386,14 @@ private fun NavRow(navigation: Navigation) {
           .padding(vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
       ) {
-        Box(
-          Modifier.size(width = 56.dp, height = 30.dp).drawBehind {
-            if (fill > 0f) {
-              val w = size.width * (0.55f + 0.45f * fill)
-              drawRoundRect(
-                room.accent.copy(alpha = fill),
-                topLeft = Offset((size.width - w) / 2, 0f),
-                size = androidx.compose.ui.geometry.Size(w, size.height),
-                cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2),
-              )
-            }
-          },
-          contentAlignment = Alignment.Center,
-        ) {
-          Icon(icon, null, Modifier.size(22.dp), tint = lerp(room.textDim, room.onAccent, fill))
+        Box(Modifier.size(width = 56.dp, height = 28.dp), contentAlignment = Alignment.Center) {
+          Icon(icon, null, Modifier.size(24.dp), tint = lerp(room.textDim, room.accent, fill))
         }
-        Text(label, style = Pyxee.Type.label, color = lerp(room.textDim, room.text, fill), modifier = Modifier.padding(top = 3.dp))
+        Text(
+          label,
+          style = Pyxee.Type.label.copy(fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.Medium),
+          color = lerp(room.textDim, room.text, fill),
+        )
       }
     }
   }

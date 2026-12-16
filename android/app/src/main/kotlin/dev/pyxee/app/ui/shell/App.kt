@@ -69,11 +69,14 @@ import dev.pyxee.engine.Engine
 /** How far the dock reaches up from the bottom of the screen: lists end this far up, so their last row clears it. */
 val LocalDockClearance = staticCompositionLocalOf { 0.dp }
 
-/** The dock's sizes (the mini player sits on top of the destinations, one capsule). */
+/**
+ * The dock's sizes: one sheet across the bottom of the screen, its top corners rounded, the song over the destinations.
+ * [margin] is the room left at its sides (none: the sheet is the bottom edge of the app, the gesture bar on it).
+ */
 object Dock {
-  val nav = 64.dp
-  val mini = 68.dp
-  val margin = 10.dp
+  val nav = 60.dp
+  val mini = 64.dp
+  val margin = 0.dp
 }
 
 /**

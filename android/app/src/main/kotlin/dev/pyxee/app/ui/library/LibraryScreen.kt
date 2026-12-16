@@ -43,6 +43,7 @@ import dev.pyxee.app.ui.common.LocalEngine
 import dev.pyxee.app.ui.common.quietly
 import dev.pyxee.app.ui.common.Pill
 import dev.pyxee.app.ui.common.SectionTitle
+import dev.pyxee.app.ui.common.ScreenHeader
 import dev.pyxee.app.ui.common.press
 import dev.pyxee.app.ui.common.screenPadding
 import dev.pyxee.app.ui.shell.SettingsRoute
@@ -57,7 +58,7 @@ import dev.pyxee.app.ui.theme.Pyxee
 import kotlinx.coroutines.launch
 
 /**
- * Library: liked songs and history as two large tiles, the listener's playlists, then the albums and playlists of
+ * Library: one list. Liked songs and history first, the listener's playlists under them, then the albums and playlists of
  * YouTube Music they saved. All of it from the library on the phone: no network.
  */
 @Composable
@@ -77,16 +78,17 @@ fun LibraryScreen() {
 
   LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = screenPadding(top = 12.dp)) {
     item(key = "title") {
-      Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("Library", style = Pyxee.Type.screen, color = room.text, modifier = Modifier.weight(1f).padding(horizontal = 20.dp, vertical = 8.dp))
-        RoundIcon(Icons.Settings, "Settings", onClick = { navigation.open(SettingsRoute) }, modifier = Modifier.padding(end = 8.dp))
+      ScreenHeader("Library") {
+        RoundIcon(Icons.Settings, "Settings", onClick = { navigation.open(SettingsRoute) }, tint = room.textDim)
       }
     }
-    item(key = "tiles") {
-      Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Tile(Icons.HeartFilled, "Liked songs", "${snapshot?.likedKeys?.size ?: 0} songs", strong = true, modifier = Modifier.weight(1f)) { navigation.open(LikedRoute) }
-        Tile(Icons.Clock, "History", "${snapshot?.historyCount ?: 0} plays", modifier = Modifier.weight(1f)) { navigation.open(HistoryRoute) }
-      }
+    item(key = "liked") {
+      val n = snapshot?.likedKeys?.size ?: 0
+      Entry(Icons.HeartFilled, "Liked songs", if (n == 1) "1 song" else "$n songs", strong = true) { navigation.open(LikedRoute) }
+    }
+    item(key = "history") {
+      val n = snapshot?.historyCount ?: 0
+      Entry(Icons.Clock, "History", if (n == 1L) "1 play" else "$n plays") { navigation.open(HistoryRoute) }
     }
     item(key = "playlists:title") { SectionTitle("Playlists") { Pill("New", onClick = { naming = true }, icon = Icons.Plus) } }
     if (all.size >= 6 || query.isNotEmpty()) item(key = "playlists:filter") {
@@ -123,23 +125,21 @@ fun LibraryScreen() {
   if (naming) NewPlaylist(onDismiss = { naming = false })
 }
 
-/** A large tile: liked songs in the accent's gradient, history quieter. */
+/** A row of the library's own: a square of colour with its icon where a cover would be, the name, how many. */
 @Composable
-private fun Tile(icon: ImageVector, title: String, subtitle: String, modifier: Modifier = Modifier, strong: Boolean = false, onClick: () -> Unit) {
+private fun Entry(icon: ImageVector, title: String, subtitle: String, strong: Boolean = false, onClick: () -> Unit) {
   val room = Pyxee.room
-  val fg = if (strong) room.onAccent else room.text
-  Box(
-    modifier
-      .height(132.dp)
-      .clip(Pyxee.Shape.surface)
-      .background(if (strong) Brush.linearGradient(listOf(room.accent, room.glow)) else Brush.linearGradient(listOf(room.raised, room.surface)))
-      .press(pressed = 0.96f, onClick = onClick)
-      .padding(18.dp)
-  ) {
-    Icon(icon, null, Modifier.size(28.dp).align(Alignment.TopStart), tint = fg)
-    Column(Modifier.align(Alignment.BottomStart)) {
-      Text(title, style = Pyxee.Type.section, color = fg)
-      Text(subtitle, style = Pyxee.Type.small, color = fg.copy(alpha = 0.8f))
+  Row(Modifier.fillMaxWidth().press(pressed = 0.98f, onClick = onClick).padding(horizontal = 20.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+    Box(
+      Modifier.size(56.dp).clip(Pyxee.Shape.coverSmall)
+        .background(if (strong) Brush.linearGradient(listOf(room.accent, room.glow)) else Brush.linearGradient(listOf(room.raised, room.surface))),
+      contentAlignment = Alignment.Center,
+    ) {
+      Icon(icon, null, Modifier.size(24.dp), tint = if (strong) room.onAccent else room.text)
+    }
+    Column(Modifier.weight(1f).padding(start = 14.dp)) {
+      Text(title, style = Pyxee.Type.title, color = room.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+      Text(subtitle, style = Pyxee.Type.small, color = room.textDim)
     }
   }
 }
