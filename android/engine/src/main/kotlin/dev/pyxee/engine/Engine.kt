@@ -172,14 +172,34 @@ class Engine(
     _events.tryEmit(event)
   }
 
+  /**
+   * Reads one event the engine wrote and applies it. One that cannot be read (a key this app does not know, a malformed
+   * answer) is logged and dropped: the thread that reads events must not end, or the app stops hearing from the engine.
+   */
+  private fun receive(text: String) {
+    try {
+      parseEvent(text)?.let(::apply)
+    } catch (e: Exception) {
+      Log.w("pyxee", "an event could not be read and was dropped: ${e.message}")
+    }
+  }
+
   /** Starts the thread that reads events. Once; later calls do nothing. */
   fun startReading() {
     if (!reading.compareAndSet(false, true)) return
     Thread(
         {
           while (true) {
-            val json = bridge.nextEvent(IDLE_WAIT_MS) ?: continue
-            parseEvent(json)?.let(::apply)
+            val text =
+              try {
+                bridge.nextEvent(IDLE_WAIT_MS)
+              } catch (e: RuntimeException) {
+                // The engine failed while waiting (a panic becomes a RuntimeException): wait a little, then ask again.
+                Log.w("pyxee", "waiting for an event failed: ${e.message}")
+                Thread.sleep(RETRY_WAIT_MS)
+                null
+              } ?: continue
+            receive(text)
           }
         },
         "pyxee-events",
@@ -435,6 +455,9 @@ class Engine(
   companion object {
     /** A minute: the reader re-checks this often when the engine is silent. */
     const val IDLE_WAIT_MS = 60_000
+
+    /** How long the event thread waits after asking for an event failed. */
+    const val RETRY_WAIT_MS = 1_000L
 
     /** See [positionsOffAfterMs]. */
     const val POSITIONS_OFF_AFTER_MS = 2_000L

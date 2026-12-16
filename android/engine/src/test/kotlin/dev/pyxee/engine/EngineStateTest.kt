@@ -32,6 +32,30 @@ class EngineStateTest {
     )
 
   @Test
+  fun theEventThreadOutlivesEventsItCannotRead() = runBlocking {
+    val events =
+      java.util.concurrent.LinkedBlockingQueue(
+        listOf(
+          "not json",
+          """{"event":"player-position","data":{"seq":1,"positionMs":10,"aKeyThisAppDoesNotKnow":1}}""",
+          """{"event":"player-position","data":{"seq":2,"positionMs":4321}}""",
+        )
+      )
+    val e =
+      Engine(
+        object : Bridge {
+          override fun call(method: String, argumentsJson: String) = """{"ok":null}"""
+
+          override fun nextEvent(timeoutMs: Int): String? =
+            events.poll(minOf(timeoutMs.toLong(), 50L), java.util.concurrent.TimeUnit.MILLISECONDS)
+        }
+      )
+    e.startReading()
+    withTimeout(5_000) { while (e.positionMs.value != 4321L) delay(10) }
+    assertEquals(4321L, e.positionMs.value)
+  }
+
+  @Test
   fun aStateThatArrivesLateIsDropped() {
     engine.apply(EngineEvent.State(state(5, 1000)))
     engine.apply(EngineEvent.State(state(4, 9000)))
