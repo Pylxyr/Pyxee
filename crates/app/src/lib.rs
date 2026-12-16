@@ -355,6 +355,8 @@ pub fn run() {
             // however the app ends. Writes nothing if `quit` or a close already saved exactly this.
             if let tauri::RunEvent::Exit = event {
                 app.state::<AppState>().save_session();
+                // A count of repeated lines still waiting for the next record is written now, or it is lost.
+                log::logger().flush();
             }
         });
 }

@@ -50,6 +50,12 @@ impl Repeats {
         self.run = 1;
         (swallowed, true)
     }
+
+    /// The repeats swallowed since the last count was reported, now reported: for when the log is flushed (the app may
+    /// end before anything else is logged). The run goes on, so more of the same line are still swallowed and counted.
+    pub fn take_swallowed(&mut self) -> u32 {
+        std::mem::take(&mut self.skipped)
+    }
 }
 
 /// Writes one record where developers look: standard error, and on Android logcat (standard error goes nowhere there),
@@ -194,17 +200,7 @@ impl Log for FileLogger {
             .repeats
             .lock()
             .map_or((0, true), |mut rep| rep.feed(&key));
-        if swallowed > 0 {
-            let note = format_line(
-                now_ms(),
-                Level::Info,
-                "pyxee::log",
-                &format!("the line above was repeated {swallowed} more times"),
-            );
-            if let Ok(mut f) = self.file.lock() {
-                let _ = f.write_all(note.as_bytes());
-            }
-        }
+        self.note_repeats(swallowed);
         if !write {
             return;
         }
@@ -219,8 +215,31 @@ impl Log for FileLogger {
     }
 
     fn flush(&self) {
+        let swallowed = self
+            .repeats
+            .lock()
+            .map_or(0, |mut rep| rep.take_swallowed());
+        self.note_repeats(swallowed);
         if let Ok(mut f) = self.file.lock() {
             let _ = f.flush();
+        }
+    }
+}
+
+impl FileLogger {
+    /// Writes how many repeats of the line above were swallowed, where that line went: the file, and the console when
+    /// records go there too.
+    fn note_repeats(&self, swallowed: u32) {
+        if swallowed == 0 {
+            return;
+        }
+        let message = format!("the line above was repeated {swallowed} more times");
+        let note = format_line(now_ms(), Level::Info, "pyxee::log", &message);
+        if self.to_stderr {
+            console(Level::Info, "pyxee::log", &message, &note);
+        }
+        if let Ok(mut f) = self.file.lock() {
+            let _ = f.write_all(note.as_bytes());
         }
     }
 }
@@ -397,6 +416,31 @@ mod tests {
         let text = fs::read_to_string(dir.join("p.log")).unwrap();
         assert!(text.contains("visible info") && text.contains("library problem"));
         assert!(!text.contains("too detailed") && !text.contains("library chatter"));
+    }
+
+    #[test]
+    fn a_count_of_repeats_is_written_when_the_log_is_flushed_before_anything_else_comes() {
+        let dir = temp("flush-repeats");
+        let l = FileLogger::open(&dir.join("p.log"), LevelFilter::Info, MAX_BYTES, false).unwrap();
+        for _ in 0..7 {
+            write(&l, Level::Warn, "pyxee_app::engine", "device lost");
+        }
+        l.flush();
+        let text = fs::read_to_string(dir.join("p.log")).unwrap();
+        assert_eq!(text.matches("device lost").count(), 2, "{text}");
+        assert!(
+            text.contains("the line above was repeated 5 more times"),
+            "{text}"
+        );
+        // The run goes on: what is swallowed after the flush is counted from there, not counted twice.
+        write(&l, Level::Warn, "pyxee_app::engine", "device lost");
+        write(&l, Level::Info, "pyxee_app::engine", "device back");
+        let text = fs::read_to_string(dir.join("p.log")).unwrap();
+        assert!(
+            text.contains("the line above was repeated 1 more times"),
+            "{text}"
+        );
+        assert_eq!(text.matches("device lost").count(), 2, "{text}");
     }
 
     #[test]
