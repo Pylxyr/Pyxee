@@ -417,3 +417,92 @@ fn flush_returns_at_once_while_the_producer_waits_for_a_chunk_that_never_arrives
         started.elapsed()
     );
 }
+
+/// Serves `body` at two addresses like `YouTube` does for a limited visitor id: `/limited` answers ranges that start in
+/// the first 256 KiB and refuses (HTTP 403) every later one; `/fresh` answers every range.
+fn serve_limited_and_fresh(body: Vec<u8>) -> (String, String) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut s) = stream else { continue };
+            let mut req = Vec::new();
+            let mut b = [0u8; 1];
+            while !req.ends_with(b"\r\n\r\n") {
+                if s.read(&mut b).unwrap_or(0) == 0 {
+                    break;
+                }
+                req.push(b[0]);
+            }
+            let text = String::from_utf8_lossy(&req).to_string();
+            let range = text
+                .lines()
+                .find_map(|l| {
+                    l.to_ascii_lowercase()
+                        .strip_prefix("range: bytes=")
+                        .map(str::to_string)
+                })
+                .unwrap_or_default();
+            let (a, b) = range.split_once('-').unwrap_or(("0", "0"));
+            let from: usize = a.trim().parse().unwrap_or(0);
+            let to: usize = b.trim().parse::<usize>().unwrap_or(0).min(body.len() - 1);
+            if text.starts_with("GET /limited") && from >= 256 * 1024 {
+                let _ = s.write_all(
+                    b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                );
+                continue;
+            }
+            let part = &body[from..=to];
+            let head = format!(
+                "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {from}-{to}/{}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len(),
+                part.len()
+            );
+            let _ = s.write_all(head.as_bytes());
+            let _ = s.write_all(part);
+        }
+    });
+    (
+        format!("http://{addr}/limited"),
+        format!("http://{addr}/fresh"),
+    )
+}
+
+#[test]
+fn an_address_refused_part_way_through_is_swapped_for_a_fresh_one_and_the_song_arrives_whole() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicU32, Ordering};
+    let body: Vec<u8> = (0..3_000_000u32).map(|i| (i % 251) as u8).collect();
+    let (limited, fresh) = serve_limited_and_fresh(body.clone());
+    let asked = Arc::new(AtomicU32::new(0));
+    let counter = Arc::clone(&asked);
+    let mut src = HttpRangeSource::open(&limited)
+        .unwrap()
+        .with_renewal(Arc::new(move || {
+            counter.fetch_add(1, Ordering::SeqCst);
+            Some((fresh.clone(), Vec::new()))
+        }));
+    let mut got = Vec::new();
+    src.read_to_end(&mut got)
+        .expect("the whole song is read without an error");
+    assert_eq!(got.len(), body.len());
+    assert!(got == body, "the bytes after the swap are the same file");
+    assert_eq!(
+        asked.load(Ordering::SeqCst),
+        1,
+        "one fresh address was enough"
+    );
+}
+
+#[test]
+fn without_a_fresh_address_a_refusal_part_way_through_still_ends_the_song_as_expired() {
+    let body: Vec<u8> = (0..3_000_000u32).map(|i| (i % 251) as u8).collect();
+    let (limited, _) = serve_limited_and_fresh(body);
+    let mut src = HttpRangeSource::open(&limited).unwrap();
+    let mut got = Vec::new();
+    let err = src
+        .read_to_end(&mut got)
+        .expect_err("the refusal must come through");
+    assert!(got.len() <= 256 * 1024, "{}", got.len());
+    assert!(err.to_string().contains("403"), "{err}");
+}

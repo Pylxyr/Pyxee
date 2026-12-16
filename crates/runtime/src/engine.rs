@@ -14,7 +14,9 @@ use pyxee_audio::analysis::TrackAnalysis;
 use pyxee_audio::decode::{LibavSource, SampleSource};
 use pyxee_audio::eq::EqControl;
 use pyxee_audio::gapless::{FailKind, PreparedTrack};
-use pyxee_audio::http::{BufferProbe, CompletionHook, HttpRangeSource, TransferGuard};
+use pyxee_audio::http::{
+    AddressRenewal, BufferProbe, CompletionHook, HttpRangeSource, TransferGuard,
+};
 use pyxee_audio::pipeline::{Consumer, Crossfade, PipeEvent, Pipeline, Volume};
 use pyxee_audio::tune::TuneControl;
 use pyxee_core::{Command, Effect, EngineEvent, EntryId, Failure, Heard, Track, TrackDetails};
@@ -945,6 +947,11 @@ impl Engine {
                     // A song opened to follow the one heard downloads only its start until that one is settled.
                     held: purpose == Purpose::Prefetch,
                     permission,
+                    renew: Some({
+                        let (source, cache, key) =
+                            (Arc::clone(&source), Arc::clone(&cache), key.clone());
+                        Arc::new(move || renew_address(&*source, &cache, &key)) as AddressRenewal
+                    }),
                 };
                 prepare(
                     &*source,
@@ -1586,6 +1593,7 @@ fn open_stream(
     keep: Option<&CompletionHook>,
     held: bool,
     permission: Option<&TransferGuard>,
+    renew: Option<&AddressRenewal>,
 ) -> Result<(Box<dyn SampleSource>, Option<BufferProbe>), AudioError> {
     let remote = s.url.starts_with("http");
     let mut probe = None;
@@ -1599,6 +1607,10 @@ fn open_stream(
                 held,
                 permission.cloned(),
             )?;
+            let http = match renew {
+                Some(r) => http.with_renewal(Arc::clone(r)),
+                None => http,
+            };
             probe = Some(http.probe());
             LibavSource::open(Box::new(http))
         } else {
@@ -1700,6 +1712,37 @@ struct PrepareJob<'a> {
     /// Open its download held back (see `BufferProbe::set_held`).
     held: bool,
     permission: Option<TransferGuard>,
+    /// A fresh address for the song when the server refuses its address part way through (see [`renew_address`]).
+    renew: Option<AddressRenewal>,
+}
+
+/// A fresh stream address for `key`, asked for while the song plays on from what has already arrived. A refused address
+/// that is not old yet means `YouTube` limited the visitor id it was asked with (it serves the start of each song, then
+/// HTTP 403): a new id ends that, so it is renewed first. An expired one only needs asking again.
+fn renew_address(
+    source: &dyn MusicSource,
+    cache: &UrlCache,
+    key: &str,
+) -> Option<(String, Vec<(String, String)>)> {
+    let young = cache.lock().ok().and_then(|c| {
+        c.get(key)
+            .map(|(s, at)| pyxee_sources::resolution::fresh(&s.url, at.elapsed()))
+    });
+    if young != Some(false) {
+        log::info!("{key}: a young stream address was refused; renewing the visitor id");
+        pyxee_sources::innertube::forget_visitor_data();
+    }
+    forget(cache, key);
+    match resolve_cached(source, cache, key, true) {
+        Ok(fresh) => {
+            remember(cache, key, &fresh);
+            Some((fresh.url, fresh.headers))
+        }
+        Err(e) => {
+            log::warn!("{key}: no fresh stream address ({e})");
+            None
+        }
+    }
 }
 
 /// What the range reader calls when a stream has arrived completely: it is kept (when it should be) and measured.
@@ -1732,6 +1775,7 @@ fn prepare(
         ref measure,
         held,
         ref permission,
+        ref renew,
     } = *job;
     let build = |stream: &StreamInfo,
                  loudness: Option<f64>|
@@ -1755,6 +1799,7 @@ fn prepare(
             hook.as_ref(),
             held,
             permission.as_ref(),
+            renew.as_ref(),
         )?;
         let mut track = PreparedTrack::new(id.0, src, rate)?;
         if let Some(probe) = probe {
@@ -1814,7 +1859,9 @@ fn prepare(
             // limited the visitor id they were asked for: it serves the first part of each song, then nothing (HTTP
             // 403), and the id is kept between runs, so every song stops after a few seconds. A new id ends it.
             if cached {
-                log::warn!("{key}: the server refused the stream URL (HTTP {code}); resolving again");
+                log::warn!(
+                    "{key}: the server refused the stream URL (HTTP {code}); resolving again"
+                );
             } else {
                 log::warn!(
                     "{key}: the server refused a stream URL just resolved (HTTP {code}); renewing the visitor id and \
@@ -1891,6 +1938,7 @@ mod tests {
             measure: None,
             held: false,
             permission: None,
+            renew: None,
         };
         let nothing = |_: StreamMeta| {};
         let none = |_: String| {};

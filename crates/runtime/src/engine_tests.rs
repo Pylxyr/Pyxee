@@ -989,7 +989,7 @@ fn serve(body: Vec<u8>, allow: usize, healthy: Arc<AtomicBool>, delay: Duration)
 }
 
 #[test]
-fn an_expired_stream_url_mid_song_is_re_resolved_and_playback_continues_where_it_stopped() {
+fn an_expired_stream_url_mid_song_is_re_resolved_and_playback_continues_without_a_restart() {
     let healthy = Arc::new(AtomicBool::new(false));
     let url = serve(make_wav(20), 3, healthy.clone(), Duration::ZERO);
     let resolves = Arc::new(AtomicUsize::new(0));
@@ -1041,11 +1041,8 @@ fn an_expired_stream_url_mid_song_is_re_resolved_and_playback_continues_where_it
             }
         })
         .collect();
-    assert_eq!(starts.len(), 2);
-    assert!(
-        (10_000..13_000).contains(&starts[1]),
-        "resumed at the heard position, not from the start: {starts:?}"
-    );
+    // The download swaps in the fresh address while the song plays on from what had arrived: no second start.
+    assert_eq!(starts, [0], "one start, no restart");
     let secs = r.samples.len() as f64 / 2.0 / 48_000.0;
     assert!(
         (19.5..20.6).contains(&secs),

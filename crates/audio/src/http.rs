@@ -82,6 +82,14 @@ struct State {
 /// Permission for a speculative transfer, rechecked at every request until playback needs the stream.
 pub type TransferGuard = Arc<dyn Fn() -> bool + Send + Sync>;
 
+/// Asked on the download thread when the server refuses the stream address part way through a song: a fresh address
+/// (and the headers to send with it) for the same file, or `None` when there is none. The download goes on from the
+/// same byte with it, so the decoder, still playing what arrived before, never notices.
+pub type AddressRenewal = Arc<dyn Fn() -> Option<(String, Vec<(String, String)>)> + Send + Sync>;
+
+/// How many fresh addresses one song may ask for: a song refused again and again is not going to play.
+const MAX_RENEWALS: u32 = 2;
+
 struct Shared {
     permission: Option<TransferGuard>,
     playing: AtomicBool,
@@ -89,6 +97,7 @@ struct Shared {
     wake: Condvar,
     /// Where the decoder reads next (bytes). Kept outside the lock: it moves with every read.
     read_pos: AtomicU64,
+    renew: Mutex<Option<AddressRenewal>>,
 }
 
 impl Shared {
@@ -234,6 +243,10 @@ impl Fetcher {
             )
         });
         match resp {
+            // A fresh address for another file (another format, another length) must not fill in this one.
+            Ok(resp) if total_of(&resp).is_some_and(|t| t != self.len) => {
+                Err(FetchError::Fatal(416))
+            }
             Ok(resp) if !answers_range(&resp, from) => Err(FetchError::Transient(
                 "server ignored the range request".into(),
             )),
@@ -289,6 +302,16 @@ fn header(resp: &ureq::http::Response<ureq::Body>, name: HeaderName) -> Option<&
     resp.headers().get(name)?.to_str().ok()
 }
 
+/// The whole file's length as a range answer states it (`bytes 0-0/4859020`).
+fn total_of(resp: &ureq::http::Response<ureq::Body>) -> Option<u64> {
+    header(resp, CONTENT_RANGE)?
+        .rsplit('/')
+        .next()?
+        .trim()
+        .parse()
+        .ok()
+}
+
 /// A real answer to a range request: status 206 and a `Content-Range` that starts where the request did. A server that
 /// answers 200 with the whole file (or a different part) must not have its bytes taken for the requested chunk.
 fn answers_range(resp: &ureq::http::Response<ureq::Body>, from: u64) -> bool {
@@ -322,10 +345,11 @@ fn next_wanted(st: &mut State, total: u64, big: bool, read_pos: u64) -> Option<u
 
 // The download thread owns what it runs on.
 #[allow(clippy::needless_pass_by_value)]
-fn download_loop(shared: Arc<Shared>, f: Fetcher, mut hook: Option<CompletionHook>) {
+fn download_loop(shared: Arc<Shared>, mut f: Fetcher, mut hook: Option<CompletionHook>) {
     let total = chunk_count(f.len);
     let big = f.len > FULL_LIMIT;
     let mut failures: u32 = 0;
+    let mut renewals: u32 = 0;
     loop {
         let idx = {
             let mut st = shared.lock();
@@ -368,6 +392,22 @@ fn download_loop(shared: Arc<Shared>, f: Fetcher, mut hook: Option<CompletionHoo
                 }
             }
             Err(FetchError::Fatal(code)) => {
+                if is_expired(code) && renewals < MAX_RENEWALS && shared.allowed() {
+                    let renew = shared
+                        .renew
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .clone();
+                    if let Some((url, headers)) = renew.and_then(|r| r()) {
+                        renewals += 1;
+                        log::info!(
+                            "the server refused the stream address at chunk {idx} (HTTP {code}); downloading on from a fresh one"
+                        );
+                        f.url = url;
+                        f.headers = headers;
+                        continue;
+                    }
+                }
                 shared.lock().fatal = Some(code);
                 shared.wake.notify_all();
                 return;
@@ -486,6 +526,7 @@ impl HttpRangeSource {
             }),
             wake: Condvar::new(),
             read_pos: AtomicU64::new(0),
+            renew: Mutex::new(None),
         });
         let fetcher = Fetcher {
             agent,
@@ -505,6 +546,18 @@ impl HttpRangeSource {
             current: None,
             cancel,
         })
+    }
+
+    /// Lets the download ask for a fresh address when the server refuses this one part way through (see
+    /// [`AddressRenewal`]). Without it a refusal ends the download, as before.
+    #[must_use]
+    pub fn with_renewal(self, renew: AddressRenewal) -> Self {
+        *self
+            .shared
+            .renew
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(renew);
+        self
     }
 
     /// Asks how much is downloaded ahead of the decoder, from any thread, for as long as this source is open.
