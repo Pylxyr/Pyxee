@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The benchmark build only (see build.gradle.kts): lets Perfetto and the benchmark tools profile it from adb. A real
+  release, and the dev build people install, cannot be profiled from the shell.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <profileable android:shell="true" />
+    </application>
+</manifest>
