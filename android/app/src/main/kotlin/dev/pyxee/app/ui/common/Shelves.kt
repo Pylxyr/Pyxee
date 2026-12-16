@@ -34,14 +34,6 @@ import dev.pyxee.app.ui.theme.Icons
 import dev.pyxee.app.ui.theme.Pyxee
 import dev.pyxee.engine.ArtistRefDto
 import dev.pyxee.engine.ExploreShelfDto
-import dev.pyxee.engine.GenreDto
-import dev.pyxee.engine.PlaylistCoverDto
-import androidx.compose.foundation.background
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import dev.pyxee.engine.TrackDto
 
 /** A screen's list padding: under the status bar at the top (it scrolls beneath it), clear of the dock at the bottom. */
@@ -106,95 +98,6 @@ fun ShelfRow(shelf: ExploreShelfDto, size: Dp = 152.dp) {
     }
   }
 }
-
-/**
- * What Home and Search show before the listener has played anything, so a first start is not an empty screen. Only
- * what YouTube Music itself puts together: the charts' top artists and chart playlists ([charts], on Home), and its
- * moods and genres as chips, each opening that genre's playlists made by YouTube Music. Not the Explore page's new
- * releases and trending videos: those are mostly bulk uploads. Asked for only where shown; a line and a retry offline.
- */
-@Composable
-fun ExploreFeed(key: String, modifier: Modifier = Modifier, charts: Boolean = true) {
-  Column(modifier) {
-    if (charts) Charts(key)
-    Genres(key)
-  }
-}
-
-/** The charts of the listener's country: who is played most, and YouTube's chart playlists. */
-@Composable
-private fun Charts(key: String) {
-  val (charts, retry) = rememberLoad("$key:charts") { it.charts() }
-  when (charts) {
-    Loadable.Loading -> Waiting()
-    is Loadable.Failed -> Trouble("Couldn't reach YouTube Music. Search still works when you're back online.", retry)
-    is Loadable.Ready -> {
-      for (s in charts.value.shelves.filterIsInstance<ExploreShelfDto.Artists>().filter { it.artists.isNotEmpty() }) {
-        SectionTitle(s.title)
-        ShelfRow(s, size = 140.dp)
-      }
-      val lists = charts.value.shelves.filterIsInstance<ExploreShelfDto.Playlists>().flatMap { it.playlists }.filter(::byYouTube)
-      if (lists.isNotEmpty()) {
-        SectionTitle("Charts")
-        ShelfRow(ExploreShelfDto.Playlists(id = "$key:chart-lists", title = "Charts", playlists = lists), size = 140.dp)
-      }
-    }
-  }
-}
-
-/** YouTube Music's moods and genres as chips; the chosen one's playlists below, the first chosen at the start. */
-@Composable
-private fun Genres(key: String) {
-  val room = Pyxee.room
-  val (genres, retry) = rememberLoad("$key:genres") { it.genres() }
-  var chosen by rememberSaveable { mutableStateOf<String?>(null) }
-  when (genres) {
-    Loadable.Loading -> Waiting()
-    is Loadable.Failed -> Trouble("Couldn't load moods and genres.", retry)
-    is Loadable.Ready -> {
-      val all = genres.value
-      if (all.isEmpty()) return
-      val genre = all.firstOrNull { it.params == chosen } ?: all.first()
-      SectionTitle("Moods and genres")
-      LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        items(all, key = { it.params }) { g ->
-          val on = g.params == genre.params
-          Text(
-            g.title,
-            style = Pyxee.Type.label,
-            color = if (on) room.background else room.text,
-            modifier = Modifier.semantics { selected = on }.clip(Pyxee.Shape.pill).background(if (on) room.text else room.surface)
-              .press(pressed = 0.94f, role = Role.Tab) { chosen = g.params }.padding(horizontal = 16.dp, vertical = 12.dp),
-          )
-        }
-      }
-      GenrePage(key, genre)
-    }
-  }
-}
-
-/** One genre's playlists by YouTube Music, shelf by shelf (at most four shelves). */
-@Composable
-private fun GenrePage(key: String, genre: GenreDto) {
-  val (page, retry) = rememberLoad("$key:genre:" + genre.params) { it.genre(genre.params) }
-  when (page) {
-    Loadable.Loading -> Waiting()
-    is Loadable.Failed -> Trouble("Couldn't load ${genre.title}.", retry)
-    is Loadable.Ready ->
-      page.value.filterIsInstance<ExploreShelfDto.Playlists>()
-        .map { it.copy(playlists = it.playlists.filter(::byYouTube)) }
-        .filter { it.playlists.isNotEmpty() }
-        .take(4)
-        .forEach { s ->
-          SectionTitle(s.title)
-          ShelfRow(s, size = 140.dp)
-        }
-  }
-}
-
-/** A playlist YouTube Music or YouTube Charts made, not one a channel uploaded. */
-internal fun byYouTube(p: PlaylistCoverDto): Boolean =
-  p.subtitle.contains("YouTube Music", ignoreCase = true) || p.subtitle.contains("YouTube Charts", ignoreCase = true)
 
 fun ExploreShelfDto.title(): String =
   when (this) {
