@@ -1687,8 +1687,11 @@ fn run_ladder(
             }
             Err(e) => {
                 let bot = is_bot_check(&e);
-                // An unavailable video (or a bot check) says nothing about this client: it does not rest.
-                let rests = !bot && !matches!(e, SourceError::Unavailable(_));
+                // An unavailable video, a bot check or a busy script worker says nothing about this client: it does
+                // not rest.
+                let rests = !bot
+                    && !matches!(e, SourceError::Unavailable(_))
+                    && !crate::player_js::is_busy(&e);
                 if bot && !visitor_renewed && endpoint == ENDPOINT {
                     forget_visitor_data();
                     visitor_renewed = true;

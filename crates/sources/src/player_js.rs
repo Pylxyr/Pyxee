@@ -3,7 +3,7 @@
 use crate::SourceError;
 use rquickjs::{Context, Runtime};
 use serde_json::{Value, json};
-use std::sync::{OnceLock, mpsc};
+use std::sync::{Mutex, PoisonError, mpsc};
 use std::time::{Duration, Instant};
 
 const LIMIT: Duration = Duration::from_secs(10);
@@ -13,10 +13,23 @@ const GLUE: &str = r"
 function require(name) {return (lib.lib ?? lib)[name]}
 function structuredClone(value) {return JSON.parse(JSON.stringify(value))}
 ";
+/// Jobs that may wait for the worker while it runs one.
+const QUEUE: usize = 3;
+
 struct Job {
     data: String,
-    deadline: Instant,
+    /// When the caller stops waiting: a job still in line then is dropped unrun.
+    give_up: Instant,
     response: mpsc::SyncSender<Option<String>>,
+}
+
+/// Why a transform gave no answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Unsolved {
+    /// The worker had no room, or the answer did not come in time: says nothing about the script.
+    Busy,
+    /// The script ran and gave no answer.
+    Failed,
 }
 
 fn runtime() -> Option<Runtime> {
@@ -39,37 +52,84 @@ fn run(rt: &Runtime, data: &str, deadline: Instant) -> Option<String> {
     })
 }
 
-fn solve(input: &Value) -> Option<Value> {
-    static WORKER: OnceLock<mpsc::SyncSender<Job>> = OnceLock::new();
-    let tx = WORKER.get_or_init(|| {
-        let (tx, rx) = mpsc::sync_channel::<Job>(3);
-        let _ = std::thread::Builder::new()
-            .name("player-js".into())
-            .stack_size(4 * 1024 * 1024)
-            .spawn(move || {
-                let Some(rt) = runtime() else { return };
-                for job in rx {
-                    if Instant::now() < job.deadline {
-                        let result = run(&rt, &job.data, job.deadline);
-                        rt.run_gc();
-                        let _ = job.response.send(result);
-                    }
+/// Starts the worker thread: one job at a time, each given `limit` from when it starts (not from when it was queued,
+/// so a job that waited in line still gets its whole time). If the runtime cannot start, the thread ends, and the next
+/// job finds it gone and starts another (see [`submit`]).
+fn start_worker(limit: Duration) -> mpsc::SyncSender<Job> {
+    let (tx, rx) = mpsc::sync_channel::<Job>(QUEUE);
+    let started = std::thread::Builder::new()
+        .name("player-js".into())
+        .stack_size(4 * 1024 * 1024)
+        .spawn(move || {
+            let Some(rt) = runtime() else {
+                log::warn!("player script: the JavaScript runtime did not start; trying again with the next song");
+                return;
+            };
+            for job in rx {
+                let now = Instant::now();
+                if now < job.give_up {
+                    let result = run(&rt, &job.data, (now + limit).min(job.give_up));
+                    rt.run_gc();
+                    let _ = job.response.send(result);
                 }
-            });
-        tx
-    });
+            }
+        });
+    if let Err(e) = started {
+        log::warn!("player script: the worker thread did not start ({e})");
+    }
+    tx
+}
+
+/// Hands `job` to the worker in `slot`, starting one with `start` when there is none or the one there is gone.
+fn submit(
+    slot: &Mutex<Option<mpsc::SyncSender<Job>>>,
+    start: impl Fn() -> mpsc::SyncSender<Job>,
+    job: Job,
+) -> Result<(), Unsolved> {
+    let mut worker = slot.lock().unwrap_or_else(PoisonError::into_inner);
+    let tx = worker.get_or_insert_with(&start);
+    match tx.try_send(job) {
+        Ok(()) => Ok(()),
+        Err(mpsc::TrySendError::Full(_)) => {
+            log::info!("player script: the worker is busy; this client is skipped, not rested");
+            Err(Unsolved::Busy)
+        }
+        Err(mpsc::TrySendError::Disconnected(job)) => {
+            log::info!("player script: the worker had stopped; starting it again");
+            let tx = worker.insert(start());
+            tx.try_send(job).map_err(|_| Unsolved::Busy)
+        }
+    }
+}
+
+fn solve_with(
+    slot: &Mutex<Option<mpsc::SyncSender<Job>>>,
+    start: impl Fn() -> mpsc::SyncSender<Job>,
+    limit: Duration,
+    input: &Value,
+) -> Result<Value, Unsolved> {
     let (response, rx) = mpsc::sync_channel(1);
-    let deadline = Instant::now() + LIMIT;
-    tx.try_send(Job {
-        data: input.to_string(),
-        deadline,
-        response,
-    })
-    .ok()?;
+    // Room for the jobs ahead in line and this one.
+    let give_up = Instant::now() + limit * u32::try_from(QUEUE + 1).unwrap_or(u32::MAX);
+    submit(
+        slot,
+        start,
+        Job {
+            data: input.to_string(),
+            give_up,
+            response,
+        },
+    )?;
     let result = rx
-        .recv_timeout(deadline.saturating_duration_since(Instant::now()))
-        .ok()??;
-    serde_json::from_str(&result).ok()
+        .recv_timeout(give_up.saturating_duration_since(Instant::now()))
+        .map_err(|_| Unsolved::Busy)?
+        .ok_or(Unsolved::Failed)?;
+    serde_json::from_str(&result).map_err(|_| Unsolved::Failed)
+}
+
+fn solve(input: &Value) -> Result<Value, Unsolved> {
+    static WORKER: Mutex<Option<mpsc::SyncSender<Job>>> = Mutex::new(None);
+    solve_with(&WORKER, || start_worker(LIMIT), LIMIT, input)
 }
 
 fn cached_input(code: &str, requests: &Value) -> Value {
@@ -77,6 +137,18 @@ fn cached_input(code: &str, requests: &Value) -> Value {
 }
 fn failed() -> SourceError {
     SourceError::Parse("Unsupported player script".into())
+}
+/// What a caller reports when the worker had no time for it.
+const BUSY: &str = "The player script worker is busy";
+fn unsolved(e: Unsolved) -> SourceError {
+    match e {
+        Unsolved::Busy => SourceError::Failed(BUSY.into()),
+        Unsolved::Failed => failed(),
+    }
+}
+/// Whether `e` says only that the worker was busy: the client that met it is not to blame and does not rest.
+pub(crate) fn is_busy(e: &SourceError) -> bool {
+    matches!(e, SourceError::Failed(m) if m == BUSY)
 }
 
 #[cfg(test)]
@@ -97,6 +169,77 @@ mod tests {
         let out = solve(&data).unwrap();
         assert_eq!(out["responses"][0]["data"]["abc"], "cba");
         assert_eq!(out["responses"][1]["data"]["xy"], "xya");
+    }
+
+    fn quick_job() -> Value {
+        cached_input(
+            "_result.n=s=>s+'a';",
+            &json!([{"type":"n","challenges":["xy"]}]),
+        )
+    }
+
+    #[test]
+    fn a_full_queue_is_reported_as_busy_and_the_client_is_not_blamed() {
+        // No room and nobody taking the job: the worker is busy.
+        let (tx, _rx) = mpsc::sync_channel::<Job>(0);
+        let slot = Mutex::new(Some(tx));
+        let e = solve_with(
+            &slot,
+            || -> mpsc::SyncSender<Job> { unreachable!("the worker is there") },
+            Duration::from_millis(50),
+            &quick_job(),
+        )
+        .unwrap_err();
+        assert_eq!(e, Unsolved::Busy);
+        assert!(crate::player_js::is_busy(&unsolved(e)));
+        assert!(
+            !is_busy(&unsolved(Unsolved::Failed)),
+            "a script that fails is the client's"
+        );
+    }
+
+    #[test]
+    fn a_worker_that_stopped_is_started_again_for_the_next_job() {
+        let dead = {
+            let (tx, rx) = mpsc::sync_channel::<Job>(QUEUE);
+            drop(rx);
+            tx
+        };
+        let slot = Mutex::new(Some(dead));
+        let starts = std::sync::atomic::AtomicUsize::new(0);
+        let out = solve_with(
+            &slot,
+            || {
+                starts.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                start_worker(LIMIT)
+            },
+            LIMIT,
+            &quick_job(),
+        )
+        .unwrap();
+        assert_eq!(out["responses"][0]["data"]["xy"], "xya");
+        assert_eq!(starts.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn a_job_that_waited_in_line_still_gets_its_whole_time() {
+        let limit = Duration::from_secs(2);
+        let slot = Mutex::new(None);
+        std::thread::scope(|s| {
+            let slow = s.spawn(|| {
+                solve_with(
+                    &slot,
+                    || start_worker(limit),
+                    limit,
+                    &cached_input("for(;;){}", &json!([])),
+                )
+            });
+            // Long enough for the slow job to be taken first; the quick one then waits almost its whole limit.
+            std::thread::sleep(Duration::from_millis(20));
+            let quick = solve_with(&slot, || start_worker(limit), limit, &quick_job());
+            assert_eq!(slow.join().unwrap(), Err(Unsolved::Failed));
+            assert_eq!(quick.unwrap()["responses"][0]["data"]["xy"], "xya");
+        });
     }
 
     #[test]
@@ -188,15 +331,19 @@ fn transform(path: &str, dir: Option<&Path>, requests: &Value) -> Result<Value, 
             .and_then(|t| t.elapsed().ok())
             .is_some_and(|age| age < Duration::from_hours(24 * 5))
         && let Ok(code) = std::fs::read_to_string(f)
-        && let Some(result) = solve(&cached_input(&code, requests))
     {
-        return Ok(result);
+        match solve(&cached_input(&code, requests)) {
+            Ok(result) => return Ok(result),
+            // The script kept here is fine; there was no time to run it. A fresh copy would wait just the same.
+            Err(Unsolved::Busy) => return Err(unsolved(Unsolved::Busy)),
+            Err(Unsolved::Failed) => {}
+        }
     }
     let player = get(&format!("https://www.youtube.com{path}"))?;
     let result = solve(
         &json!({"type":"player","player":player,"output_preprocessed":true,"requests":requests}),
     )
-    .ok_or_else(failed)?;
+    .map_err(unsolved)?;
     if let (Some(f), Some(code)) = (file, result["preprocessed_player"].as_str())
         && code.len() <= 6 * 1024 * 1024
         && result["responses"]
@@ -341,7 +488,7 @@ mod protocol {
                 "_result.sig=s=>'x'+s; _result.n=s=>'y'+s;",
                 req,
             ))
-            .ok_or_else(failed)
+            .map_err(unsolved)
         })
         .unwrap();
         assert_eq!(result, "https://a.googlevideo.com/v?a=1&sig=xabc&n=yk");
