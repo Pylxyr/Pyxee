@@ -989,7 +989,9 @@ impl Engine {
             .unwrap_or_else(|payload| {
                 let message = pyxee_audio::pipeline::panic_message(payload.as_ref());
                 log::error!("loading a song panicked: {message}");
-                Err(Failure::Other("Pyxee could not load this song (a bug): see the log.".into()))
+                Err(Failure::Other(
+                    "Pyxee could not load this song (a bug): see the log.".into(),
+                ))
             })
             .map(|(track, level)| (Box::new(track), level));
             let _ = tx.send(Work::Prepared {

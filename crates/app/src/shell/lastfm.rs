@@ -794,7 +794,6 @@ impl Api {
             Err(e) => Err(ApiError::Network(e.to_string())),
         }
     }
-
 }
 
 impl Service for Api {
@@ -1585,7 +1584,12 @@ mod tests {
             code,
             sent: std::cell::RefCell::default(),
         };
-        Worker::with_service(fake, Some("session".into()), |_| {}, Some(path.to_path_buf()))
+        Worker::with_service(
+            fake,
+            Some("session".into()),
+            |_| {},
+            Some(path.to_path_buf()),
+        )
     }
 
     #[test]

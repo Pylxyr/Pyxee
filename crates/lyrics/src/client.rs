@@ -281,5 +281,4 @@ pub fn fetch(base: &str, q: &Query) -> Result<Lyrics, LyricsError> {
 }
 
 #[cfg(test)]
-mod user_agent {
-}
+mod user_agent {}

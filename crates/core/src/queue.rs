@@ -644,7 +644,11 @@ mod tests {
         let next = q.next_candidate(false, NO_SKIP);
         q.set_shuffle(false);
         assert_eq!(q.next_candidate(false, NO_SKIP), next);
-        assert_ne!(next, Some(ids[0]), "the seed must not make this pass by chance");
+        assert_ne!(
+            next,
+            Some(ids[0]),
+            "the seed must not make this pass by chance"
+        );
     }
 
     #[test]
