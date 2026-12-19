@@ -396,11 +396,12 @@ impl Queue {
             self.order = cur.into_iter().chain(rest).collect();
             self.slot = self.slot.map(|_| 0);
         } else {
+            // With no current song, `slot` points at the one that plays next: it keeps that place in the list.
+            let next = self.slot.and_then(|s| self.order.get(s).copied());
             self.order = self.entries.iter().map(|e| e.id).collect();
-            self.slot = self.slot.map(|_| {
-                self.current_pos()
-                    .map_or(0, |p| p + 1)
-                    .min(self.order.len())
+            self.slot = self.slot.map(|s| {
+                next.and_then(|id| self.order.iter().position(|&i| i == id))
+                    .unwrap_or(s.min(self.order.len()))
             });
         }
     }
@@ -631,6 +632,19 @@ mod tests {
         assert_eq!(q.remove(ids[1]), Some(true));
         assert_eq!(q.current_id(), None);
         assert_eq!(q.next_candidate(false, NO_SKIP), Some(ids[2]));
+    }
+
+    #[test]
+    fn turning_shuffle_off_after_removing_the_current_song_keeps_the_next_one() {
+        let (mut q, ids) = q(&["a", "b", "c", "d", "e"]);
+        q.set_shuffle(true);
+        let current = q.play_order()[2];
+        q.jump_to(current);
+        q.remove(current);
+        let next = q.next_candidate(false, NO_SKIP);
+        q.set_shuffle(false);
+        assert_eq!(q.next_candidate(false, NO_SKIP), next);
+        assert_ne!(next, Some(ids[0]), "the seed must not make this pass by chance");
     }
 
     #[test]
