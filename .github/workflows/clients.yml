@@ -27,7 +27,8 @@ jobs:
           set -euo pipefail
           test -s client-diff.txt || exit 0
           title='Review upstream player profiles'
-          existing=$(gh issue list --state open --search "in:title $title" --json title --jq '.[].title')
-          if ! rg -Fxq "$title" <<< "$existing"; then
+          # gh's own jq compares the titles exactly, so the job needs no other tool on the runner.
+          open=$(gh issue list --state open --search "in:title $title" --json title --jq "map(select(.title == \"$title\")) | length")
+          if [ "$open" = 0 ]; then
             gh issue create --title "$title" --body-file client-diff.txt
           fi
