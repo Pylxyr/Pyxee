@@ -11,7 +11,7 @@
 //! The application's key and shared secret are built into the release (`PYXEE_LASTFM_API_KEY` and
 //! `PYXEE_LASTFM_API_SECRET` when it was built; there is no setting or variable for users), like the Discord
 //! application ID. The user signs in with Last.fm's desktop flow: the browser opens, they allow Pyxee, and Last.fm
-//! answers with a session key that does not expire. Only that key is kept (in the Windows Credential Manager, see
+//! answers with a session key that does not expire. Only that key is kept (in the Windows Credential Manager or the Linux keyring, see
 //! `vault`; an older version kept it in `shell.json`); the password never reaches Pyxee. The log never contains a key,
 //! the secret, a token or a signature. No message to the listener does either, except one: when the browser cannot be
 //! opened, they are shown the sign-in page's address (which holds the application key and the request token) so they can
@@ -121,8 +121,8 @@ fn sign(params: &[(String, String)], secret: &str) -> String {
     })
 }
 
-/// Where the session key is kept: the Windows Credential Manager (see `super::vault`), under `VAULT_TARGET`. Without
-/// Windows there is no vault: `store` says so and the caller keeps the key in the settings file as before.
+/// Where the session key is kept: the Windows Credential Manager or the Linux keyring (see `super::vault`), under
+/// `VAULT_TARGET`. Without one there is no vault: `store` says so and the caller keeps the key in the settings file.
 pub mod vault {
     use super::VAULT_TARGET;
 

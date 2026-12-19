@@ -364,8 +364,9 @@ those gone too; this cannot be undone.
 - **Media keys and the media widget.** Pyxee announces itself to the desktop (MPRIS), so the media keys and the media
   widget of KDE and GNOME can control it.
 - **Sound.** Pyxee plays through ALSA, which PipeWire (the default on CachyOS) provides through `pipewire-alsa`.
-- **Last.fm and Spotify.** The Last.fm sign-in is kept in Pyxee's settings file (`shell.json`) instead of a system
-  credential store; the Spotify sign-in is kept only until Pyxee quits.
+- **Last.fm and Spotify.** The sign-ins are kept in your desktop's keyring (GNOME Keyring, KWallet) through
+  `secret-tool`, from the `libsecret` package. Without it the Last.fm sign-in is kept in Pyxee's settings file
+  (`shell.json`, readable only by you) and the Spotify sign-in only until Pyxee quits.
 - **Updates, installer, SmartScreen.** None of these apply.
 
 ## Where Pyxee keeps its files
@@ -376,7 +377,7 @@ Your library, queue and settings are in `~/.local/share/dev.pyxee.app`:
 |---|---|
 | `library.db` | Your likes, playlists and listening history |
 | `session.json` | Your queue and where you were |
-| `shell.json` | Settings, and the Last.fm sign-in if you use it |
+| `shell.json` | Settings, and the Last.fm sign-in if you use it and there is no keyring |
 | `tools/` | The yt-dlp you installed from Settings (if any) |
 | `logs/last-panic.txt` | Written only if Pyxee crashes |
 | `logs/pyxee.log` | The log (developer builds with logging turned on only) |
