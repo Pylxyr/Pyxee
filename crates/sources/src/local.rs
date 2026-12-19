@@ -479,11 +479,13 @@ pub struct Scan {
 pub fn scan_folders(
     folders: &[PathBuf],
     previous: &[LocalTrack],
-    stop: &dyn Fn() -> bool,
+    stop: &(dyn Fn() -> bool + Sync),
 ) -> Option<Scan> {
     let known: HashMap<&str, &LocalTrack> = previous.iter().map(|t| (t.path.as_str(), t)).collect();
     let mut seen: HashSet<PathBuf> = HashSet::new();
     let mut found: Vec<LocalTrack> = Vec::new();
+    // New or changed files: their tags are read after the walk, several at a time.
+    let mut to_read: Vec<(PathBuf, u64, u64)> = Vec::new();
     let mut unreachable: Vec<PathBuf> = Vec::new();
     // Folders that could not be listed: what `previous` held under them stays.
     let mut unlisted: Vec<PathBuf> = Vec::new();
@@ -530,12 +532,13 @@ pub fn scan_folders(
                         {
                             found.push((*old).clone());
                         }
-                        _ => found.push(read_track(&path, modified, size)),
+                        _ => to_read.push((path, modified, size)),
                     }
                 }
             }
         }
     }
+    found.extend(read_all(&to_read, stop)?);
     if !unlisted.is_empty() {
         let have: HashSet<&str> = found.iter().map(|t| t.path.as_str()).collect();
         let kept: Vec<LocalTrack> = previous
@@ -559,11 +562,69 @@ pub fn scan_folders(
     })
 }
 
+/// Reads the tags of `files` on a few threads: the first scan of a large collection opens every file, and a disk (an SSD
+/// most of all) answers several requests at once faster than one after the other. `None` when `stop` said so.
+fn read_all(
+    files: &[(PathBuf, u64, u64)],
+    stop: &(dyn Fn() -> bool + Sync),
+) -> Option<Vec<LocalTrack>> {
+    const PER_THREAD_MIN: usize = 16;
+    const THREADS_MAX: usize = 8;
+    let threads = std::thread::available_parallelism()
+        .map_or(1, std::num::NonZeroUsize::get)
+        .min(THREADS_MAX)
+        .min(files.len().div_ceil(PER_THREAD_MIN))
+        .max(1);
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let work = || {
+        let mut read = Vec::new();
+        loop {
+            let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let Some((path, modified, size)) = files.get(i) else {
+                return Some(read);
+            };
+            if stop() {
+                return None;
+            }
+            read.push(read_track(path, *modified, *size));
+        }
+    };
+    if threads == 1 {
+        return work();
+    }
+    std::thread::scope(|scope| {
+        let workers: Vec<_> = (0..threads)
+            .map(|n| {
+                std::thread::Builder::new()
+                    .name(format!("local-tags-{n}"))
+                    .spawn_scoped(scope, work)
+            })
+            .collect();
+        if workers.iter().all(Result::is_err) {
+            return work();
+        }
+        let mut all = Vec::with_capacity(files.len());
+        let mut stopped = false;
+        for worker in workers {
+            match worker {
+                Ok(handle) => match handle.join() {
+                    Ok(Some(read)) => all.extend(read),
+                    // A panic is caught for each file (`read_track_named`), so a worker only ends early when stopped.
+                    Ok(None) | Err(_) => stopped = true,
+                },
+                // No thread to be had: the files it would have taken are read by the others.
+                Err(e) => log::warn!("local scan: one tag reader fewer ({e})"),
+            }
+        }
+        (!stopped).then_some(all)
+    })
+}
+
 /// `scan_folders` without the report: just the songs.
 pub fn scan(
     folders: &[PathBuf],
     previous: &[LocalTrack],
-    stop: &dyn Fn() -> bool,
+    stop: &(dyn Fn() -> bool + Sync),
 ) -> Option<Vec<LocalTrack>> {
     scan_folders(folders, previous, stop).map(|s| s.tracks)
 }
@@ -1162,6 +1223,23 @@ mod tests {
             scan(&[PathBuf::from("relative/folder"), missing], &[], &never).unwrap(),
             Vec::new()
         );
+    }
+
+    #[test]
+    fn a_large_first_scan_reads_every_file_once_on_several_threads_and_still_stops() {
+        let dir = scratch("many");
+        for i in 0..100 {
+            std::fs::write(dir.join(format!("{i:03}.wav")), wav(1)).unwrap();
+        }
+        let found = scan(std::slice::from_ref(&dir), &[], &never).unwrap();
+        let paths: HashSet<&str> = found.iter().map(|t| t.path.as_str()).collect();
+        assert_eq!((found.len(), paths.len()), (100, 100));
+        assert!(found.iter().all(|t| t.tags == TAGS_READ));
+
+        // Stopped once some files are read: nothing comes back, not half a library.
+        let asked = std::sync::atomic::AtomicUsize::new(0);
+        let stop = || asked.fetch_add(1, std::sync::atomic::Ordering::Relaxed) > 40;
+        assert!(scan(std::slice::from_ref(&dir), &[], &stop).is_none());
     }
 
     #[cfg(unix)]
