@@ -20,13 +20,25 @@
   const tracks = $derived(source.data ?? []);
   const info = $derived(local.info);
 
-  // The list is read again whenever the folders or the scan result change, and as the filter is typed.
+  // The list is read again whenever the folders or the scan result change, and as the filter is typed: a moment after
+  // the last key, so typing a word asks once and not once per letter. Anything else (and clearing the box) is at once.
+  const TYPING_MS = 150;
+  let asked: string | null = null;
   $effect(() => {
     void info.revision;
     const q = query;
     const b = library.backend;
     if (!b) return;
-    void source.load(() => b.localTracks(q));
+    const load = () => {
+      asked = q;
+      void source.load(() => b.localTracks(q));
+    };
+    if (asked === null || q === asked || !q.trim()) {
+      load();
+      return;
+    }
+    const timer = setTimeout(load, TYPING_MS);
+    return () => clearTimeout(timer);
   });
 
   // After a scan or a change of folders, the rows look at their files again.
@@ -65,10 +77,15 @@
     }
   }
 
-  function playAll(shuffle: boolean) {
+  // Every matching song, not just the ones the list shows: the backend's list stops at 10,000.
+  async function playAll(shuffle: boolean) {
     if (tracks.length === 0) return;
     if (shuffle !== player.state.shuffle) player.toggleShuffle();
-    player.playTracks(tracks, 0);
+    try {
+      await library.backend!.localPlayAll(query);
+    } catch (e) {
+      snackbar.push(messageOf(e));
+    }
   }
 </script>
 
@@ -76,7 +93,7 @@
   <EmptyState
     icon="music"
     title="Play the music on this PC"
-    text="Choose the folders your music is in. Pyxee reads the titles and artists from your MP3, FLAC, Ogg, Opus, M4A, AAC and WAV files and keeps the list up to date."
+    text="Choose the folders your music is in. Pyxee reads the titles and artists from your MP3, FLAC, Ogg, Opus, M4A, AAC, WAV, AIFF and MKA files and keeps the list up to date."
   />
   <div class="flex justify-center">
     <Button variant="primary" onclick={addFolder}><Icon name="plus" size={18} />Add a folder</Button>
@@ -114,7 +131,7 @@
         ? `Nothing on ${thisDevice()} matches that.`
         : info.scanning
           ? 'Songs show up here as soon as they are read.'
-          : 'These folders hold no MP3, FLAC, Ogg, Opus, M4A, AAC or WAV files yet.'}
+          : 'These folders hold no MP3, FLAC, Ogg, Opus, M4A, AAC, WAV, AIFF or MKA files yet.'}
     />
   {:else}
     <div class="toolbar">

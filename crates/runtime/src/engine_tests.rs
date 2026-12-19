@@ -819,6 +819,25 @@ fn an_unplayable_track_is_skipped_and_the_next_one_plays() {
 }
 
 #[test]
+fn a_song_whose_loading_panics_is_skipped_instead_of_loading_for_ever() {
+    let src = TestSource {
+        related: Vec::new(),
+        resolve: Box::new(|k| {
+            assert!(!k.contains("a_44k"), "a bug in a parser");
+            LocalSource.resolve_stream(k)
+        }),
+    };
+    let mut r = Rig::new(src);
+    r.cmd(Command::PlayTracks {
+        tracks: vec![file_track("a_44k.wav"), file_track("b_48k.wav")],
+        start: 0,
+    });
+    assert!(r.run_until(10, |r| r.snapshot().audible.is_some()));
+    let ids = r.entry_ids();
+    assert_eq!(r.snapshot().audible.map(|i| i.0), Some(ids[1]));
+}
+
+#[test]
 fn a_service_that_is_offline_stops_on_the_track_with_a_retry() {
     let src = TestSource {
         related: Vec::new(),

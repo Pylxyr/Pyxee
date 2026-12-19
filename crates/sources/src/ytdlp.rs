@@ -1038,27 +1038,6 @@ pub struct Resolved {
     pub headers: Vec<(String, String)>,
 }
 
-/// Searches for `query` and resolves the top hit (used by the spike harness).
-pub fn resolve_query(ytdlp: &Path, query: &str) -> Result<Resolved, SourceError> {
-    let args: Vec<String> = [
-        "--no-playlist",
-        "--no-warnings",
-        "-f",
-        FORMAT_SELECTOR,
-        "-j",
-    ]
-    .iter()
-    .map(|s| (*s).to_string())
-    .chain([format!("ytsearch1:{query}")])
-    .collect();
-    let out = run_tool(ytdlp, &args, Duration::from_secs(40))?;
-    let line = out
-        .lines()
-        .find(|l| l.starts_with('{'))
-        .ok_or_else(|| SourceError::Unavailable(format!("no results for \"{query}\"")))?;
-    parse_dump(line)
-}
-
 /// The id of a `yt:` key (see `key::parse`: it goes into a URL, so nothing but a plain id is let through).
 fn video_id(key: &str) -> Result<&str, SourceError> {
     match crate::key::parse(key) {

@@ -405,7 +405,7 @@ fn on_lastfm_event(app: &AppHandle, generation: u64, e: lastfm::Event) {
     }
 }
 
-/// The saved Last.fm session key, from the Windows Credential Manager. An older version kept it in the settings file:
+/// The saved Last.fm session key, from the vault (the Windows Credential Manager, the Linux keyring). An older version kept it in the settings file:
 /// it is moved into the vault the first time it is seen there, and the file forgets it.
 fn lastfm_session(app: &AppHandle, legacy: Option<String>) -> Option<String> {
     let Some(key) = legacy else {

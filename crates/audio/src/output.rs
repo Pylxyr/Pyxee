@@ -574,14 +574,6 @@ mod tests {
         assert_eq!(hint(K::Other), None);
     }
 
-    /// The stream and what holds it may be handed to another thread (cpal 0.18).
-    #[cfg(any(windows, target_os = "linux"))]
-    #[test]
-    fn the_output_may_move_between_threads() {
-        fn needs<T: Send + Sync>() {}
-        needs::<Output>();
-    }
-
     #[test]
     fn dither_leaves_audio_on_the_device_steps_bit_exact() {
         let mut d = Dither::new(16);

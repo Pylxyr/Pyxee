@@ -162,10 +162,19 @@ jobs:
           command: check advisories licenses sources
           arguments: --locked
 
-  # One required check for branch protection: it fails if any job above failed or was cancelled.
+  # The Android app links the shared crates through pyxee-ffi: a change to them must still build the APK and pass the
+  # Gradle tests before it lands, not only at the next release. Not run when a release calls this workflow (a tag push or
+  # cut-release.yml): release.yml builds the signed APKs itself. The APK is signed with a throwaway key and never shipped.
+  android:
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    uses: ./.github/workflows/android-build.yml
+    with:
+      artifact: ci-android
+
+  # One required check for branch protection: it fails if any job above failed or was cancelled (a skipped one passes).
   ci-ok:
     if: always()
-    needs: [ui, windows, linux, scripts, deny]
+    needs: [ui, windows, linux, scripts, deny, android]
     runs-on: ubuntu-latest
     steps:
       - name: All jobs passed

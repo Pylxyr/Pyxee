@@ -4,15 +4,11 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-description = "Experiments and live checks for the Pyxee sources and engine"
+description = "Live checks and probes for the Pyxee sources and engine"
 repository.workspace = true
 readme.workspace = true
 keywords.workspace = true
 categories.workspace = true
-
-[[bin]]
-name = "spike"
-path = "src/main.rs"
 
 [[bin]]
 name = "livecheck"
@@ -30,9 +26,6 @@ log.workspace = true
 serde_json.workspace = true
 ureq.workspace = true
 
-# cpal uses WASAPI on Windows. These are unconditional only so the spike also compiles in CI/sandbox.
-cpal.workspace = true
-ringbuf = "0.6.0"
 
 [lints]
 workspace = true

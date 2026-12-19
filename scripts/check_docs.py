@@ -29,6 +29,7 @@ MOVED = [
     "docs/releasing.md",
     "docs/icon.md",
     "docs/android-tauri.md",
+    "docs/design",
     "ANDROID_PORT.md",
     "crates/app/installer/README.md",
     "crates/app/binaries/README.md",

@@ -303,6 +303,7 @@ pub fn run() {
             commands::audio_cache_clear,
             local_library::local_get,
             local_library::local_tracks,
+            local_library::local_play_all,
             local_library::local_add_folder,
             local_library::local_remove_folder,
             local_library::local_rescan,
