@@ -1,5 +1,5 @@
 //! Pyxee audio engine pieces that need no audio hardware: decoding, resampling,
-//! gapless joining, automix and gap detection. Output devices live in the app/spike crates.
+//! gapless joining, automix and gap detection. The output device is in `output`.
 
 pub mod analysis;
 pub mod automix;
