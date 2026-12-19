@@ -20,13 +20,25 @@
   const tracks = $derived(source.data ?? []);
   const info = $derived(local.info);
 
-  // The list is read again whenever the folders or the scan result change, and as the filter is typed.
+  // The list is read again whenever the folders or the scan result change, and as the filter is typed: a moment after
+  // the last key, so typing a word asks once and not once per letter. Anything else (and clearing the box) is at once.
+  const TYPING_MS = 150;
+  let asked: string | null = null;
   $effect(() => {
     void info.revision;
     const q = query;
     const b = library.backend;
     if (!b) return;
-    void source.load(() => b.localTracks(q));
+    const load = () => {
+      asked = q;
+      void source.load(() => b.localTracks(q));
+    };
+    if (asked === null || q === asked || !q.trim()) {
+      load();
+      return;
+    }
+    const timer = setTimeout(load, TYPING_MS);
+    return () => clearTimeout(timer);
   });
 
   // After a scan or a change of folders, the rows look at their files again.

@@ -51,6 +51,9 @@ struct Inner {
     scanning: bool,
     /// Increases with every change, so the window can tell an old push from a new one.
     revision: u32,
+    /// What a search looks in, lower-cased once per change instead of once per song and keystroke: the title, artist
+    /// and album of each song of `tracks`, in its order, and the `revision` it was made for.
+    search: Option<(u32, Vec<String>)>,
 }
 
 #[derive(Default)]
@@ -94,6 +97,7 @@ impl LocalLibrary {
                 unreachable: Vec::new(),
                 scanning: false,
                 revision: 1,
+                search: None,
             }),
             generation: AtomicU64::new(0),
             saving: Mutex::new(()),
@@ -140,12 +144,33 @@ impl LocalLibrary {
     /// Up to `limit` songs that match `query`, in collection order.
     fn matching(&self, query: &str, limit: usize) -> Vec<TrackDto> {
         let needle = query.trim().to_lowercase();
-        self.lock()
-            .tracks
+        let mut g = self.lock();
+        if needle.is_empty() {
+            return g
+                .tracks
+                .iter()
+                .take(limit)
+                .map(|t| TrackDto::from(&t.to_info()))
+                .collect();
+        }
+        let revision = g.revision;
+        if g.search.as_ref().is_none_or(|(r, _)| *r != revision) {
+            // A separator no one types, so a search cannot match across two fields.
+            let text = g
+                .tracks
+                .iter()
+                .map(|t| format!("{}\u{1f}{}\u{1f}{}", t.title, t.artist, t.album).to_lowercase())
+                .collect();
+            g.search = Some((revision, text));
+        }
+        let Inner { tracks, search, .. } = &*g;
+        let text = &search.as_ref().expect("made above").1;
+        tracks
             .iter()
-            .filter(|t| t.matches(&needle))
+            .zip(text)
+            .filter(|(_, text)| text.contains(&needle))
             .take(limit)
-            .map(|t| TrackDto::from(&t.to_info()))
+            .map(|(t, _)| TrackDto::from(&t.to_info()))
             .collect()
     }
 
@@ -571,6 +596,7 @@ mod tests {
         );
         assert_eq!(lib.tracks("  GRE ").len(), 1);
         assert_eq!(lib.tracks("band").len(), 2, "the artist matches too");
+        assert_eq!(lib.tracks("blue band").len(), 0, "not across two fields");
         assert_eq!(lib.tracks("zzz"), [] as [crate::dto::TrackDto; 0]);
         assert_eq!(lib.tracks("")[0].key, "file:/a/1.mp3");
         let before = lib.snapshot().revision;

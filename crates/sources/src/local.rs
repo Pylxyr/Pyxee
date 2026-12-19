@@ -76,15 +76,6 @@ impl LocalTrack {
             }),
         }
     }
-
-    /// Whether the song's title, artist or album contains `needle`, which the caller has lower-cased.
-    #[must_use]
-    pub fn matches(&self, needle: &str) -> bool {
-        needle.is_empty()
-            || [&self.title, &self.artist, &self.album]
-                .iter()
-                .any(|field| field.to_lowercase().contains(needle))
-    }
 }
 
 /// Artist, then album, then title, ignoring case: how a music collection reads.
@@ -1204,10 +1195,6 @@ mod tests {
         sort_tracks(&mut all);
         let order: Vec<&str> = all.iter().map(|t| t.title.as_str()).collect();
         assert_eq!(order, ["Top", "Mid", "Zed"]);
-        assert!(all[0].matches(""));
-        assert!(all[0].matches("band"));
-        assert!(all[1].matches("beta"));
-        assert!(all[2].matches("zed") && !all[2].matches("alpha"));
         assert!(
             is_audio_file(Path::new("/x/Song.FLAC")) && !is_audio_file(Path::new("/x/cover.jpg"))
         );
