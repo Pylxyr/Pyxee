@@ -730,6 +730,15 @@ fn param(name: &str, value: impl Into<String>) -> (String, String) {
     (name.to_owned(), value.into())
 }
 
+/// The Last.fm calls the worker makes: the real web API, or a fake in the tests.
+trait Service {
+    fn get_token(&self) -> Result<String, ApiError>;
+    fn get_session(&self, token: &str) -> Result<(String, String), ApiError>;
+    fn now_playing(&self, session: &str, song: &Song) -> Result<(), ApiError>;
+    fn scrobble(&self, session: &str, batch: &[&Scrobble]) -> Result<(u64, u64), ApiError>;
+    fn auth_page(&self, token: &str) -> String;
+}
+
 struct Api {
     app: App,
     endpoint: String,
@@ -786,6 +795,9 @@ impl Api {
         }
     }
 
+}
+
+impl Service for Api {
     fn get_token(&self) -> Result<String, ApiError> {
         parse_token(&self.call("auth.getToken", Vec::new(), None)?)
     }
@@ -815,6 +827,10 @@ impl Api {
             }
         }
         parse_scrobbles(&self.call("track.scrobble", params, Some(session))?)
+    }
+
+    fn auth_page(&self, token: &str) -> String {
+        auth_page(&self.app, token)
     }
 }
 
@@ -856,8 +872,8 @@ struct PendingAuth {
     next_poll: Instant,
 }
 
-struct Worker<F: Fn(Event)> {
-    api: Api,
+struct Worker<F: Fn(Event), S: Service = Api> {
+    api: S,
     emit: F,
     session: Option<String>,
     auth: Option<PendingAuth>,
@@ -866,14 +882,26 @@ struct Worker<F: Fn(Event)> {
     queue_file: Option<PathBuf>,
     retry_at: Option<Instant>,
     backoff: Duration,
-    /// After a failure that trying again cannot fix everything is dropped until the next start.
+    /// After a failure that trying again cannot fix, nothing is sent until the next start. What is waiting stays
+    /// in the queue file, so it goes out then.
     stopped: bool,
+    /// Scrobbling was turned off: nothing is queued or written any more.
+    forgotten: bool,
+    /// How many of the waiting scrobbles go one per request: those of a batch Last.fm refused as invalid, sent
+    /// again one at a time to find the song it does not take. 0: batches of up to `BATCH_MAX`.
+    one_by_one: usize,
     /// Only the first failure of a streak is a warning; the rest would fill the log.
     warned: bool,
 }
 
 impl<F: Fn(Event)> Worker<F> {
     fn new(app: App, session: Option<String>, emit: F, queue_file: Option<PathBuf>) -> Self {
+        Worker::with_service(Api::new(app), session, emit, queue_file)
+    }
+}
+
+impl<F: Fn(Event), S: Service> Worker<F, S> {
+    fn with_service(api: S, session: Option<String>, emit: F, queue_file: Option<PathBuf>) -> Self {
         let pending = queue_file
             .as_deref()
             .map_or_default(|p| load_queue(p, now_secs()));
@@ -884,7 +912,7 @@ impl<F: Fn(Event)> Worker<F> {
             );
         }
         Self {
-            api: Api::new(app),
+            api,
             emit,
             session,
             auth: None,
@@ -893,6 +921,8 @@ impl<F: Fn(Event)> Worker<F> {
             retry_at: None,
             backoff: BACKOFF_MIN,
             stopped: false,
+            forgotten: false,
+            one_by_one: 0,
             warned: false,
         }
     }
@@ -909,8 +939,6 @@ impl<F: Fn(Event)> Worker<F> {
         ));
         self.stopped = true;
         self.auth = None;
-        self.pending.clear();
-        self.save_pending();
     }
 
     fn save_pending(&self) {
@@ -950,7 +978,7 @@ impl<F: Fn(Event)> Worker<F> {
                 return;
             }
         };
-        let url = auth_page(&self.api.app, &token);
+        let url = self.api.auth_page(&token);
         match open_url(&url) {
             Ok(()) => self.notice(
                 "Last.fm: allow Pyxee in the page that opened in your browser. Scrobbling starts once you have.",
@@ -1006,7 +1034,7 @@ impl<F: Fn(Event)> Worker<F> {
     }
 
     fn enqueue(&mut self, s: Scrobble) {
-        if self.stopped {
+        if self.forgotten {
             return;
         }
         if self.pending.len() >= PENDING_MAX {
@@ -1038,7 +1066,11 @@ impl<F: Fn(Event)> Worker<F> {
         if self.pending.is_empty() || self.retry_at.is_some_and(|t| Instant::now() < t) {
             return;
         }
-        let count = self.pending.len().min(BATCH_MAX);
+        let count = if self.one_by_one > 0 {
+            1
+        } else {
+            self.pending.len().min(BATCH_MAX)
+        };
         let result = {
             let batch: Vec<&Scrobble> = self.pending.iter().take(count).collect();
             self.api.scrobble(&session, &batch)
@@ -1047,6 +1079,7 @@ impl<F: Fn(Event)> Worker<F> {
             Ok((accepted, ignored)) => {
                 self.pending.drain(..count);
                 self.save_pending();
+                self.one_by_one = self.one_by_one.saturating_sub(1);
                 self.backoff = BACKOFF_MIN;
                 self.warned = false;
                 self.retry_at = None;
@@ -1065,6 +1098,19 @@ impl<F: Fn(Event)> Worker<F> {
                     }
                     self.retry_at = Some(Instant::now() + self.backoff);
                     self.backoff = (self.backoff * 2).min(BACKOFF_MAX);
+                }
+                // 6 invalid parameters: Last.fm will not take something in this batch. Sent again one at a time, the
+                // song it refuses is dropped and the rest still go out.
+                _ if matches!(e, ApiError::Api { code: 6, .. }) => {
+                    if count > 1 {
+                        log::warn!("last.fm: a batch was refused ({e}); sending it one at a time");
+                        self.one_by_one = count;
+                    } else {
+                        log::warn!("last.fm: a scrobble was refused and dropped ({e})");
+                        self.pending.pop_front();
+                        self.save_pending();
+                        self.one_by_one = self.one_by_one.saturating_sub(1);
+                    }
                 }
                 other => self.failed(&e, other),
             },
@@ -1114,6 +1160,7 @@ impl<F: Fn(Event)> Worker<F> {
     /// has been removed.
     fn forget(&mut self) {
         self.stopped = true;
+        self.forgotten = true;
         self.auth = None;
         self.pending.clear();
         if let Some(path) = &self.queue_file {
@@ -1492,6 +1539,87 @@ mod tests {
         w.enqueue(scrobble("late", now));
         assert!(w.pending.is_empty());
         assert!(!path.exists(), "nothing is kept after the listener said no");
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    /// A Last.fm that refuses scrobbles with `code` when their title is in `refused`, and records what it took.
+    struct Fake {
+        refused: Vec<&'static str>,
+        code: u32,
+        sent: std::cell::RefCell<Vec<String>>,
+    }
+
+    impl Service for Fake {
+        fn get_token(&self) -> Result<String, ApiError> {
+            Ok("token".into())
+        }
+        fn get_session(&self, _: &str) -> Result<(String, String), ApiError> {
+            Ok(("key".into(), "name".into()))
+        }
+        fn now_playing(&self, _: &str, _: &Song) -> Result<(), ApiError> {
+            Ok(())
+        }
+        fn scrobble(&self, _: &str, batch: &[&Scrobble]) -> Result<(u64, u64), ApiError> {
+            if batch.iter().any(|s| self.refused.contains(&&*s.song.title)) {
+                return Err(ApiError::Api {
+                    code: self.code,
+                    message: "no".into(),
+                });
+            }
+            let mut sent = self.sent.borrow_mut();
+            sent.extend(batch.iter().map(|s| s.song.title.clone()));
+            Ok((batch.len() as u64, 0))
+        }
+        fn auth_page(&self, token: &str) -> String {
+            token.into()
+        }
+    }
+
+    fn worker_with(
+        refused: Vec<&'static str>,
+        code: u32,
+        path: &Path,
+    ) -> Worker<impl Fn(Event), Fake> {
+        let fake = Fake {
+            refused,
+            code,
+            sent: std::cell::RefCell::default(),
+        };
+        Worker::with_service(fake, Some("session".into()), |_| {}, Some(path.to_path_buf()))
+    }
+
+    #[test]
+    fn a_refusal_waiting_cannot_fix_stops_sending_but_keeps_the_waiting_scrobbles() {
+        let path = queue_path("fatal");
+        let now = now_secs();
+        let mut w = worker_with(vec!["b"], 26, &path); // 26: the application key was suspended
+        w.enqueue(scrobble("a", now - 60));
+        w.enqueue(scrobble("b", now - 30));
+        w.flush();
+        assert!(w.stopped);
+        assert_eq!(w.pending.len(), 2, "nothing is thrown away");
+        w.enqueue(scrobble("c", now));
+        assert_eq!(load_queue(&path, now).len(), 3, "the next start sends them");
+        w.flush();
+        assert!(w.api.sent.borrow().is_empty());
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn a_batch_refused_as_invalid_goes_again_one_by_one_and_only_the_bad_song_is_dropped() {
+        let path = queue_path("invalid");
+        let now = now_secs();
+        let mut w = worker_with(vec!["b"], 6, &path);
+        for title in ["a", "b", "c"] {
+            w.enqueue(scrobble(title, now));
+        }
+        for _ in 0..4 {
+            w.flush();
+        }
+        assert!(!w.stopped);
+        assert_eq!(*w.api.sent.borrow(), ["a", "c"]);
+        assert!(w.pending.is_empty());
+        assert_eq!(w.one_by_one, 0, "back to batches");
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 
