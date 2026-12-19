@@ -22,7 +22,7 @@ zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
 pyxee-net.workspace = true
 ureq.workspace = true
 # Reading the Rust DTOs to write the Android app's Kotlin (`cargo xtask kotlin-dtos`)
-syn = { version = "2.0.119", features = ["full"] }
+syn = { version = "3.0.10", features = ["full"] }
 quote = "1.0.47"
 
 [lints]
