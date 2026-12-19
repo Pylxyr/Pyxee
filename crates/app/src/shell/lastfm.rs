@@ -737,6 +737,8 @@ trait Service {
     fn now_playing(&self, session: &str, song: &Song) -> Result<(), ApiError>;
     fn scrobble(&self, session: &str, batch: &[&Scrobble]) -> Result<(u64, u64), ApiError>;
     fn auth_page(&self, token: &str) -> String;
+    /// Opens the sign-in page in the browser.
+    fn open(&self, url: &str) -> Result<(), String>;
 }
 
 struct Api {
@@ -831,10 +833,10 @@ impl Service for Api {
     fn auth_page(&self, token: &str) -> String {
         auth_page(&self.app, token)
     }
-}
 
-fn open_url(url: &str) -> Result<(), String> {
-    crate::opener::open_url(url)
+    fn open(&self, url: &str) -> Result<(), String> {
+        crate::opener::open_url(url)
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -978,7 +980,7 @@ impl<F: Fn(Event), S: Service> Worker<F, S> {
             }
         };
         let url = self.api.auth_page(&token);
-        match open_url(&url) {
+        match self.api.open(&url) {
             Ok(()) => self.notice(
                 "Last.fm: allow Pyxee in the page that opened in your browser. Scrobbling starts once you have.",
             ),
@@ -1306,6 +1308,8 @@ impl Lastfm {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::RefCell;
+    use std::rc::Rc;
 
     fn scrobble(title: &str, timestamp: i64) -> Scrobble {
         Scrobble {
@@ -1541,11 +1545,28 @@ mod tests {
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 
-    /// A Last.fm that refuses scrobbles with `code` when their title is in `refused`, and records what it took.
+    /// A Last.fm the test scripts: scrobbles whose title is in `refused` get `error(code)`, sign-in answers come from
+    /// `sessions` in turn, and what was sent or opened is recorded.
+    #[derive(Default)]
     struct Fake {
         refused: Vec<&'static str>,
         code: u32,
-        sent: std::cell::RefCell<Vec<String>>,
+        sessions: RefCell<VecDeque<Result<(String, String), ApiError>>>,
+        now_playing_code: Option<u32>,
+        browser_fails: bool,
+        sent: RefCell<Vec<String>>,
+        opened: RefCell<Vec<String>>,
+    }
+
+    fn error(code: u32) -> ApiError {
+        if code == 0 {
+            ApiError::Network("offline".into())
+        } else {
+            ApiError::Api {
+                code,
+                message: "no".into(),
+            }
+        }
     }
 
     impl Service for Fake {
@@ -1553,25 +1574,51 @@ mod tests {
             Ok("token".into())
         }
         fn get_session(&self, _: &str) -> Result<(String, String), ApiError> {
-            Ok(("key".into(), "name".into()))
+            self.sessions
+                .borrow_mut()
+                .pop_front()
+                .expect("no answer left")
         }
         fn now_playing(&self, _: &str, _: &Song) -> Result<(), ApiError> {
-            Ok(())
+            self.now_playing_code.map_or(Ok(()), |c| Err(error(c)))
         }
         fn scrobble(&self, _: &str, batch: &[&Scrobble]) -> Result<(u64, u64), ApiError> {
             if batch.iter().any(|s| self.refused.contains(&&*s.song.title)) {
-                return Err(ApiError::Api {
-                    code: self.code,
-                    message: "no".into(),
-                });
+                return Err(error(self.code));
             }
             let mut sent = self.sent.borrow_mut();
             sent.extend(batch.iter().map(|s| s.song.title.clone()));
             Ok((batch.len() as u64, 0))
         }
         fn auth_page(&self, token: &str) -> String {
-            token.into()
+            format!("page?{token}")
         }
+        fn open(&self, url: &str) -> Result<(), String> {
+            self.opened.borrow_mut().push(url.into());
+            if self.browser_fails {
+                Err("no browser".into())
+            } else {
+                Ok(())
+            }
+        }
+    }
+
+    type Events = Rc<RefCell<Vec<Event>>>;
+
+    fn worker_of(
+        fake: Fake,
+        session: Option<&str>,
+        path: &Path,
+    ) -> (Worker<impl Fn(Event), Fake>, Events) {
+        let events = Events::default();
+        let sink = events.clone();
+        let w = Worker::with_service(
+            fake,
+            session.map(Into::into),
+            move |e| sink.borrow_mut().push(e),
+            Some(path.to_path_buf()),
+        );
+        (w, events)
     }
 
     fn worker_with(
@@ -1582,14 +1629,9 @@ mod tests {
         let fake = Fake {
             refused,
             code,
-            sent: std::cell::RefCell::default(),
+            ..Fake::default()
         };
-        Worker::with_service(
-            fake,
-            Some("session".into()),
-            |_| {},
-            Some(path.to_path_buf()),
-        )
+        worker_of(fake, Some("session"), path).0
     }
 
     #[test]
@@ -1624,6 +1666,96 @@ mod tests {
         assert_eq!(*w.api.sent.borrow(), ["a", "c"]);
         assert!(w.pending.is_empty());
         assert_eq!(w.one_by_one, 0, "back to batches");
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn signing_in_opens_the_page_waits_for_the_listener_and_keeps_the_session() {
+        let path = queue_path("signin");
+        let fake = Fake {
+            sessions: RefCell::new([Err(error(14)), Ok(("key".into(), "Ren".into()))].into()),
+            ..Fake::default()
+        };
+        let (mut w, events) = worker_of(fake, None, &path);
+        w.begin_auth();
+        assert_eq!(*w.api.opened.borrow(), ["page?token"]);
+        w.poll_auth();
+        assert!(
+            w.auth.is_some() && w.session.is_none(),
+            "not allowed yet: still waiting"
+        );
+        w.poll_auth();
+        assert!(w.auth.is_none());
+        assert_eq!(w.session.as_deref(), Some("key"));
+        let events = events.borrow();
+        assert!(events.contains(&Event::Session("key".into())));
+        assert!(events.contains(&Event::Notice("Last.fm is connected as Ren.".into())));
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn without_a_browser_the_page_is_handed_to_the_listener_and_an_expired_link_stops_signing_in() {
+        let path = queue_path("nobrowser");
+        let fake = Fake {
+            browser_fails: true,
+            sessions: RefCell::new([Err(error(15))].into()),
+            ..Fake::default()
+        };
+        let (mut w, events) = worker_of(fake, None, &path);
+        w.begin_auth();
+        assert!(
+            events
+                .borrow()
+                .contains(&Event::OpenYourself("page?token".into()))
+        );
+        w.poll_auth();
+        assert!(w.stopped && w.auth.is_none() && w.session.is_none());
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn a_saved_sign_in_that_is_no_longer_valid_is_forgotten_but_the_scrobbles_are_kept() {
+        let path = queue_path("lost");
+        let fake = Fake {
+            now_playing_code: Some(9),
+            ..Fake::default()
+        };
+        let (mut w, events) = worker_of(fake, Some("old"), &path);
+        w.enqueue(scrobble("a", now_secs()));
+        w.now_playing(&scrobble("b", now_secs()).song);
+        assert!(events.borrow().contains(&Event::SessionLost));
+        assert!(w.stopped && w.session.is_none());
+        assert_eq!(load_queue(&path, now_secs()).len(), 1);
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn offline_scrobbles_wait_longer_each_time_and_all_go_once_last_fm_answers() {
+        let path = queue_path("offline");
+        let (mut w, _) = worker_of(
+            Fake {
+                refused: vec!["a"],
+                code: 0,
+                ..Fake::default()
+            },
+            Some("session"),
+            &path,
+        );
+        w.enqueue(scrobble("a", now_secs()));
+        w.enqueue(scrobble("b", now_secs()));
+        w.flush();
+        assert!(w.retry_at.is_some() && !w.stopped);
+        assert_eq!(w.backoff, BACKOFF_MIN * 2);
+        w.flush();
+        assert!(
+            w.api.sent.borrow().is_empty(),
+            "nothing is sent before the wait is over"
+        );
+        w.api.refused.clear();
+        w.finish();
+        assert_eq!(*w.api.sent.borrow(), ["a", "b"]);
+        assert_eq!(w.backoff, BACKOFF_MIN);
+        assert!(!path.exists(), "an empty queue leaves no file");
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 
