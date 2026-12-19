@@ -81,7 +81,7 @@
   <EmptyState
     icon="music"
     title="Play the music on this PC"
-    text="Choose the folders your music is in. Pyxee reads the titles and artists from your MP3, FLAC, Ogg, Opus, M4A, AAC and WAV files and keeps the list up to date."
+    text="Choose the folders your music is in. Pyxee reads the titles and artists from your MP3, FLAC, Ogg, Opus, M4A, AAC, WAV, AIFF and MKA files and keeps the list up to date."
   />
   <div class="flex justify-center">
     <Button variant="primary" onclick={addFolder}><Icon name="plus" size={18} />Add a folder</Button>
@@ -119,7 +119,7 @@
         ? `Nothing on ${thisDevice()} matches that.`
         : info.scanning
           ? 'Songs show up here as soon as they are read.'
-          : 'These folders hold no MP3, FLAC, Ogg, Opus, M4A, AAC or WAV files yet.'}
+          : 'These folders hold no MP3, FLAC, Ogg, Opus, M4A, AAC, WAV, AIFF or MKA files yet.'}
     />
   {:else}
     <div class="toolbar">
