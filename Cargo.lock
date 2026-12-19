@@ -3462,7 +3462,7 @@ checksum = "d55d956fa96f5ec02be2e13af0e20391a5aa83d6a074e3ad368959d0fab299ea"
 
 [[package]]
 name = "pyxee-app"
-version = "0.9.8"
+version = "0.9.9"
 dependencies = [
  "base64 0.23.1",
  "discord-rich-presence",
@@ -3494,7 +3494,7 @@ dependencies = [
 
 [[package]]
 name = "pyxee-audio"
-version = "0.9.8"
+version = "0.9.9"
 dependencies = [
  "cc",
  "cpal",
@@ -3512,7 +3512,7 @@ dependencies = [
 
 [[package]]
 name = "pyxee-core"
-version = "0.9.8"
+version = "0.9.9"
 dependencies = [
  "serde",
  "serde_json",
@@ -3520,7 +3520,7 @@ dependencies = [
 
 [[package]]
 name = "pyxee-ffi"
-version = "0.9.8"
+version = "0.9.9"
 dependencies = [
  "jni 0.22.4",
  "log",
@@ -3535,7 +3535,7 @@ dependencies = [
 
 [[package]]
 name = "pyxee-library"
-version = "0.9.8"
+version = "0.9.9"
 dependencies = [
  "pyxee-core",
  "rusqlite",
@@ -3546,7 +3546,7 @@ dependencies = [
 
 [[package]]
 name = "pyxee-lyrics"
-version = "0.9.8"
+version = "0.9.9"
 dependencies = [
  "pyxee-net",
  "serde",
@@ -3557,7 +3557,7 @@ dependencies = [
 
 [[package]]
 name = "pyxee-net"
-version = "0.9.8"
+version = "0.9.9"
 dependencies = [
  "httpdate",
  "log",
@@ -3566,7 +3566,7 @@ dependencies = [
 
 [[package]]
 name = "pyxee-runtime"
-version = "0.9.8"
+version = "0.9.9"
 dependencies = [
  "log",
  "md-5",
@@ -3586,7 +3586,7 @@ dependencies = [
 
 [[package]]
 name = "pyxee-shell"
-version = "0.9.8"
+version = "0.9.9"
 dependencies = [
  "ring",
  "serde",
@@ -3597,7 +3597,7 @@ dependencies = [
 
 [[package]]
 name = "pyxee-sources"
-version = "0.9.8"
+version = "0.9.9"
 dependencies = [
  "base64 0.23.1",
  "form_urlencoded",
@@ -3615,7 +3615,7 @@ dependencies = [
 
 [[package]]
 name = "pyxee-spike"
-version = "0.9.8"
+version = "0.9.9"
 dependencies = [
  "anyhow",
  "log",
@@ -6233,7 +6233,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "0.9.8"
+version = "0.9.9"
 dependencies = [
  "pyxee-net",
  "quote",
