@@ -51,6 +51,9 @@ struct Inner {
     scanning: bool,
     /// Increases with every change, so the window can tell an old push from a new one.
     revision: u32,
+    /// What a search looks in, lower-cased once per change instead of once per song and keystroke: the title, artist
+    /// and album of each song of `tracks`, in its order, and the `revision` it was made for.
+    search: Option<(u32, Vec<String>)>,
 }
 
 #[derive(Default)]
@@ -94,6 +97,7 @@ impl LocalLibrary {
                 unreachable: Vec::new(),
                 scanning: false,
                 revision: 1,
+                search: None,
             }),
             generation: AtomicU64::new(0),
             saving: Mutex::new(()),
@@ -134,13 +138,39 @@ impl LocalLibrary {
 
     /// The songs whose title, artist or album contain `query` (all of them for an empty one), in collection order.
     pub fn tracks(&self, query: &str) -> Vec<TrackDto> {
+        self.matching(query, MAX_LISTED)
+    }
+
+    /// Up to `limit` songs that match `query`, in collection order.
+    fn matching(&self, query: &str, limit: usize) -> Vec<TrackDto> {
         let needle = query.trim().to_lowercase();
-        self.lock()
-            .tracks
+        let mut g = self.lock();
+        if needle.is_empty() {
+            return g
+                .tracks
+                .iter()
+                .take(limit)
+                .map(|t| TrackDto::from(&t.to_info()))
+                .collect();
+        }
+        let revision = g.revision;
+        if g.search.as_ref().is_none_or(|(r, _)| *r != revision) {
+            // A separator no one types, so a search cannot match across two fields.
+            let text = g
+                .tracks
+                .iter()
+                .map(|t| format!("{}\u{1f}{}\u{1f}{}", t.title, t.artist, t.album).to_lowercase())
+                .collect();
+            g.search = Some((revision, text));
+        }
+        let Inner { tracks, search, .. } = &*g;
+        let text = &search.as_ref().expect("made above").1;
+        tracks
             .iter()
-            .filter(|t| t.matches(&needle))
-            .take(MAX_LISTED)
-            .map(|t| TrackDto::from(&t.to_info()))
+            .zip(text)
+            .filter(|(_, text)| text.contains(&needle))
+            .take(limit)
+            .map(|(t, _)| TrackDto::from(&t.to_info()))
             .collect()
     }
 
@@ -367,6 +397,22 @@ pub fn local_tracks(state: State<LocalLibrary>, query: String) -> Vec<TrackDto> 
     state.tracks(&query)
 }
 
+/// Plays every song that matches `query`, not only the ones the list shows (it stops at `MAX_LISTED`).
+#[tauri::command(async)]
+pub fn local_play_all(
+    state: State<LocalLibrary>,
+    app_state: State<crate::state::AppState>,
+    query: String,
+) {
+    let tracks = state.matching(&query, usize::MAX);
+    if !tracks.is_empty() {
+        pyxee_runtime::api::dispatch(
+            &app_state,
+            crate::dto::CommandDto::PlayTracks { tracks, start: 0 },
+        );
+    }
+}
+
 /// Asks which folder to add, in the system's own dialog (on a thread of its own: the dialog waits for the answer), and
 /// scans it. Resolves to the library as it is now; choosing nothing changes nothing.
 #[tauri::command]
@@ -550,11 +596,22 @@ mod tests {
         );
         assert_eq!(lib.tracks("  GRE ").len(), 1);
         assert_eq!(lib.tracks("band").len(), 2, "the artist matches too");
+        assert_eq!(lib.tracks("blue band").len(), 0, "not across two fields");
         assert_eq!(lib.tracks("zzz"), [] as [crate::dto::TrackDto; 0]);
         assert_eq!(lib.tracks("")[0].key, "file:/a/1.mp3");
         let before = lib.snapshot().revision;
         lib.add_folder(Path::new("/c"));
         assert!(lib.snapshot().revision > before);
+    }
+
+    #[test]
+    fn the_list_stops_at_its_limit_but_playing_all_takes_every_song() {
+        let songs = (0..=MAX_LISTED)
+            .map(|i| song(&format!("/a/{i}.mp3"), "Blue"))
+            .collect();
+        let lib = with(&["/a"], songs);
+        assert_eq!(lib.tracks("").len(), MAX_LISTED);
+        assert_eq!(lib.matching("", usize::MAX).len(), MAX_LISTED + 1);
     }
 
     #[test]

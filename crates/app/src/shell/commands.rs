@@ -135,7 +135,9 @@ pub fn shell_get(app: AppHandle) -> ShellSettingsDto {
     })
 }
 
-#[tauri::command]
+// Off the window's thread: saving, start-with-Windows and stopping Last.fm (which waits for its thread) can each take a
+// moment, and the window would freeze meanwhile. The tray buttons and the window are changed on the main thread.
+#[tauri::command(async)]
 pub fn shell_set(app: AppHandle, settings: ShellSettingsDto) -> Result<ShellSettingsDto, String> {
     let shell = app.state::<ShellState>();
     let _change = shell
@@ -165,12 +167,15 @@ pub fn shell_set(app: AppHandle, settings: ShellSettingsDto) -> Result<ShellSett
         s.check_prereleases = settings.check_prereleases;
     }
     shell.save_settings();
-    {
-        super::sync_autostart(&app);
-        super::tray_buttons::sync(&app, settings.tray_controls);
-        super::sync_on_top(&app);
-        super::sync_discord(&app);
+    super::sync_autostart(&app);
+    let (handle, tray_controls) = (app.clone(), settings.tray_controls);
+    if let Err(e) = app.run_on_main_thread(move || {
+        super::tray_buttons::sync(&handle, tray_controls);
+        super::sync_on_top(&handle);
+    }) {
+        log::warn!("could not apply the window settings: {e}");
     }
+    super::sync_discord(&app);
     super::sync_lastfm(&app, lastfm_turned_on);
     Ok(settings)
 }
@@ -245,7 +250,8 @@ pub async fn audio_device_set(
 
 /// Settings > Connections > "Clear Last.fm data": signs out, deletes the saved sign-in and the scrobbles waiting to be
 /// sent, and turns scrobbling off. Resolves to the settings now in effect.
-#[tauri::command]
+// Off the window's thread: it waits for the Last.fm thread to stop.
+#[tauri::command(async)]
 pub fn lastfm_clear(app: AppHandle) -> Result<ShellSettingsDto, String> {
     super::clear_lastfm(&app)?;
     Ok(shell_get(app))

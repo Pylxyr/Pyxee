@@ -235,6 +235,12 @@ export class MockLibrary implements LibraryBackend {
     const q = query.trim().toLowerCase();
     return clone(MOCK_LOCAL.filter((t) => !q || t.title.toLowerCase().includes(q) || t.artist.toLowerCase().includes(q)));
   }
+  async localPlayAll(query: string) {
+    const tracks = await this.localTracks(query);
+    if (tracks.length > 0) await this.playList(tracks);
+  }
+  /** How the mock plays a list: only the full mock backend has a player. */
+  protected async playList(_tracks: TrackDto[]): Promise<void> {}
   async localAddFolder() {
     this.#localFolders.push(this.#localFolders.length === 0 ? 'C:\\Music' : `C:\\Music ${this.#localFolders.length + 1}`);
     return this.#localChanged();

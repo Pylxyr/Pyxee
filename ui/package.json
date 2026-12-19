@@ -9,7 +9,7 @@
     "build": "vite build",
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "test": "vitest run",
-    "preview:single": "SINGLE=1 vite build && node scripts/single-file.mjs"
+    "preview:single": "vite build --mode single && node scripts/single-file.mjs"
   },
   "dependencies": {
     "@fontsource-variable/figtree": "5.3.1",

@@ -1,6 +1,7 @@
 //! Secrets kept in the Windows Credential Manager (a generic credential of the current user, which Windows keeps
 //! encrypted), not in a file anyone could read: the Last.fm session key and the Spotify sign-in. Each has its own
-//! `target` name. Without Windows there is no vault: `store` says so and the caller decides what to do instead.
+//! `target` name. On Linux the desktop keyring stands in for it (see below). Elsewhere there is no vault: `store` says
+//! so and the caller decides what to do instead.
 
 #[cfg(windows)]
 mod imp {
@@ -125,7 +126,97 @@ mod imp {
     }
 }
 
-#[cfg(not(windows))]
+/// Linux: the desktop's keyring (the Secret Service: GNOME Keyring, `KWallet`), through `secret-tool` from libsecret,
+/// which keeps the secret encrypted with the login. Without it there is no vault, as before: the key stays in the
+/// settings file, which only its owner can read. The secret goes through a pipe, never the command line, and a keyring
+/// that does not answer (a locked one waiting for a password) is given up on after a while. The tests never reach the
+/// real keyring.
+#[cfg(all(target_os = "linux", not(test)))]
+mod imp {
+    use std::io::{Read, Write};
+    use std::process::{Child, Command, Stdio};
+    use std::time::{Duration, Instant};
+
+    const WAIT: Duration = Duration::from_secs(20);
+
+    fn run(args: &[&str], input: Option<&str>) -> Result<String, String> {
+        let mut child = Command::new("secret-tool")
+            .args(args)
+            .stdin(if input.is_some() {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            })
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| format!("there is no keyring on this system ({e})"))?;
+        if let (Some(text), Some(mut pipe)) = (input, child.stdin.take()) {
+            pipe.write_all(text.as_bytes())
+                .map_err(|e| format!("the keyring did not take the key ({e})"))?;
+        }
+        let status = wait(&mut child)?;
+        let mut out = String::new();
+        if let Some(mut pipe) = child.stdout.take() {
+            let _ = pipe.read_to_string(&mut out);
+        }
+        if status.success() {
+            Ok(out)
+        } else {
+            Err("the keyring refused".into())
+        }
+    }
+
+    fn wait(child: &mut Child) -> Result<std::process::ExitStatus, String> {
+        let deadline = Instant::now() + WAIT;
+        loop {
+            match child.try_wait() {
+                Ok(Some(status)) => return Ok(status),
+                Ok(None) if Instant::now() < deadline => {
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+                Ok(None) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err("the keyring did not answer".into());
+                }
+                Err(e) => return Err(e.to_string()),
+            }
+        }
+    }
+
+    pub fn store(target: &str, key: &str) -> Result<(), String> {
+        run(
+            &[
+                "store",
+                "--label",
+                target,
+                "application",
+                "pyxee",
+                "target",
+                target,
+            ],
+            Some(key),
+        )
+        .map(drop)
+    }
+
+    pub fn load(target: &str) -> Option<String> {
+        run(&["lookup", "application", "pyxee", "target", target], None)
+            .ok()
+            .filter(|k| !k.is_empty())
+    }
+
+    pub fn forget(target: &str) -> Result<(), String> {
+        // Nothing stored is not a failure: `clear` then says nothing and succeeds; without the tool there is nothing.
+        match run(&["clear", "application", "pyxee", "target", target], None) {
+            Err(e) if e.starts_with("there is no keyring") => Ok(()),
+            other => other.map(drop),
+        }
+    }
+}
+
+#[cfg(not(any(windows, all(target_os = "linux", not(test)))))]
 mod imp {
     pub fn store(_target: &str, _key: &str) -> Result<(), String> {
         Err("there is no credential store on this system".into())

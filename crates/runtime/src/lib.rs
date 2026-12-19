@@ -34,6 +34,7 @@ where
 
 #[cfg(test)]
 mod engine_tests;
+pub mod lastfm;
 pub mod leveling;
 pub mod library_backup;
 pub mod library_service;

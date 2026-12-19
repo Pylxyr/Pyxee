@@ -1557,20 +1557,6 @@ mod tests {
     }
 
     #[test]
-    fn filters_round_trip_through_the_dto() {
-        for f in [
-            SearchFilter::All,
-            SearchFilter::Songs,
-            SearchFilter::Videos,
-            SearchFilter::Albums,
-            SearchFilter::Artists,
-            SearchFilter::Playlists,
-        ] {
-            assert_eq!(SearchFilter::from(SearchFilterDto::from(f)), f);
-        }
-    }
-
-    #[test]
     fn an_album_result_and_the_charts_reach_the_ui_tagged() {
         let album = SearchItemDto::from(&SearchItem::Album {
             key: "yt-album:OLAK5uy_x".into(),

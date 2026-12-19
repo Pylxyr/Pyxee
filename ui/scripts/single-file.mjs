@@ -1,8 +1,9 @@
-// Inlines the SINGLE=1 build into one HTML file: `npm run preview:single`.
+// Inlines the `--mode single` build into one HTML file: `npm run preview:single`.
 import { readFileSync, writeFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const dir = new URL('../dist-single/', import.meta.url).pathname;
+const dir = fileURLToPath(new URL('../dist-single/', import.meta.url));
 let html = readFileSync(join(dir, 'index.html'), 'utf8');
 const assets = readdirSync(join(dir, 'assets'));
 const css = assets.filter((f) => f.endsWith('.css')).map((f) => readFileSync(join(dir, 'assets', f), 'utf8')).join('\n');

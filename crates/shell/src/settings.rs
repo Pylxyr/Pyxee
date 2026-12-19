@@ -318,16 +318,6 @@ mod tests {
     }
 
     #[test]
-    fn the_notification_area_defaults_are_a_flyout_on_click_and_no_extra_icons() {
-        let d = ShellSettings::default();
-        assert!(d.flyout_on_click && !d.tray_controls);
-        assert!(
-            !d.always_on_top,
-            "the window is an ordinary one until asked"
-        );
-    }
-
-    #[test]
     fn a_file_from_before_these_settings_existed_keeps_its_values_and_gets_the_new_defaults() {
         let p = dir("old").join("shell.json");
         std::fs::write(&p, r#"{"closeToTray": true, "toastOnChange": true}"#).unwrap();

@@ -695,6 +695,10 @@ export class MockBackend extends MockLibrary implements Backend {
     return () => void this.#listeners.delete(cb);
   }
 
+  protected override async playList(tracks: TrackDto[]) {
+    await this.dispatch({ type: 'playTracks', tracks, start: 0 });
+  }
+
   async dispatch(c: CommandDto) {
     this.#apply(c);
     this.#publish();

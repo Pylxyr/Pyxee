@@ -977,11 +977,22 @@ impl Engine {
                     run,
                 )
             };
-            let result = if background {
-                pyxee_sources::gate::background(run)
-            } else {
-                run()
-            }
+            // A panic here (a parser, the player script) would end the thread without an answer and leave the song
+            // loading for ever: it becomes a failed song instead, which the player skips.
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                if background {
+                    pyxee_sources::gate::background(run)
+                } else {
+                    run()
+                }
+            }))
+            .unwrap_or_else(|payload| {
+                let message = pyxee_audio::pipeline::panic_message(payload.as_ref());
+                log::error!("loading a song panicked: {message}");
+                Err(Failure::Other(
+                    "Pyxee could not load this song (a bug): see the log.".into(),
+                ))
+            })
             .map(|(track, level)| (Box::new(track), level));
             let _ = tx.send(Work::Prepared {
                 generation,
