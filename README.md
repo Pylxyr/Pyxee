@@ -25,6 +25,7 @@ history (`git log -- docs/engine.md` on `main`); nothing was rewritten.
 |---|---|
 | [ANDROID_PORT.md](ANDROID_PORT.md) | The native Android app: checklist of every part of the work, and its status |
 | [docs/android/](docs/android/) | Android decisions: toolkit bake-off, architecture, versions, design study, feature ranking, measurements |
+| [docs/design/](docs/design/) | The desktop redesign: plan, decisions, requests, before and after screenshots |
 | [docs/development.md](docs/development.md) | Building, running, testing, the environment variables of developer builds |
 | [docs/releasing.md](docs/releasing.md) | Cutting a release, signing, the update list |
 | [docs/core.md](docs/core.md) | The playback core's contract |
