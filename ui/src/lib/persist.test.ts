@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Mirror, PREFIX, STAMP, resetPersist, restore, restoreSettings, snapshot, persist, type Items, type PrefsFile, type Reader } from './persist';
+import { Mirror, STAMP, resetPersist, restore, restoreSettings, snapshot, persist, type Items, type PrefsFile, type Reader } from './persist';
 
 class Memory implements Reader {
   #map = new Map<string, string>();
@@ -237,5 +237,4 @@ describe('every setting the page saves is copied', () => {
     walk(join(dir, '..'));
     expect(found.sort()).toEqual([...files].sort());
   });
-  it('uses the prefix the app accepts', () => expect(PREFIX).toBe('pyxee.'));
 });

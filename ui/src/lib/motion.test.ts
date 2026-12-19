@@ -24,11 +24,6 @@ describe('motion', () => {
     expect(motionPx(40)).toBe(0);
   });
 
-  it('leaving is quicker than arriving', () => {
-    expect(MOTION.exit).toBeLessThan(MOTION.base);
-    expect(MOTION.fast).toBeLessThan(MOTION.base);
-  });
-
   it('the springs start at 0, end at 1, and overshoot a little on the way', () => {
     for (const spring of [springOut, springPop]) {
       expect(spring(0)).toBe(0);

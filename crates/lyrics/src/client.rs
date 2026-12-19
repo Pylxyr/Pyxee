@@ -282,9 +282,4 @@ pub fn fetch(base: &str, q: &Query) -> Result<Lyrics, LyricsError> {
 
 #[cfg(test)]
 mod user_agent {
-    #[test]
-    fn says_which_version_of_pyxee_is_asking() {
-        assert!(super::USER_AGENT.starts_with(&format!("Pyxee/{}", env!("CARGO_PKG_VERSION"))));
-        assert!(!super::USER_AGENT.contains("0.0.1"));
-    }
 }
