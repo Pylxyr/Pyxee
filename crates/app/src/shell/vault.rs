@@ -126,7 +126,7 @@ mod imp {
     }
 }
 
-/// Linux: the desktop's keyring (the Secret Service: GNOME Keyring, KWallet), through `secret-tool` from libsecret,
+/// Linux: the desktop's keyring (the Secret Service: GNOME Keyring, `KWallet`), through `secret-tool` from libsecret,
 /// which keeps the secret encrypted with the login. Without it there is no vault, as before: the key stays in the
 /// settings file, which only its owner can read. The secret goes through a pipe, never the command line, and a keyring
 /// that does not answer (a locked one waiting for a password) is given up on after a while. The tests never reach the
