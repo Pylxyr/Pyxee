@@ -137,6 +137,8 @@ export interface LibraryBackend {
   onLocal(cb: (s: LocalLibraryDto) => void): Promise<() => void>;
   /** The songs whose title, artist or album contain `query` (all of them for an empty one), in collection order. */
   localTracks(query: string): Promise<TrackDto[]>;
+  /** Plays every song that matches `query`, also the ones past the list's limit, from the first. */
+  localPlayAll(query: string): Promise<void>;
   /** Asks which folder to add in the system's own dialog, then scans it. Choosing nothing changes nothing. */
   localAddFolder(): Promise<LocalLibraryDto>;
   localRemoveFolder(folder: string): Promise<LocalLibraryDto>;
@@ -432,6 +434,7 @@ export async function tauriBackend(): Promise<Backend> {
     localGet: () => invoke<LocalLibraryDto>('local_get'),
     onLocal: async (cb) => listen<LocalLibraryDto>(LOCAL_EVENT, (e) => cb(e.payload)),
     localTracks: (query) => invoke<TrackDto[]>('local_tracks', { query }),
+    localPlayAll: (query) => invoke<void>('local_play_all', { query }),
     localAddFolder: () => invoke<LocalLibraryDto>('local_add_folder'),
     localRemoveFolder: (folder) => invoke<LocalLibraryDto>('local_remove_folder', { folder }),
     localRescan: () => invoke<LocalLibraryDto>('local_rescan'),

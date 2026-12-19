@@ -65,10 +65,15 @@
     }
   }
 
-  function playAll(shuffle: boolean) {
+  // Every matching song, not just the ones the list shows: the backend's list stops at 10,000.
+  async function playAll(shuffle: boolean) {
     if (tracks.length === 0) return;
     if (shuffle !== player.state.shuffle) player.toggleShuffle();
-    player.playTracks(tracks, 0);
+    try {
+      await library.backend!.localPlayAll(query);
+    } catch (e) {
+      snackbar.push(messageOf(e));
+    }
   }
 </script>
 

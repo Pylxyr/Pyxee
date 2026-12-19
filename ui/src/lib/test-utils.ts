@@ -45,6 +45,7 @@ export const noLibrary: LibraryBackend = {
   localGet: async () => ({ revision: 1, folders: [], trackCount: 0, scanning: false, unreachable: [], picked: [], musicAccess: null }),
   onLocal: async () => () => {},
   localTracks: async () => [],
+  localPlayAll: async () => {},
   localAddFolder: async () => ({ revision: 1, folders: [], trackCount: 0, scanning: false, unreachable: [], picked: [], musicAccess: null }),
   localRemoveFolder: async () => ({ revision: 1, folders: [], trackCount: 0, scanning: false, unreachable: [], picked: [], musicAccess: null }),
   localRescan: async () => ({ revision: 1, folders: [], trackCount: 0, scanning: false, unreachable: [], picked: [], musicAccess: null }),
